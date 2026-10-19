@@ -86,8 +86,8 @@ check-lua-builtin:
 
 check-thread-probe:
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) -o $(OUT)/check-thread-probe tests/thread_probe.c kl_thread_probe.c -I.
-	$(OUT)/check-thread-probe
+	$(CC) $(CFLAGS) -o $(OUT)/check-thread-probe tests/thread_probe.c kl_thread_probe.c $(KL)/runtime/kl_guest_threads.c $(KL)/runtime/kl_env.c -I.
+	KL_GUEST_THREAD_TRACKING=0 $(OUT)/check-thread-probe
 
 .PHONY: check-thread-probe
 
@@ -101,3 +101,10 @@ check-host-mode:
 
 $(RT_OBJS) $(HOST_OBJS) $(VRRT_OBJS): | check-host-mode
 .PHONY: check-host-mode
+
+# Real Klepton pthread/TLS shims, host-owned callbacks, no ELF/game loading.
+check-guest-threads: $(RT_OBJS) $(filter-out $(OUT)/alyx_host.c.o,$(HOST_OBJS))
+	$(CC) $(CFLAGS) -o $(OUT)/check-guest-threads tests/guest_threads.c $^ $(LDLIBS) -I.
+	KL_GUEST_THREAD_TRACKING=1 python3 -c 'import subprocess,sys; subprocess.run([sys.argv[1]], check=True, timeout=30)' $(OUT)/check-guest-threads
+
+.PHONY: check-guest-threads

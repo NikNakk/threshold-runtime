@@ -1,4 +1,5 @@
 #include "kl_thread_probe.h"
+#include "kl_guest_threads.h"
 // glibc symbol layer for Klepton.
 //
 // Klepton's shim translates bionic (Android libc) names to Darwin. Valve's
@@ -311,7 +312,7 @@ long klgh_syscall(long nr, kl_va *va) {
     long a[6];
     for (int i = 0; i < 6; i++) a[i] = (long)kl_va_gp(va);
     switch (nr) {
-    case 178: { uint64_t t = 0; pthread_threadid_np(NULL, &t); return (long)t; }          // gettid
+    case 178: { kl_guest_thread_enter(); uint64_t t = 0; pthread_threadid_np(NULL, &t); return (long)t; }          // gettid
     case 278: arc4random_buf((void *)a[0], (size_t)a[1]); return a[1];                     // getrandom
     case 101: { struct timespec ts = { 0, 0 }; const struct timespec *rq = (const struct timespec *)a[0]; if (rq) nanosleep(rq, &ts); return 0; } // nanosleep
     case 172: return getpid();                                                               // getpid
@@ -324,6 +325,11 @@ long klgh_syscall(long nr, kl_va *va) {
     case 131: case 130: {
         long tid = nr == 131 ? a[1] : a[0], sig = nr == 131 ? a[2] : a[1];
         if (sig == 0) {
+            // Tracking covers only this host process. Do not answer for an
+            // unrelated process merely because its tid matches a local ID.
+            if (kl_guest_thread_tracking() && nr == 131 && a[0] != getpid()) {
+                errno = ENOSYS; return -1;
+            }
             return kl_thread_probe(tid);
         }
         uint64_t self = 0; pthread_threadid_np(NULL, &self);
@@ -332,7 +338,15 @@ long klgh_syscall(long nr, kl_va *va) {
         if (lower) return lower(nr, a[0], a[1], a[2], a[3], a[4], a[5]);   // another thread, real signal
         errno = ENOSYS; return -1;
     }
-    case 93: exit_trace("syscall(exit)", (int)a[0]); fflush(NULL); _exit((int)a[0]);      // exit
+    case 93:
+        if (kl_guest_thread_tracking()) {
+            // Linux exit ends only the calling thread. pthread_exit runs the
+            // managed trampoline cleanup; it must not terminate the process.
+            void (*thread_exit)(void *) = (void (*)(void *))B("pthread_exit");
+            if (thread_exit) thread_exit((void *)(intptr_t)a[0]);
+            errno = ENOSYS; return -1;
+        }
+        exit_trace("syscall(exit)", (int)a[0]); fflush(NULL); _exit((int)a[0]);      // exit
     case 94: exit_trace("syscall(exit_group)", (int)a[0]); fflush(NULL); _exit((int)a[0]); // exit_group
     default: {
         // Klepton's raw-syscall shim: futex (which Source 2's thread primitives
@@ -638,7 +652,7 @@ static int klg_pthread_setaffinity_np(pthread_t t, size_t size, const void *set)
 static int klg_pthread_getaffinity_np(pthread_t t, size_t size, uint64_t *set) { return klg_sched_getaffinity(0, size, set); }
 static int klg_get_nprocs(void) { return ncpu(); }
 static int klg_sched_getcpu(void) { return 0; }
-static int klg_gettid(void) { uint64_t t = 0; pthread_threadid_np(NULL, &t); return (int)t; }
+static int klg_gettid(void) { kl_guest_thread_enter(); uint64_t t = 0; pthread_threadid_np(NULL, &t); return (int)t; }
 static int klg_prctl(int opt, unsigned long a2, unsigned long a3, unsigned long a4, unsigned long a5) {
     if (opt == 15) { pthread_setname_np((const char *)(uintptr_t)a2); return 0; }    // PR_SET_NAME
     if (opt == 16) { pthread_getname_np(pthread_self(), (char *)(uintptr_t)a2, 16); return 0; }

@@ -73,3 +73,28 @@ the strength of the existing kernel query.
 Still unverified: Valve Lua mmap/mremap growth, shrink, allocation failure,
 47-bit addressing and teardown; page-size handling outside Lua; guest syscall
 translation and actual Alyx/OpenVR/Vulkan calls. No game was launched here.
+
+### Managed guest-thread prototype
+
+With the matching experimental Klepton revision, `KL_GUEST_THREAD_TRACKING=1`
+uses managed guest lifetime for signal-zero thread probes, rather than the
+kernel query. Default remains off. Entries stay live through guest cleanup,
+pthread-key and C++ TLS destructors, then disappear even if macOS retains a
+kernel thread. Interposed Linux syscall 93 exits the current pthread in this
+mode; cross-process tgkill queries return ENOSYS. Raw SVC and nonzero signals
+remain separate work.
+
+```sh
+make -C NativeARM/host KL=/private/tmp/alyx-klepton \
+  OUT=/private/tmp/alyx-constrained-host-build HOST_MODE=constrained \
+  VR_RUNTIME=xrizer check-guest-threads
+```
+
+This runs real Klepton/host shims with owned native callbacks and a 30-second
+timeout, without loading ELF/game code. Seven lifecycle cases cover return,
+exit, deferred cancellation, C++ TLS, repeated pthread-key destructors, detached
+threads and interposed syscall(exit), plus live/dead signal-zero queries and
+100 fast return/exit cycles. The constrained launch gate stays in place.
+Actual game glibc unwind/cancellation ABI, unmanaged guest callbacks, async
+cancellation, fork, raw SVC/clone/clear_child_tid and nonzero-signal semantics
+are unverified. See Klepton's `GUEST_THREADS.md` for the scope of this prototype.
