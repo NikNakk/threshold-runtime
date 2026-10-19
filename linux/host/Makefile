@@ -21,7 +21,15 @@ LDLIBS := -lz -lresolv -liconv -framework AudioToolbox -framework CoreAudio \
           -framework CoreFoundation -framework AVFoundation -framework Foundation
 
 RT_OBJS   := $(patsubst %,$(OUT)/kl/%.o,$(RUNTIME))
-HOST_SRCS := alyx_host.c kl_glibc.c kl_glibc_va.S kl_enginelog.c kl_sdlshim.c kl_steambridge.c kl_luafix.c kl_sdlaudio.c kl_guestfix.c
+HOST_SRCS := alyx_host.c kl_thread_probe.c kl_glibc.c kl_glibc_va.S kl_enginelog.c kl_sdlshim.c kl_steambridge.c kl_luafix.c kl_sdlaudio.c kl_guestfix.c
+# Separate output directories are required when changing HOST_MODE.
+HOST_MODE ?= legacy
+ifeq ($(HOST_MODE),constrained)
+CFLAGS += -DALYX_CONSTRAINED_HOST=1
+HOST_SRCS := $(filter-out kl_luafix.c kl_guestfix.c,$(HOST_SRCS)) kl_lua_builtin.c
+else ifneq ($(HOST_MODE),legacy)
+$(error HOST_MODE must be legacy or constrained)
+endif
 HOST_OBJS := $(patsubst %,$(OUT)/%.o,$(HOST_SRCS))
 # The OpenVR runtime (C++): ../vrruntime.
 VRRT_DIR  := ../vrruntime
@@ -67,3 +75,29 @@ clean:
 	rm -rf $(OUT)
 
 .PHONY: all probe clean
+
+# Native fixture: no guest loading or Steam dependency.
+check-lua-builtin:
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -o $(OUT)/check-lua-builtin tests/lua_builtin.c kl_lua_builtin.c -I.
+	$(OUT)/check-lua-builtin
+
+.PHONY: check-lua-builtin
+
+check-thread-probe:
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -o $(OUT)/check-thread-probe tests/thread_probe.c kl_thread_probe.c -I.
+	$(OUT)/check-thread-probe
+
+.PHONY: check-thread-probe
+
+# Avoid silently reusing objects compiled for the other mode.
+check-host-mode:
+	@mkdir -p $(OUT)
+	@if test -f $(OUT)/.host-mode && test "$$(cat $(OUT)/.host-mode)" != "$(HOST_MODE)"; then \
+	  echo "Use a separate OUT directory for HOST_MODE=$(HOST_MODE)" >&2; exit 2; \
+	fi
+	@echo $(HOST_MODE) > $(OUT)/.host-mode
+
+$(RT_OBJS) $(HOST_OBJS) $(VRRT_OBJS): | check-host-mode
+.PHONY: check-host-mode

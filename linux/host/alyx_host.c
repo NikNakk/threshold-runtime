@@ -19,7 +19,11 @@
 #include "kl_fault.h"
 #include "kl_enginelog.h"
 #include "kl_sdlshim.h"
+#ifdef ALYX_CONSTRAINED_HOST
+#include "kl_lua_builtin.h"
+#else
 #include "kl_luafix.h"
+#endif
 #include "kl_sdlaudio.h"
 #include "kl_guestfix.h"
 #include "kl_steambridge.h"
@@ -129,12 +133,25 @@ int main(int argc, char **argv) {
     const char *game = NULL;
     int do_probe = 0, first_lib = 0, engine_args = argc;
     for (int i = 1; i < argc; i++) {
+#ifdef ALYX_CONSTRAINED_HOST
+        if (!strcmp(argv[i], "--constrained-check") && argc == 2) {
+            puts("constrained build: Lua/video text patch objects excluded; guest execution disabled");
+            return 0;
+        }
+#endif
         if (!strcmp(argv[i], "--libdir") && i + 1 < argc) g_libdir = argv[++i];
         else if (!strcmp(argv[i], "--game") && i + 1 < argc) game = argv[++i];
         else if (!strcmp(argv[i], "--probe")) { do_probe = 1; first_lib = i + 1; break; }
         else if (!strcmp(argv[i], "--")) { engine_args = i + 1; break; }
         else { fprintf(stderr, "unknown option %s\n", argv[i]); return 2; }
     }
+#ifdef ALYX_CONSTRAINED_HOST
+    // Both --probe and gameplay execute guest constructors. Until the loader's
+    // raw-SVC rewriting and Vulkan semantic substitutions are resolved, refuse
+    // both before any guest image, registry, cache or runtime is touched.
+    fprintf(stderr, "constrained host: guest execution blocked pending raw-SVC/ABI and Vulkan semantic audit\n");
+    return 2;
+#endif
     // The engine's console output goes through the guest's printf to our stdout
     // and the process ends with _exit(); unbuffered, nothing is lost.
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -186,9 +203,15 @@ int main(int argc, char **argv) {
 
     kl_enginelog_install();        // the engine's console, to stderr
     kl_sdlshim_install();          // SDL window without X11; Vulkan surface from the shim
+#ifndef ALYX_CONSTRAINED_HOST
     kl_guestfix_install();         // byte-checked repairs of guest code at load
+#endif
     kl_sdlaudio_install();         // SDL2 audio -> Core Audio (Linux SDL has no macOS backend)
-    kl_luafix_install();           // LuaJIT arena above 4 GB (no low memory on arm64 macOS)
+#ifdef ALYX_CONSTRAINED_HOST
+    kl_lua_builtin_install();      // exported allocator setter; no text patch
+#else
+    kl_luafix_install();           // legacy Lua arena workaround
+#endif
     install_vr_path_registry();
     kl_steambridge_install();      // steam_api -> the macOS Steam client
     // fontconfig wants a writable cache; keep it beside the game root.

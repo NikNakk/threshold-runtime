@@ -1,3 +1,4 @@
+#include "kl_thread_probe.h"
 // glibc symbol layer for Klepton.
 //
 // Klepton's shim translates bionic (Android libc) names to Darwin. Valve's
@@ -323,9 +324,7 @@ long klgh_syscall(long nr, kl_va *va) {
     case 131: case 130: {
         long tid = nr == 131 ? a[1] : a[0], sig = nr == 131 ? a[2] : a[1];
         if (sig == 0) {
-            struct proc_threadinfo ti;
-            if (tid > 0 && proc_pidinfo(getpid(), PROC_PIDTHREADID64INFO, (uint64_t)tid, &ti, sizeof ti) > 0) return 0;
-            errno = ESRCH; return -1;
+            return kl_thread_probe(tid);
         }
         uint64_t self = 0; pthread_threadid_np(NULL, &self);
         if ((uint64_t)tid == self) return pthread_kill(pthread_self(), (int)sig) == 0 ? 0 : -1;
