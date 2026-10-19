@@ -99,3 +99,22 @@ plus live/dead signal-zero queries and
 Actual game glibc unwind/cancellation ABI, unmanaged guest callbacks, async
 cancellation, fork, raw SVC/clone/clear_child_tid and nonzero-signal semantics
 are unverified. See Klepton's `GUEST_THREADS.md` for the scope of this prototype.
+
+### Raw SVC execution guard fixture
+
+With the matching Klepton `KL_SVC_POLICY=reject` implementation:
+
+```sh
+make -C NativeARM/host KL=/private/tmp/alyx-klepton \
+  OUT=/private/tmp/alyx-constrained-host-build HOST_MODE=constrained \
+  VR_RUNTIME=xrizer check-svc-guard
+```
+
+Owned ELF fixtures verify conservative refusal of SVC candidates before guest
+mapping, malformed executable ranges/headers, truncated files, invalid policy
+and pretranslated-image bypass. No guest instructions execute. This guard is
+not syscall emulation and does not resolve TLS/x18 ABI translation permissions.
+The constrained host's unconditional execution gate remains in place.
+Klepton's separate `KL_VK_STRICT=1` mode now preserves graphics requests and
+returns driver errors rather than using its legacy feature repair/stub paths;
+see `VULKAN_BACKENDS.md` in that checkout for native driver tests.

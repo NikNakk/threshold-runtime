@@ -108,3 +108,9 @@ check-guest-threads: $(RT_OBJS) $(filter-out $(OUT)/alyx_host.c.o,$(HOST_OBJS))
 	KL_GUEST_THREAD_TRACKING=1 python3 -c 'import subprocess,sys; subprocess.run([sys.argv[1]], check=True, timeout=30)' $(OUT)/check-guest-threads
 
 .PHONY: check-guest-threads
+
+check-svc-guard: $(RT_OBJS) $(filter-out $(OUT)/alyx_host.c.o,$(HOST_OBJS))
+	$(CC) $(CFLAGS) -o $(OUT)/check-svc-guard tests/svc_guard.c $^ $(LDLIBS) -I.
+	$(OUT)/check-svc-guard
+
+.PHONY: check-svc-guard
