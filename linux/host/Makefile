@@ -11,7 +11,8 @@ OUT ?= ../build/host
 CC  := clang
 
 RUNTIME := $(shell $(MAKE) -s -C $(KL) -f Makefile -f $(CURDIR)/print-runtime.mk print-runtime)
-INC := -I$(KL)/runtime -I$(KL)/runtime/jni -I$(KL)/runtime/libc -I$(KL)/runtime/gfx \
+VULKAN_INCLUDE ?= /opt/homebrew/include
+INC := -I$(VULKAN_INCLUDE) -I$(KL)/runtime -I$(KL)/runtime/jni -I$(KL)/runtime/libc -I$(KL)/runtime/gfx \
        -I$(KL)/runtime/xr -I$(KL)/runtime/media -I$(KL)/runtime/guest -I$(KL)/runtime/diag \
        -I$(KL)/vendor-moltenvk/out/include
 CFLAGS := -g -O1 -Wall -Wextra -Wno-unused-parameter -arch arm64 $(INC)
@@ -27,6 +28,11 @@ VRRT_DIR  := ../vrruntime
 VRRT_SRCS := $(notdir $(wildcard $(VRRT_DIR)/*.cpp))
 VRRT_OBJS := $(patsubst %,$(OUT)/vrrt/%.o,$(VRRT_SRCS))
 VRRT_HDRS := $(wildcard $(VRRT_DIR)/*.h) $(wildcard $(VRRT_DIR)/openvr/*.h)
+# Opt-in native xrizer adapter. No VeRantyx readback/compositor objects linked.
+ifeq ($(VR_RUNTIME),xrizer)
+VRRT_OBJS :=
+HOST_OBJS += $(OUT)/kl_xrizer.c.o
+endif
 CXXFLAGS  := -std=c++17 -g -O1 -Wall -Wno-unused-parameter -arch arm64 -I$(VRRT_DIR) -I$(KL)/vendor-moltenvk/out/include
 MVK_DIR   := $(abspath $(KL)/vendor-moltenvk/out/macos)
 HDRS      := $(wildcard $(KL)/runtime/*.h) $(wildcard $(KL)/runtime/*/*.h) $(wildcard *.h)

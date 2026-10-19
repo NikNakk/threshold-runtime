@@ -35,7 +35,9 @@ extern void vrrt_init(const char *gameDir);
 static void install_vr_path_registry(void) {
     const char *home = getenv("HOME");
     char dir[PATH_MAX], sub[PATH_MAX], file[PATH_MAX], reg[PATH_MAX];
-    snprintf(dir, sizeof dir, "%s/Verantyx_VR_Drive/verantyx_openvr", home ? home : "/tmp");
+    const char *override = getenv("VERANTYX_OPENVR_ROOT");
+    if (override && *override) snprintf(dir, sizeof dir, "%s", override);
+    else snprintf(dir, sizeof dir, "%s/Verantyx_VR_Drive/verantyx_openvr", home ? home : "/tmp");
     snprintf(sub, sizeof sub, "%s/bin/linuxarm64", dir);
     snprintf(file, sizeof file, "%s/vrclient.so", sub);
     snprintf(reg, sizeof reg, "%s/openvrpaths.vrpath", dir);
