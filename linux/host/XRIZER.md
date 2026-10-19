@@ -91,9 +91,10 @@ make -C NativeARM/host KL=/private/tmp/alyx-klepton \
 ```
 
 This runs real Klepton/host shims with owned native callbacks and a 30-second
-timeout, without loading ELF/game code. Seven lifecycle cases cover return,
+timeout, without loading ELF/game code. Nine lifecycle cases cover return,
 exit, deferred cancellation, C++ TLS, repeated pthread-key destructors, detached
-threads and interposed syscall(exit), plus live/dead signal-zero queries and
+threads, interposed syscall(exit) and nested/cross-domain destructor registration,
+plus live/dead signal-zero queries and
 100 fast return/exit cycles. The constrained launch gate stays in place.
 Actual game glibc unwind/cancellation ABI, unmanaged guest callbacks, async
 cancellation, fork, raw SVC/clone/clear_child_tid and nonzero-signal semantics

@@ -41,6 +41,8 @@ static void destructor(void *p) {
     pthread_mutex_lock(&mu);
     assert(kl_thread_probe(tid) == 0);
     ++dtor_count;
+    if ((mode == 7 && p == (void *)2) || (mode == 8 && p == (void *)1))
+        assert(!kl_tls_thread_atexit(destructor, (void *)3, NULL));
     if (mode == 4 && dtor_count < 4) assert(!setspecific_guest(key, p));
     in_dtor = 1; pthread_cond_signal(&cv);
     while (!release_dtor) pthread_cond_wait(&cv, &mu);
@@ -53,7 +55,7 @@ static void *worker(void *p) {
     assert((uint64_t)gettid_guest() == tid);
     assert(kl_thread_probe(tid) == 0);
     assert(!setspecific_guest(key, (void *)1));
-    if (mode == 3) assert(!kl_tls_thread_atexit(destructor, (void *)2, NULL));
+    if (mode == 3 || mode == 7) assert(!kl_tls_thread_atexit(destructor, (void *)2, NULL));
     pthread_mutex_lock(&mu);
     pthread_cleanup_push(unlock, NULL);
     ready = 1; pthread_cond_signal(&cv);
@@ -90,7 +92,7 @@ int main(void) {
     uint64_t self; assert(!pthread_threadid_np(NULL, &self));
     assert(kl_thread_probe(self) == 0);
     assert(kl_thread_probe(-1) == -1 && errno == ESRCH);
-    for (mode = 0; mode < 7; ++mode) {
+    for (mode = 0; mode < 9; ++mode) {
         ready = release_body = in_dtor = release_dtor = dtor_count = 0;
         assert(!key_create(&key, destructor));
         pthread_t thread; assert(!create_guest(&thread, NULL, worker, NULL));
@@ -118,7 +120,7 @@ int main(void) {
         assert(kl_thread_probe(tid) == -1 && errno == ESRCH);
         assert(guest_syscall(130, tid, 0, 0) == -1 && errno == ESRCH);
         assert(guest_syscall(131, getpid(), tid, 0) == -1 && errno == ESRCH);
-        assert(dtor_count == (mode == 3 ? 2 : mode == 4 ? 4 : 1));
+        assert(dtor_count == (mode == 7 ? 3 : (mode == 3 || mode == 8) ? 2 : mode == 4 ? 4 : 1));
         assert(!key_delete(key));
         printf("PASS mode %d: live through destructor, ESRCH after completion\n", mode);
     }
@@ -130,5 +132,5 @@ int main(void) {
         assert(!join_guest(t, &id));
         assert(kl_thread_probe((long)(uintptr_t)id) == -1 && errno == ESRCH);
     }
-    puts("PASS: return/exit/cancel/C++ TLS/repeated TSD/detach/syscall-exit, tkill/tgkill, 100 fast threads");
+    puts("PASS: return/exit/cancel/C++ TLS/repeated TSD/detach/syscall-exit, tkill/tgkill, nested/cross-domain destructors, 100 fast threads");
 }
