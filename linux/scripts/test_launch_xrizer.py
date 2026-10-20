@@ -44,9 +44,13 @@ class NativeRuntimeDirectoryTest(unittest.TestCase):
                     command = [sys.executable, str(Path(__file__).with_name('launch_xrizer.py')),
                                '--root', str(game), '--libs', str(libs), '--xrizer', str(xrizer),
                                '--host', str(root / 'host'), '--openxr-loader', str(root / 'loader'),
-                               '--output', str(output), '--no-xr-runtime', '--dry-run']
+                               '--output', str(output), '--no-xr-runtime', '--dry-run',
+                               '--memory-mb','16384']
                     run = subprocess.run(command, env=env, capture_output=True, text=True, check=True)
                     settings = json.loads(run.stdout)['environment']
+                    self.assertEqual(settings['KL_MEM_TOTAL_MB'],'16384')
+                    self.assertEqual(json.loads(run.stdout)['guest_memory_mb_requested'],16384)
+                    self.assertEqual(json.loads(run.stdout)['guest_memory_source'],'explicit')
                     self.assertEqual(settings['XDG_RUNTIME_DIR'], str(expected))
                     self.assertEqual(settings['XDG_CACHE_HOME'], str(output / 'cache'))
                     self.assertEqual(settings['XDG_CONFIG_HOME'], str(output / 'config'))
@@ -58,6 +62,11 @@ class NativeRuntimeDirectoryTest(unittest.TestCase):
                     self.assertTrue(manifest['sample_locations_compat'])
                     self.assertEqual(settings['KL_VK_SAMPLE_LOCATIONS_COMPAT'],'1')
                     self.assertIn('-vulkan_disable_ext_dynamic_state_3',manifest['command'])
+                    for bad_memory in ['0','-1','2147483648']:
+                        bad=subprocess.run(command+['--memory-mb',bad_memory],env=env,
+                                           capture_output=True,text=True)
+                        self.assertEqual(bad.returncode,2)
+                        self.assertFalse(output.exists())
                     for driver, policy, disabled in [('moltenvk','enabled',False),
                                                       ('kosmickrisp','auto',False),
                                                       ('kosmickrisp','disabled',True)]:
