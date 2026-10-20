@@ -131,6 +131,8 @@ ET.ElementTree(fontconfig).write(settings['FONTCONFIG_FILE'],encoding='utf-8',xm
 env={k:v for k,v in os.environ.items() if not k.startswith(('KL_','VERANTYX_','MVK_CONFIG_'))}
 env.update(settings)
 started=time.time()
+manifest['started_unix']=started
+(args.output/'launch-manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
 with (args.output/'launcher.log').open('w') as log:
  child=subprocess.Popen(command,cwd=args.root,env=env,stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
  try:
@@ -141,7 +143,7 @@ with (args.output/'launcher.log').open('w') as log:
   except subprocess.TimeoutExpired:os.killpg(child.pid,signal.SIGKILL);child.wait()
   code=124 if isinstance(error,subprocess.TimeoutExpired) else 130
 log=args.output/'backend/run.log'
-text=log.read_text() if log.is_file() else ''
+text=log.read_text(encoding='utf-8',errors='replace') if log.is_file() else ''
 checkpoint='ERROR_RUNTIME_UNAVAILABLE' in text
 manifest.update(exit_code=code,elapsed_seconds=time.time()-started,
                 source2_entry_observed='Source2Main(' in text,
