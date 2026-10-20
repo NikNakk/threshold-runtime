@@ -7,6 +7,7 @@ startup diagnostic: the explicit invalid runtime override prevents Monado load.
 """
 import argparse
 import json
+import hashlib
 import os
 from pathlib import Path
 import signal
@@ -57,7 +58,15 @@ command=['python3',str(backend),'--driver',args.driver,'--output',str(args.outpu
 if args.icd:command+=['--icd',str(args.icd.resolve(strict=True))]
 command+=['--',str(args.host),'--run-constrained','--libdir',str(args.libs),'--game',str(args.root),
           '--','-vr','-steam','-vulkan','-nowindow','-console','+map','startup',*extra]
-manifest={'command':command,'environment':settings,'timeout':args.timeout,'headless':args.no_xr_runtime}
+binaries={'host':args.host,'xrizer':vrclient,'openxr_loader':args.openxr_loader,
+          'engine':args.root/'game/bin/linuxsteamrtarm64/libengine2.so'}
+if args.runtime_json:
+    data=json.loads(args.runtime_json.read_text())
+    library=Path(data['runtime']['library_path'])
+    if not library.is_absolute():library=args.runtime_json.parent/library
+    binaries['monado_runtime']=library.resolve(strict=True)
+manifest={'command':command,'environment':settings,'timeout':args.timeout,'headless':args.no_xr_runtime,
+          'binaries':{name:{'path':str(path),'sha256':hashlib.sha256(path.read_bytes()).hexdigest()} for name,path in binaries.items()}}
 if args.dry_run:
  print(json.dumps(manifest,indent=2));raise SystemExit(0)
 args.output.mkdir(parents=True,exist_ok=False)
