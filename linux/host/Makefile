@@ -138,3 +138,9 @@ check-guest-home: $(RT_OBJS) $(filter-out $(OUT)/alyx_host.c.o,$(HOST_OBJS))
 	$(OUT)/check-guest-home
 
 .PHONY: check-guest-home
+
+# Hash-checked renderer dispatch-loader test; no engine entry, Steam or OpenXR.
+valve-vulkan-dispatch: $(RT_OBJS) $(filter-out $(OUT)/alyx_host.c.o,$(HOST_OBJS))
+	$(CC) $(CFLAGS) -o $(OUT)/valve-vulkan-dispatch tests/valve_vulkan_dispatch.c $^ $(LDLIBS) -I.
+
+.PHONY: valve-vulkan-dispatch
