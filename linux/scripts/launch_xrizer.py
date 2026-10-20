@@ -42,7 +42,18 @@ vrclient=args.xrizer/'target/debug/libxrizer.dylib';assert vrclient.is_file()
 backend=args.xrizer/'tools/macos/run-vulkan-backend.py';assert backend.is_file()
 if args.runtime_json:args.runtime_json=args.runtime_json.resolve(strict=True)
 extra=args.engine_args[1:] if args.engine_args[:1]==['--'] else args.engine_args
+# Monado resolves its IPC directory from XDG_RUNTIME_DIR, then (on macOS)
+# XDG_CACHE_HOME/monado, then HOME/Library/Caches/monado. Capture the native
+# environment before isolating game caches; otherwise XPC starts the normal
+# service but this process looks for its socket inside the game's private cache.
+if 'XDG_RUNTIME_DIR' in os.environ:
+    native_runtime_dir=os.environ['XDG_RUNTIME_DIR']
+elif 'XDG_CACHE_HOME' in os.environ:
+    native_runtime_dir=os.environ['XDG_CACHE_HOME']+'/monado'
+else:
+    native_runtime_dir=str(Path.home()/'Library/Caches/monado')
 settings={
+ 'XDG_RUNTIME_DIR':native_runtime_dir,
  'VERANTYX_GUEST_HOME':str(args.output/'state/guest-home'),
  'VERANTYX_OPENVR_ROOT':str(args.output/'state/openvr'),
  'VERANTYX_REQUIRE_STEAM':'1',
