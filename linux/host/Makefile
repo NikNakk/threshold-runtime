@@ -144,3 +144,13 @@ valve-vulkan-dispatch: $(RT_OBJS) $(filter-out $(OUT)/alyx_host.c.o,$(HOST_OBJS)
 	$(CC) $(CFLAGS) -o $(OUT)/valve-vulkan-dispatch tests/valve_vulkan_dispatch.c $^ $(LDLIBS) -I.
 
 .PHONY: valve-vulkan-dispatch
+
+check-loader-cycle: $(RT_OBJS) $(filter-out $(OUT)/alyx_host.c.o,$(HOST_OBJS))
+	$(CC) $(CFLAGS) -o $(OUT)/check-loader-cycle tests/loader_cycle.c $^ $(LDLIBS) -I.
+
+.PHONY: check-loader-cycle
+
+valve-font-stack: $(RT_OBJS) $(filter-out $(OUT)/alyx_host.c.o,$(HOST_OBJS))
+	$(CC) $(CFLAGS) -o $(OUT)/valve-font-stack tests/valve_font_stack.c $^ $(LDLIBS) -I.
+
+.PHONY: valve-font-stack

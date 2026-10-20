@@ -73,7 +73,7 @@ int main(int argc,char **argv) {
     setvbuf(stdout,NULL,_IONBF,0);setvbuf(stderr,NULL,_IONBF,0);
     struct rlimit no_core={0,0};setrlimit(RLIMIT_CORE,&no_core);
     setenv("KL_GUEST_PATCH","0",1);setenv("KL_SVC_POLICY","reject-code",1);
-    setenv("KL_VK_STRICT","1",1);setenv("KL_GUEST_THREAD_TRACKING","1",1);
+    setenv("KL_LOAD_DEFER_INIT","1",1);setenv("KL_VK_STRICT","1",1);setenv("KL_GUEST_THREAD_TRACKING","1",1);
     setenv("KL_TLS_REWRITE_FORCE","1",1);
     unsetenv("KL_DYLIB_DIR");
     kl_glibc_install(argv[0]);kl_set_library_path(argv[1]);kl_thread_init();kl_fault_install();

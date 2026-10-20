@@ -50,6 +50,8 @@ class NativeRuntimeDirectoryTest(unittest.TestCase):
                     self.assertEqual(settings['XDG_RUNTIME_DIR'], str(expected))
                     self.assertEqual(settings['XDG_CACHE_HOME'], str(output / 'cache'))
                     self.assertEqual(settings['XDG_CONFIG_HOME'], str(output / 'config'))
+                    self.assertEqual(settings['FONTCONFIG_FILE'],str(output/'config/fonts.conf'))
+                    self.assertEqual(settings['FONTCONFIG_PATH'],str(output/'config'))
                     self.assertFalse(output.exists())
                     manifest=json.loads(run.stdout)
                     self.assertTrue(manifest['extended_dynamic_state3_disabled'])

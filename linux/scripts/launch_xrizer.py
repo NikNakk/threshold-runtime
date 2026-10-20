@@ -13,6 +13,7 @@ from pathlib import Path
 import signal
 import subprocess
 import time
+import xml.etree.ElementTree as ET
 
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--root',type=Path,required=True)
@@ -66,6 +67,8 @@ settings={
  'XR_RUNTIME_JSON':str(args.runtime_json or args.output/'deliberately-unavailable-openxr.json'),
  'XDG_CACHE_HOME':str(args.output/'cache'),
  'XDG_CONFIG_HOME':str(args.output/'config'),
+ 'FONTCONFIG_FILE':str(args.output/'config/fonts.conf'),
+ 'FONTCONFIG_PATH':str(args.output/'config'),
  'KL_VK_FOVEATION_TRACE':'1',
  'ALYX_RESULT_FILE':str(args.output/'engine-result.log'),
 }
@@ -93,7 +96,12 @@ manifest={'command':command,'environment':settings,'timeout':args.timeout,'headl
 if args.dry_run:
  print(json.dumps(manifest,indent=2));raise SystemExit(0)
 args.output.mkdir(parents=True,exist_ok=False)
-for name in ['state/guest-home','state/openvr','cache','config']:(args.output/name).mkdir(parents=True,exist_ok=True)
+for name in ['state/guest-home','state/openvr','cache/fontconfig','config']:(args.output/name).mkdir(parents=True,exist_ok=True)
+# Read system fonts without copying them or writing a user's font cache.
+fontconfig=ET.Element('fontconfig')
+ET.SubElement(fontconfig,'dir').text='/System/Library/Fonts'
+ET.SubElement(fontconfig,'cachedir').text=str(args.output/'cache/fontconfig')
+ET.ElementTree(fontconfig).write(settings['FONTCONFIG_FILE'],encoding='utf-8',xml_declaration=True)
 env={k:v for k,v in os.environ.items() if not k.startswith(('KL_','VERANTYX_','MVK_CONFIG_'))}
 env.update(settings)
 started=time.time()

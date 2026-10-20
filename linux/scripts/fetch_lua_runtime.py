@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: BSL-1.0
 # Copyright 2026, Nick Kennedy
-"""Fetch only GNU C++/unwind ARM64 runtime packages into a NEW test directory.
+"""Fetch selected ARM64 runtime packages into a NEW test directory.
 No installation, maintainer scripts or game modifications. HTTPS index/package
 SHA256 verification; metadata/archives and copyright files retained for audit.
 """
@@ -15,7 +15,7 @@ import urllib.request
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('output', type=Path)
-parser.add_argument('--packages', nargs='+', choices=['libstdc++6', 'libgcc-s1', 'libuuid1'], default=['libstdc++6', 'libgcc-s1'])
+parser.add_argument('--packages', nargs='+', choices=['libstdc++6', 'libgcc-s1', 'libuuid1', 'libglib2.0-0t64', 'libpcre2-8-0', 'libffi8', 'libmount1', 'libblkid1', 'libselinux1', 'libpng16-16t64', 'libexpat1', 'libbz2-1.0', 'libbrotli1', 'libfribidi0', 'zlib1g'], default=['libstdc++6', 'libgcc-s1'])
 args = parser.parse_args()
 args.output.mkdir(parents=True, exist_ok=False)
 mirror = 'https://deb.debian.org/debian/'

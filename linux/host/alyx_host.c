@@ -169,7 +169,7 @@ int main(int argc, char **argv) {
     }
     setenv("KL_GUEST_PATCH","0",1); setenv("KL_SVC_POLICY","trap-code",1);
     setenv("KL_VK_STRICT","1",1); setenv("KL_GUEST_THREAD_TRACKING","1",1);
-    setenv("KL_LOAD_NO_INIT","0",1); setenv("KL_TLS_REWRITE_FORCE","1",1);
+    setenv("KL_LOAD_NO_INIT","0",1); setenv("KL_LOAD_DEFER_INIT","1",1); setenv("KL_TLS_REWRITE_FORCE","1",1);
     setenv("KL_VK_ASYNC_PIPELINES","0",1);
     unsetenv("KL_DYLIB_DIR"); unsetenv("KL_INIT_SKIP"); unsetenv("KL_INIT_SLEEP");
 #endif
