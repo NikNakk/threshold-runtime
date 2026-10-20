@@ -17,8 +17,10 @@ for args in (
     result = subprocess.run([str(host), *args], capture_output=True, text=True)
     assert result.returncode == 2, result
     assert 'Source2Main' not in result.stderr and 'loaded with dependencies' not in result.stdout
+enabled = subprocess.run([str(host), '--run-constrained', '--libdir', '/nonexistent-alyx', '--probe', 'missing.so'], capture_output=True, text=True)
+assert enabled.returncode == 1 and 'FAILED:' in enabled.stdout, enabled
 symbols = subprocess.check_output(['nm', str(host)], text=True)
 for symbol in ('_kl_luafix_install', '_kl_guestfix_install'):
     assert symbol not in symbols, symbol
 assert '_kl_lua_builtin_install' in symbols
-print('PASS: constrained preflight, probe/game rejection and excluded patch symbols')
+print('PASS: constrained default rejection, explicit missing-file probe and excluded patch symbols')

@@ -114,3 +114,27 @@ check-svc-guard: $(RT_OBJS) $(filter-out $(OUT)/alyx_host.c.o,$(HOST_OBJS))
 	$(OUT)/check-svc-guard
 
 .PHONY: check-svc-guard
+
+# Build only. Running requires an explicit path to the owner's ARM64 depot.
+valve-lua-test: $(RT_OBJS) $(filter-out $(OUT)/alyx_host.c.o,$(HOST_OBJS))
+	$(CC) $(CFLAGS) -o $(OUT)/valve-lua-test tests/valve_lua.c $^ $(LDLIBS) -I.
+
+.PHONY: valve-lua-test
+
+valve-preflight: $(RT_OBJS) $(filter-out $(OUT)/alyx_host.c.o,$(HOST_OBJS))
+	$(CC) $(CFLAGS) -o $(OUT)/valve-preflight tests/valve_preflight.c $^ $(LDLIBS) -I.
+
+.PHONY: valve-preflight
+
+check-svc-trap:
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -o $(OUT)/check-svc-trap tests/svc_trap.c
+	$(OUT)/check-svc-trap
+
+.PHONY: check-svc-trap
+
+check-guest-home: $(RT_OBJS) $(filter-out $(OUT)/alyx_host.c.o,$(HOST_OBJS))
+	$(CC) $(CFLAGS) -o $(OUT)/check-guest-home tests/guest_home.c $^ $(LDLIBS) -I.
+	$(OUT)/check-guest-home
+
+.PHONY: check-guest-home

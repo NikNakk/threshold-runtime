@@ -17,6 +17,17 @@
 #include "kl_tls.h"
 #include "kl_glibc.h"
 #include "kl_fault.h"
+#ifdef ALYX_CONSTRAINED_HOST
+static void constrained_image_check(const char *path, kl_image *img) {
+    const kl_stats *s=kl_get_stats(img);
+    unsigned n=0; kl_missing_imports(img,&n);
+    fprintf(stderr,"[constrained-image] %s missing=%u TLS=%u x18=%u CTR=%u SVC=%u trapped=%u refused=%u/%u/%u\n",path,n,s->tls_rewrites,s->x18_patched,s->ctr_patched,s->svc_sites,s->svc_trapped,s->tls_refused,s->x18_refused,s->ctr_refused);
+    if(n||s->svc_sites!=s->svc_trapped||s->tls_refused||s->x18_refused||s->ctr_refused) {
+        fprintf(stderr,"[constrained-image] unresolved imports or unsafe ABI translation; refusing constructors\n");
+        exit(3);
+    }
+}
+#endif
 #include "kl_enginelog.h"
 #include "kl_sdlshim.h"
 #ifdef ALYX_CONSTRAINED_HOST
@@ -132,12 +143,18 @@ int main(int argc, char **argv) {
     atexit(host_atexit);
     const char *game = NULL;
     int do_probe = 0, first_lib = 0, engine_args = argc;
+#ifdef ALYX_CONSTRAINED_HOST
+    int run_constrained = 0;
+#endif
     for (int i = 1; i < argc; i++) {
 #ifdef ALYX_CONSTRAINED_HOST
         if (!strcmp(argv[i], "--constrained-check") && argc == 2) {
-            puts("constrained build: Lua/video text patch objects excluded; guest execution disabled");
+            puts("constrained build: Lua/video text patch objects excluded; guest execution disabled by default; --run-constrained required");
             return 0;
         }
+#endif
+#ifdef ALYX_CONSTRAINED_HOST
+        if (!strcmp(argv[i], "--run-constrained")) { run_constrained = 1; continue; }
 #endif
         if (!strcmp(argv[i], "--libdir") && i + 1 < argc) g_libdir = argv[++i];
         else if (!strcmp(argv[i], "--game") && i + 1 < argc) game = argv[++i];
@@ -146,11 +163,15 @@ int main(int argc, char **argv) {
         else { fprintf(stderr, "unknown option %s\n", argv[i]); return 2; }
     }
 #ifdef ALYX_CONSTRAINED_HOST
-    // Both --probe and gameplay execute guest constructors. Until the loader's
-    // raw-SVC rewriting and Vulkan semantic substitutions are resolved, refuse
-    // both before any guest image, registry, cache or runtime is touched.
-    fprintf(stderr, "constrained host: guest execution blocked pending raw-SVC/ABI and Vulkan semantic audit\n");
-    return 2;
+    if (!run_constrained) {
+        fprintf(stderr, "constrained host: guest execution requires explicit --run-constrained\n");
+        return 2;
+    }
+    setenv("KL_GUEST_PATCH","0",1); setenv("KL_SVC_POLICY","trap-code",1);
+    setenv("KL_VK_STRICT","1",1); setenv("KL_GUEST_THREAD_TRACKING","1",1);
+    setenv("KL_LOAD_NO_INIT","0",1); setenv("KL_TLS_REWRITE_FORCE","1",1);
+    setenv("KL_VK_ASYNC_PIPELINES","0",1);
+    unsetenv("KL_DYLIB_DIR"); unsetenv("KL_INIT_SKIP"); unsetenv("KL_INIT_SLEEP");
 #endif
     // The engine's console output goes through the guest's printf to our stdout
     // and the process ends with _exit(); unbuffered, nothing is lost.
@@ -173,8 +194,10 @@ int main(int argc, char **argv) {
     // ...and take those compiles off the render thread: an object whose
     // pipeline is still compiling is drawn a few frames late instead of the
     // frame freezing (Klepton kl_vk_async.inc). VERANTYX_ASYNC_PIPELINES=0 off.
+#ifndef ALYX_CONSTRAINED_HOST
     if (!getenv("VERANTYX_ASYNC_PIPELINES") || strcmp(getenv("VERANTYX_ASYNC_PIPELINES"), "0") != 0)
         setenv("KL_VK_ASYNC_PIPELINES", "1", 0);
+#endif
     kl_glibc_install(argv[0]);
     kl_set_library_path(g_libdir);
     kl_thread_init();
@@ -190,6 +213,10 @@ int main(int argc, char **argv) {
     setenv("SDL_VIDEODRIVER", "dummy", 0);
     setenv("SDL_AUDIODRIVER", "dummy", 0);
 
+#ifdef ALYX_CONSTRAINED_HOST
+    kl_lua_builtin_install();
+    kl_image_loaded_hook = constrained_image_check;
+#endif
     if (do_probe) return probe(argc - first_lib, argv + first_lib);
 
     if (!game) { fprintf(stderr, "--game DIR (the Half-Life Alyx directory holding game/) is required to run\n"); return 2; }
@@ -207,13 +234,17 @@ int main(int argc, char **argv) {
     kl_guestfix_install();         // byte-checked repairs of guest code at load
 #endif
     kl_sdlaudio_install();         // SDL2 audio -> Core Audio (Linux SDL has no macOS backend)
-#ifdef ALYX_CONSTRAINED_HOST
-    kl_lua_builtin_install();      // exported allocator setter; no text patch
-#else
+#ifndef ALYX_CONSTRAINED_HOST
     kl_luafix_install();           // legacy Lua arena workaround
 #endif
     install_vr_path_registry();
+#ifdef ALYX_CONSTRAINED_HOST
+    setenv("VERANTYX_REQUIRE_STEAM","1",1);
+    unsetenv("VERANTYX_NO_STEAM");
+    if(!kl_steambridge_install())return 1;
+#else
     kl_steambridge_install();      // steam_api -> the macOS Steam client
+#endif
     // fontconfig wants a writable cache; keep it beside the game root.
     { char cache[PATH_MAX]; snprintf(cache, sizeof cache, "%s/cache", game); mkdir(cache, 0755); setenv("XDG_CACHE_HOME", cache, 0); }
     char hlvrdir[PATH_MAX];

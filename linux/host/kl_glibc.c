@@ -652,6 +652,15 @@ static int klg_pthread_setaffinity_np(pthread_t t, size_t size, const void *set)
 static int klg_pthread_getaffinity_np(pthread_t t, size_t size, uint64_t *set) { return klg_sched_getaffinity(0, size, set); }
 static int klg_get_nprocs(void) { return ncpu(); }
 static int klg_sched_getcpu(void) { return 0; }
+// Redirect guest-owned configuration without changing Darwin's HOME or Steam's
+// native client environment. Only the guest's imported getenv sees this value.
+static char *klg_getenv(const char *name) {
+    if (name && !strcmp(name,"HOME")) {
+        char *home=getenv("VERANTYX_GUEST_HOME");
+        if(home && *home)return home;
+    }
+    return getenv(name);
+}
 static int klg_gettid(void) { kl_guest_thread_enter(); uint64_t t = 0; pthread_threadid_np(NULL, &t); return (int)t; }
 static int klg_prctl(int opt, unsigned long a2, unsigned long a3, unsigned long a4, unsigned long a5) {
     if (opt == 15) { pthread_setname_np((const char *)(uintptr_t)a2); return 0; }    // PR_SET_NAME
@@ -1345,6 +1354,7 @@ static struct { const char *name; void *fn; } g_table[] = {
     E("__sched_cpucount", klg___sched_cpucount), E("sched_getaffinity", klg_sched_getaffinity),
     E("sched_setaffinity", klg_sched_setaffinity), E("pthread_setaffinity_np", klg_pthread_setaffinity_np),
     E("pthread_getaffinity_np", klg_pthread_getaffinity_np), E("get_nprocs", klg_get_nprocs), E("get_nprocs_conf", klg_get_nprocs),
+    E("getenv", klg_getenv),
     E("sched_getcpu", klg_sched_getcpu), E("gettid", klg_gettid), E("prctl", klg_prctl), E("pipe2", klg_pipe2), E("dup3", klg_dup3),
     E("accept4", klg_accept4), E("getrandom", klg_getrandom), E("close_range", klg_close_range), E("mremap", klg_mremap),
     E("memfd_create", klg_memfd_create),

@@ -71,16 +71,22 @@ static const char *find_dylib(void) {
     return NULL;
 }
 
-void kl_steambridge_install(void) {
-    if (getenv("VERANTYX_NO_STEAM")) return;
+int kl_steambridge_install(void) {
+    if (getenv("VERANTYX_NO_STEAM")) return 0;
     const char *dylib = find_dylib();
     const char *home = getenv("HOME");
-    if (!home) return;
+    if (!home) return 0;
+    const char *guest_home=getenv("VERANTYX_GUEST_HOME");
+    int required=getenv("VERANTYX_REQUIRE_STEAM") && !strcmp(getenv("VERANTYX_REQUIRE_STEAM"),"1");
+    pid_t pid=steam_pid();
+    if(required && (!pid || !dylib || !guest_home || !*guest_home)) {
+        fprintf(stderr,"[steam] constrained launch requires running native Steam, its real client library and an isolated guest home; sign in to Steam first\n");
+        return 0;
+    }
     char dir[PATH_MAX], sub[PATH_MAX], f[PATH_MAX];
-    snprintf(dir, sizeof dir, "%s/.steam", home);
+    snprintf(dir, sizeof dir, "%s/.steam", guest_home && *guest_home ? guest_home : home);
     snprintf(sub, sizeof sub, "%s/.steam/sdkarm64", home);
     mkdir(dir, 0755); mkdir(sub, 0755);
-    pid_t pid = steam_pid();
     snprintf(f, sizeof f, "%s/steam.pid", dir);
     FILE *fp = fopen(f, "w");
     if (fp) { fprintf(fp, "%d\n", (int)(pid ? pid : getpid())); fclose(fp); }
@@ -96,4 +102,5 @@ void kl_steambridge_install(void) {
     setenv("SteamAppId", "546560", 0);
     setenv("SteamGameId", "546560", 0);
     kl_dl_add_host_module("/steamclient.so", steamclient_sym);
+    return g_steamclient != NULL;
 }

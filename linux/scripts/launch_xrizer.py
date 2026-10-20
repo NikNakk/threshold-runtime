@@ -1,0 +1,89 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: BSL-1.0
+# Copyright 2026, Nick Kennedy
+"""Launch the isolated constrained host with one recorded Vulkan ICD and xrizer.
+Requires native Steam running/signed in. --no-xr-runtime is a bounded headless
+startup diagnostic: the explicit invalid runtime override prevents Monado load.
+"""
+import argparse
+import json
+import os
+from pathlib import Path
+import signal
+import subprocess
+import time
+
+parser=argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--root',type=Path,required=True)
+parser.add_argument('--libs',type=Path,required=True)
+parser.add_argument('--output',type=Path,required=True)
+parser.add_argument('--driver',choices=['moltenvk','kosmickrisp'],default='moltenvk')
+parser.add_argument('--icd',type=Path)
+parser.add_argument('--host',type=Path,default=Path('/private/tmp/alyx-constrained-host-build/alyx_host'))
+parser.add_argument('--xrizer',type=Path,default=Path('/private/tmp/xrizer-dual-vulkan'))
+parser.add_argument('--openxr-loader',type=Path,default=Path('/Users/nickkennedy/Code/OpenXR-SDK/build/macos/src/loader/Release/libopenxr_loader.dylib'))
+runtime=parser.add_mutually_exclusive_group(required=True)
+runtime.add_argument('--runtime-json',type=Path)
+runtime.add_argument('--no-xr-runtime',action='store_true')
+parser.add_argument('--timeout',type=int,default=120)
+parser.add_argument('--dry-run',action='store_true')
+parser.add_argument('engine_args',nargs=argparse.REMAINDER)
+args=parser.parse_args()
+assert args.timeout>0
+for name in ['root','libs','host','xrizer','openxr_loader']:
+    setattr(args,name,getattr(args,name).resolve(strict=True))
+args.output=args.output.resolve()
+assert not args.output.exists(), 'output must be new'
+assert '"' not in str(args.output) and '\\' not in str(args.output)
+assert (args.root/'clone-manifest.json').is_file(), 'use the isolated cloned root'
+assert (args.libs/'libraries.json').is_file()
+vrclient=args.xrizer/'target/debug/libxrizer.dylib';assert vrclient.is_file()
+backend=args.xrizer/'tools/macos/run-vulkan-backend.py';assert backend.is_file()
+if args.runtime_json:args.runtime_json=args.runtime_json.resolve(strict=True)
+extra=args.engine_args[1:] if args.engine_args[:1]==['--'] else args.engine_args
+settings={
+ 'VERANTYX_GUEST_HOME':str(args.output/'state/guest-home'),
+ 'VERANTYX_OPENVR_ROOT':str(args.output/'state/openvr'),
+ 'VERANTYX_REQUIRE_STEAM':'1',
+ 'XRIZER_VRCLIENT':str(vrclient),
+ 'XRIZER_OPENXR_LOADER':str(args.openxr_loader),
+ 'XR_RUNTIME_JSON':str(args.runtime_json or args.output/'deliberately-unavailable-openxr.json'),
+ 'XDG_CACHE_HOME':str(args.output/'cache'),
+ 'XDG_CONFIG_HOME':str(args.output/'config'),
+ 'KL_VK_FOVEATION_TRACE':'1',
+ 'ALYX_RESULT_FILE':str(args.output/'engine-result.log'),
+}
+command=['python3',str(backend),'--driver',args.driver,'--output',str(args.output/'backend')]
+if args.icd:command+=['--icd',str(args.icd.resolve(strict=True))]
+command+=['--',str(args.host),'--run-constrained','--libdir',str(args.libs),'--game',str(args.root),
+          '--','-vr','-steam','-vulkan','-nowindow','-console','+map','startup',*extra]
+manifest={'command':command,'environment':settings,'timeout':args.timeout,'headless':args.no_xr_runtime}
+if args.dry_run:
+ print(json.dumps(manifest,indent=2));raise SystemExit(0)
+args.output.mkdir(parents=True,exist_ok=False)
+for name in ['state/guest-home','state/openvr','cache','config']:(args.output/name).mkdir(parents=True,exist_ok=True)
+env={k:v for k,v in os.environ.items() if not k.startswith(('KL_','VERANTYX_','MVK_CONFIG_'))}
+env.update(settings)
+started=time.time()
+with (args.output/'launcher.log').open('w') as log:
+ child=subprocess.Popen(command,cwd=args.root,env=env,stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
+ try:
+  code=child.wait(timeout=args.timeout)
+ except (subprocess.TimeoutExpired,KeyboardInterrupt) as error:
+  os.killpg(child.pid,signal.SIGTERM)
+  try:child.wait(timeout=5)
+  except subprocess.TimeoutExpired:os.killpg(child.pid,signal.SIGKILL);child.wait()
+  code=124 if isinstance(error,subprocess.TimeoutExpired) else 130
+log=args.output/'backend/run.log'
+text=log.read_text() if log.is_file() else ''
+checkpoint='ERROR_RUNTIME_UNAVAILABLE' in text
+manifest.update(exit_code=code,elapsed_seconds=time.time()-started,
+                source2_entry_observed='Source2Main(' in text,
+                openxr_unavailable_observed=checkpoint)
+if args.no_xr_runtime and code==0 and not checkpoint:
+    code=1;manifest['diagnostic_error']='startup ended without reaching the disabled OpenXR checkpoint'
+(args.output/'launch-manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
+print('exit:',code,'logs:',args.output)
+if args.no_xr_runtime:print('expected OpenXR-unavailable checkpoint:',checkpoint)
+if text:print(text[-10000:])
+raise SystemExit(code if code>=0 else 128-code)
