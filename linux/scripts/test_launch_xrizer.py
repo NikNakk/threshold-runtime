@@ -53,6 +53,8 @@ class NativeRuntimeDirectoryTest(unittest.TestCase):
                     self.assertFalse(output.exists())
                     manifest=json.loads(run.stdout)
                     self.assertTrue(manifest['extended_dynamic_state3_disabled'])
+                    self.assertTrue(manifest['sample_locations_compat'])
+                    self.assertEqual(settings['KL_VK_SAMPLE_LOCATIONS_COMPAT'],'1')
                     self.assertIn('-vulkan_disable_ext_dynamic_state_3',manifest['command'])
                     for driver, policy, disabled in [('moltenvk','enabled',False),
                                                       ('kosmickrisp','auto',False),
@@ -62,6 +64,14 @@ class NativeRuntimeDirectoryTest(unittest.TestCase):
                                                 env=env,capture_output=True,text=True,check=True)
                         selected=json.loads(selected.stdout)
                         self.assertEqual(selected['extended_dynamic_state3_disabled'],disabled)
+                        self.assertFalse(selected['sample_locations_compat'])
+                        for policy, on in [('enabled',True),('disabled',False)]:
+                            override=subprocess.run(command+['--driver',driver,
+                                '--sample-locations-compat',policy],env=env,capture_output=True,
+                                text=True,check=True)
+                            override=json.loads(override.stdout)
+                            self.assertEqual(override['sample_locations_compat'],on)
+                            self.assertEqual(override['environment']['KL_VK_SAMPLE_LOCATIONS_COMPAT'],str(int(on)))
                         self.assertEqual('-vulkan_disable_ext_dynamic_state_3' in selected['command'],disabled)
 
 
