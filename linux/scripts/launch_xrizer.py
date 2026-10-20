@@ -26,6 +26,7 @@ parser.add_argument('--extended-dynamic-state3', choices=['auto','enabled','disa
 parser.add_argument('--host',type=Path,default=Path('/private/tmp/alyx-constrained-host-build/alyx_host'))
 parser.add_argument('--xrizer',type=Path,default=Path('/private/tmp/xrizer-dual-vulkan'))
 parser.add_argument('--xrizer-library',type=Path,help='explicit native xrizer library; default retains the working debug build')
+parser.add_argument('--foveation-trace',action='store_true',help='observe strict Vulkan FDM and OpenVR capability calls; requires matching trace builds')
 parser.add_argument('--gpu-timing',action='store_true',help='opt-in native Vulkan timestamp feedback; requires matching xrizer build')
 parser.add_argument('--timeline-handoff',action='store_true',help='opt-in timeline profile; requires matching host and xrizer candidate builds')
 parser.add_argument('--api-trace',action='store_true',help='capture optional xrizer API wall durations, not GPU time')
@@ -56,6 +57,11 @@ assert (args.root/'clone-manifest.json').is_file(), 'use the isolated cloned roo
 assert (args.libs/'libraries.json').is_file()
 vrclient=(args.xrizer_library or args.xrizer/'target/debug/libxrizer.dylib').resolve(strict=True);assert vrclient.is_file()
 backend=args.xrizer/'tools/macos/run-vulkan-backend.py';assert backend.is_file()
+if args.foveation_trace:
+    if b'OpenVR foveation trace:' not in vrclient.read_bytes():
+        parser.error('--foveation-trace requires the foveation-observation xrizer build')
+    if b'fdm-observe schema=1' not in args.host.read_bytes():
+        parser.error('--foveation-trace requires the strict observation host build')
 if args.gpu_timing and b'Vulkan application GPU timing enabled:' not in vrclient.read_bytes():
     parser.error('--gpu-timing requires the Vulkan GPU timing xrizer candidate')
 if args.timeline_handoff:
@@ -104,6 +110,8 @@ settings={
  'FONTCONFIG_FILE':str(args.output/'config/fonts.conf'),
  'FONTCONFIG_PATH':str(args.output/'config'),
  'KL_VK_FOVEATION_TRACE':'1',
+ 'KL_VK_FOVEATION_OBSERVE':'1' if args.foveation_trace else '0',
+ 'XRIZER_FOVEATION_TRACE':'1' if args.foveation_trace else '0',
  'XRIZER_VULKAN_GPU_TIMING':'1' if args.gpu_timing else '0',
  'XRIZER_GPU_TIMING_TRACE':str(args.output/'xrizer-gpu.csv') if args.gpu_timing else '',
  'KL_VK_TIMELINE_COMPAT':'1' if args.timeline_handoff else '0',
@@ -134,6 +142,7 @@ manifest={'guest_memory_mb_requested':memory_mb,'guest_memory_source':memory_sou
           'sample_locations_compat':sample_compat,
           'timeline_handoff':args.timeline_handoff,
           'measured_gpu_timing':args.gpu_timing,
+          'foveation_observation':args.foveation_trace,
           'binaries':{name:{'path':str(path),'sha256':hashlib.sha256(path.read_bytes()).hexdigest()} for name,path in binaries.items()}}
 if args.dry_run:
  print(json.dumps(manifest,indent=2));raise SystemExit(0)
