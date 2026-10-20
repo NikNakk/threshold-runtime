@@ -15,11 +15,13 @@ import urllib.request
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('output', type=Path)
-parser.add_argument('--packages', nargs='+', choices=['libstdc++6', 'libgcc-s1', 'libuuid1', 'libglib2.0-0t64', 'libpcre2-8-0', 'libffi8', 'libmount1', 'libblkid1', 'libselinux1', 'libpng16-16t64', 'libexpat1', 'libbz2-1.0', 'libbrotli1', 'libfribidi0', 'zlib1g'], default=['libstdc++6', 'libgcc-s1'])
+parser.add_argument('--packages', nargs='+', choices=['libstdc++6', 'libgcc-s1', 'libuuid1', 'libglib2.0-0t64', 'libpcre2-8-0', 'libffi8', 'libmount1', 'libblkid1', 'libselinux1', 'libpng16-16t64', 'libexpat1', 'libbz2-1.0', 'libbrotli1', 'libfribidi0', 'zlib1g', 'libssl3t64', 'libatomic1', 'libogg0', 'libicu67', 'libzstd1'], default=['libstdc++6', 'libgcc-s1'])
+parser.add_argument('--suite', choices=['trixie','bullseye'], default='trixie',
+                    help='bullseye supplies the ICU67 SONAME required by the bundled HarfBuzz ICU library')
 args = parser.parse_args()
 args.output.mkdir(parents=True, exist_ok=False)
 mirror = 'https://deb.debian.org/debian/'
-index_url = mirror + 'dists/trixie/main/binary-arm64/Packages.gz'
+index_url = mirror + 'dists/' + args.suite + '/main/binary-arm64/Packages.gz'
 index_data = urllib.request.urlopen(index_url, timeout=60).read()
 (args.output / 'Packages.gz').write_bytes(index_data)
 packages = {}

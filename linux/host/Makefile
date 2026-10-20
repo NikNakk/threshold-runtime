@@ -154,3 +154,8 @@ valve-font-stack: $(RT_OBJS) $(filter-out $(OUT)/alyx_host.c.o,$(HOST_OBJS))
 	$(CC) $(CFLAGS) -o $(OUT)/valve-font-stack tests/valve_font_stack.c $^ $(LDLIBS) -I.
 
 .PHONY: valve-font-stack
+
+valve-panorama-runtime: $(RT_OBJS) $(filter-out $(OUT)/alyx_host.c.o,$(HOST_OBJS))
+	$(CC) $(CFLAGS) -o $(OUT)/valve-panorama-runtime tests/valve_panorama_runtime.c $^ $(LDLIBS) -I.
+
+.PHONY: valve-panorama-runtime
