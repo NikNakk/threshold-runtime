@@ -49,6 +49,16 @@ class NativeRuntimeDirectoryTest(unittest.TestCase):
                     run = subprocess.run(command, env=env, capture_output=True, text=True, check=True)
                     settings = json.loads(run.stdout)['environment']
                     self.assertEqual(settings['KL_MEM_TOTAL_MB'],'16384')
+                    self.assertEqual(settings['XRIZER_API_TRACE'],'')
+                    alternate=root/'optimized.dylib';alternate.write_bytes(b'inert optimized fixture')
+                    traced=subprocess.run(command+['--xrizer-library',str(alternate),'--api-trace'],
+                                          env=env,capture_output=True,text=True,check=True)
+                    traced=json.loads(traced.stdout)
+                    self.assertEqual(traced['environment']['XRIZER_VRCLIENT'],str(alternate.resolve()))
+                    self.assertEqual(traced['environment']['XRIZER_API_TRACE'],str(output/'xrizer-api.csv'))
+                    self.assertEqual(traced['binaries']['xrizer']['path'],str(alternate.resolve()))
+                    self.assertNotEqual(traced['binaries']['xrizer']['sha256'],
+                                        json.loads(run.stdout)['binaries']['xrizer']['sha256'])
                     self.assertEqual(json.loads(run.stdout)['guest_memory_mb_requested'],16384)
                     self.assertEqual(json.loads(run.stdout)['guest_memory_source'],'explicit')
                     self.assertEqual(settings['XDG_RUNTIME_DIR'], str(expected))

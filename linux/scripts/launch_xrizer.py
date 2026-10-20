@@ -25,6 +25,8 @@ parser.add_argument('--extended-dynamic-state3', choices=['auto','enabled','disa
                     help="auto uses Alyx's disable switch for MoltenVK: its color-write-mask feature is unsupported")
 parser.add_argument('--host',type=Path,default=Path('/private/tmp/alyx-constrained-host-build/alyx_host'))
 parser.add_argument('--xrizer',type=Path,default=Path('/private/tmp/xrizer-dual-vulkan'))
+parser.add_argument('--xrizer-library',type=Path,help='explicit native xrizer library; default retains the working debug build')
+parser.add_argument('--api-trace',action='store_true',help='capture optional xrizer API wall durations, not GPU time')
 parser.add_argument('--openxr-loader',type=Path,default=Path('/Users/nickkennedy/Code/OpenXR-SDK/build/macos/src/loader/Release/libopenxr_loader.dylib'))
 parser.add_argument('--sample-locations-compat', choices=['auto','enabled','disabled'], default='auto',
                     help='auto enables the supported sample-location command for MoltenVK with the state3 fallback')
@@ -50,7 +52,7 @@ assert not args.output.exists(), 'output must be new'
 assert '"' not in str(args.output) and '\\' not in str(args.output)
 assert (args.root/'clone-manifest.json').is_file(), 'use the isolated cloned root'
 assert (args.libs/'libraries.json').is_file()
-vrclient=args.xrizer/'target/debug/libxrizer.dylib';assert vrclient.is_file()
+vrclient=(args.xrizer_library or args.xrizer/'target/debug/libxrizer.dylib').resolve(strict=True);assert vrclient.is_file()
 backend=args.xrizer/'tools/macos/run-vulkan-backend.py';assert backend.is_file()
 if args.runtime_json:args.runtime_json=args.runtime_json.resolve(strict=True)
 extra=args.engine_args[1:] if args.engine_args[:1]==['--'] else args.engine_args
@@ -85,6 +87,7 @@ settings={
  'VERANTYX_OPENVR_ROOT':str(args.output/'state/openvr'),
  'VERANTYX_REQUIRE_STEAM':'1',
  'XRIZER_VRCLIENT':str(vrclient),
+ 'XRIZER_API_TRACE':str(args.output/'xrizer-api.csv') if args.api_trace else '',
  'XRIZER_OPENXR_LOADER':str(args.openxr_loader),
  'XR_RUNTIME_JSON':str(args.runtime_json or args.output/'deliberately-unavailable-openxr.json'),
  'XDG_CACHE_HOME':str(args.output/'cache'),
