@@ -4,9 +4,11 @@
 #include "klepton.h"
 #include "kl_glibc.h"
 #include "kl_lua_builtin.h"
+#include "kl_platform_vm.h"
 #include "kl_fault.h"
 #include <assert.h>
 #include <stdio.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 static void safety(const char *path,kl_image *image) {
@@ -16,16 +18,28 @@ static void safety(const char *path,kl_image *image) {
     }
 }
 int main(int argc,char **argv) {
-    assert(argc==2);setvbuf(stdout,NULL,_IONBF,0);setvbuf(stderr,NULL,_IONBF,0);
+    assert(argc==2 || argc==4);setvbuf(stdout,NULL,_IONBF,0);setvbuf(stderr,NULL,_IONBF,0);
     setenv("KL_LOAD_DEFER_INIT","1",1);setenv("KL_LOAD_NO_INIT","0",1);
     setenv("KL_SVC_POLICY","trap-code",1);setenv("KL_GUEST_PATCH","0",1);
     setenv("KL_TLS_REWRITE_FORCE","1",1);setenv("KL_GUEST_THREAD_TRACKING","1",1);
     kl_glibc_install(argv[0]);kl_set_library_path(argv[1]);kl_thread_init();kl_fault_install();
-    kl_lua_builtin_install();kl_image_loaded_hook=safety;
+    kl_lua_builtin_install();kl_platform_vm_install();kl_image_loaded_hook=safety;
     const char *names[]={"libpanorama_text_pango.so","libharfbuzz-icu.so","libvorbisfile.so","libpanorama.so"};
     for(unsigned i=0;i<sizeof names/sizeof names[0];i++) {
         char path[4096];snprintf(path,sizeof path,"%s/%s",argv[1],names[i]);
         assert(kl_load_recursive(path));printf("RUNTIME constructors pass: %s\n",names[i]);
+    }
+    // Optional relocation offsets discovered from this input's ELF by readelf.
+    // Assert that the actual Panorama PLT imports bind to the adapter.
+    if(argc==4) {
+        kl_image *panorama=kl_find_image("libpanorama.so");assert(panorama);
+        const char *symbols[]={"Plat_VirtualAlloc","Plat_VirtualFree"};
+        for(int i=0;i<2;i++) {
+            uintptr_t offset=strtoull(argv[i+2],NULL,0);
+            assert(offset<=kl_span(panorama)-sizeof(void*));
+            assert(*(void**)((char*)kl_base(panorama)+offset)==kl_interpose_lookup(symbols[i]));
+            printf("RUNTIME Panorama relocation adapter binding pass: %s\n",symbols[i]);
+        }
     }
     const char *(*version)(int)=(void*)kl_guest_sym_global("OpenSSL_version");assert(version);
     int (*digest)(void*,const char*,const char*,const void*,size_t,unsigned char*,size_t*)=(void*)kl_guest_sym_global("EVP_Q_digest");assert(digest);

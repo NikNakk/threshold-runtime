@@ -32,6 +32,7 @@ static void constrained_image_check(const char *path, kl_image *img) {
 #include "kl_sdlshim.h"
 #ifdef ALYX_CONSTRAINED_HOST
 #include "kl_lua_builtin.h"
+#include "kl_platform_vm.h"
 #else
 #include "kl_luafix.h"
 #endif
@@ -215,6 +216,7 @@ int main(int argc, char **argv) {
 
 #ifdef ALYX_CONSTRAINED_HOST
     kl_lua_builtin_install();
+    kl_platform_vm_install();
     kl_image_loaded_hook = constrained_image_check;
 #endif
     if (do_probe) return probe(argc - first_lib, argv + first_lib);

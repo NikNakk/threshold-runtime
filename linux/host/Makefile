@@ -26,7 +26,7 @@ HOST_SRCS := alyx_host.c kl_thread_probe.c kl_glibc.c kl_glibc_va.S kl_enginelog
 HOST_MODE ?= legacy
 ifeq ($(HOST_MODE),constrained)
 CFLAGS += -DALYX_CONSTRAINED_HOST=1
-HOST_SRCS := $(filter-out kl_luafix.c kl_guestfix.c,$(HOST_SRCS)) kl_lua_builtin.c
+HOST_SRCS := $(filter-out kl_luafix.c kl_guestfix.c,$(HOST_SRCS)) kl_lua_builtin.c kl_platform_vm.c
 else ifneq ($(HOST_MODE),legacy)
 $(error HOST_MODE must be legacy or constrained)
 endif
@@ -159,3 +159,8 @@ valve-panorama-runtime: $(RT_OBJS) $(filter-out $(OUT)/alyx_host.c.o,$(HOST_OBJS
 	$(CC) $(CFLAGS) -o $(OUT)/valve-panorama-runtime tests/valve_panorama_runtime.c $^ $(LDLIBS) -I.
 
 .PHONY: valve-panorama-runtime
+
+valve-vm-pages: $(RT_OBJS) $(filter-out $(OUT)/alyx_host.c.o,$(HOST_OBJS))
+	$(CC) $(CFLAGS) -o $(OUT)/valve-vm-pages tests/valve_vm_pages.c $^ $(LDLIBS) -I.
+
+.PHONY: valve-vm-pages

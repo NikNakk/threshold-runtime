@@ -5,6 +5,7 @@
 #include "klepton.h"
 #include "kl_glibc.h"
 #include "kl_lua_builtin.h"
+#include "kl_platform_vm.h"
 #include "kl_fault.h"
 #include <assert.h>
 #include <errno.h>
@@ -83,7 +84,7 @@ int main(int argc,char **argv) {
     assert(real_mmap&&real_munmap&&real_remap);
     kl_interpose("mmap",watch_mmap);kl_interpose("mmap64",watch_mmap);
     kl_interpose("munmap",watch_unmap);kl_interpose("mremap",watch_remap);
-    kl_lua_builtin_install();kl_image_loaded_hook=safety;
+    kl_lua_builtin_install();kl_platform_vm_install();kl_image_loaded_hook=safety;
     char path[4096];snprintf(path,sizeof path,"%s/libvscript.so",argv[1]);
     kl_image *image=kl_load_recursive(path);
     if(!image) {fprintf(stderr,"[lua-test] load failed: %s\n",kl_error());return 3;}
