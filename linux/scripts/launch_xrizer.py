@@ -26,6 +26,7 @@ parser.add_argument('--extended-dynamic-state3', choices=['auto','enabled','disa
 parser.add_argument('--host',type=Path,default=Path('/private/tmp/alyx-constrained-host-build/alyx_host'))
 parser.add_argument('--xrizer',type=Path,default=Path('/private/tmp/xrizer-dual-vulkan'))
 parser.add_argument('--xrizer-library',type=Path,help='explicit native xrizer library; default retains the working debug build')
+parser.add_argument('--timeline-handoff',action='store_true',help='opt-in timeline profile; requires matching host and xrizer candidate builds')
 parser.add_argument('--api-trace',action='store_true',help='capture optional xrizer API wall durations, not GPU time')
 parser.add_argument('--openxr-loader',type=Path,default=Path('/Users/nickkennedy/Code/OpenXR-SDK/build/macos/src/loader/Release/libopenxr_loader.dylib'))
 parser.add_argument('--sample-locations-compat', choices=['auto','enabled','disabled'], default='auto',
@@ -54,6 +55,11 @@ assert (args.root/'clone-manifest.json').is_file(), 'use the isolated cloned roo
 assert (args.libs/'libraries.json').is_file()
 vrclient=(args.xrizer_library or args.xrizer/'target/debug/libxrizer.dylib').resolve(strict=True);assert vrclient.is_file()
 backend=args.xrizer/'tools/macos/run-vulkan-backend.py';assert backend.is_file()
+if args.timeline_handoff:
+    if b'Alyx timeline compatibility:' not in args.host.read_bytes():
+        parser.error('--timeline-handoff requires the timeline-profile host build')
+    if b'Vulkan temporary device: supported timelineSemaphore enabled' not in vrclient.read_bytes():
+        parser.error('--timeline-handoff requires the timeline-profile xrizer build')
 if args.runtime_json:args.runtime_json=args.runtime_json.resolve(strict=True)
 extra=args.engine_args[1:] if args.engine_args[:1]==['--'] else args.engine_args
 # Monado resolves its IPC directory from XDG_RUNTIME_DIR, then (on macOS)
@@ -95,6 +101,9 @@ settings={
  'FONTCONFIG_FILE':str(args.output/'config/fonts.conf'),
  'FONTCONFIG_PATH':str(args.output/'config'),
  'KL_VK_FOVEATION_TRACE':'1',
+ 'KL_VK_TIMELINE_COMPAT':'1' if args.timeline_handoff else '0',
+ 'XRIZER_MACOS_TIMELINE_HANDOFF':'1' if args.timeline_handoff else '0',
+ 'OXR_DEBUG_FORCE_TIMELINE_SEMAPHORES':'1' if args.timeline_handoff else '0',
  'KL_MEM_TOTAL_MB':str(memory_mb),
  'ALYX_RESULT_FILE':str(args.output/'engine-result.log'),
 }
@@ -118,6 +127,7 @@ if args.runtime_json:
 manifest={'guest_memory_mb_requested':memory_mb,'guest_memory_source':memory_source,'command':command,'environment':settings,'timeout':args.timeout,'headless':args.no_xr_runtime,
           'extended_dynamic_state3_disabled':disable_state3,
           'sample_locations_compat':sample_compat,
+          'timeline_handoff':args.timeline_handoff,
           'binaries':{name:{'path':str(path),'sha256':hashlib.sha256(path.read_bytes()).hexdigest()} for name,path in binaries.items()}}
 if args.dry_run:
  print(json.dumps(manifest,indent=2));raise SystemExit(0)
