@@ -51,6 +51,18 @@ class NativeRuntimeDirectoryTest(unittest.TestCase):
                     self.assertEqual(settings['XDG_CACHE_HOME'], str(output / 'cache'))
                     self.assertEqual(settings['XDG_CONFIG_HOME'], str(output / 'config'))
                     self.assertFalse(output.exists())
+                    manifest=json.loads(run.stdout)
+                    self.assertTrue(manifest['extended_dynamic_state3_disabled'])
+                    self.assertIn('-vulkan_disable_ext_dynamic_state_3',manifest['command'])
+                    for driver, policy, disabled in [('moltenvk','enabled',False),
+                                                      ('kosmickrisp','auto',False),
+                                                      ('kosmickrisp','disabled',True)]:
+                        selected=subprocess.run(command+['--driver',driver,
+                                                         '--extended-dynamic-state3',policy],
+                                                env=env,capture_output=True,text=True,check=True)
+                        selected=json.loads(selected.stdout)
+                        self.assertEqual(selected['extended_dynamic_state3_disabled'],disabled)
+                        self.assertEqual('-vulkan_disable_ext_dynamic_state_3' in selected['command'],disabled)
 
 
 if __name__ == '__main__':

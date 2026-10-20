@@ -20,6 +20,8 @@ parser.add_argument('--libs',type=Path,required=True)
 parser.add_argument('--output',type=Path,required=True)
 parser.add_argument('--driver',choices=['moltenvk','kosmickrisp'],default='moltenvk')
 parser.add_argument('--icd',type=Path)
+parser.add_argument('--extended-dynamic-state3', choices=['auto','enabled','disabled'], default='auto',
+                    help="auto uses Alyx's disable switch for MoltenVK: its color-write-mask feature is unsupported")
 parser.add_argument('--host',type=Path,default=Path('/private/tmp/alyx-constrained-host-build/alyx_host'))
 parser.add_argument('--xrizer',type=Path,default=Path('/private/tmp/xrizer-dual-vulkan'))
 parser.add_argument('--openxr-loader',type=Path,default=Path('/Users/nickkennedy/Code/OpenXR-SDK/build/macos/src/loader/Release/libopenxr_loader.dylib'))
@@ -67,8 +69,11 @@ settings={
 }
 command=['python3',str(backend),'--driver',args.driver,'--output',str(args.output/'backend')]
 if args.icd:command+=['--icd',str(args.icd.resolve(strict=True))]
+disable_state3=(args.extended_dynamic_state3=='disabled' or
+                (args.extended_dynamic_state3=='auto' and args.driver=='moltenvk'))
+engine_options=['-vulkan_disable_ext_dynamic_state_3'] if disable_state3 else []
 command+=['--',str(args.host),'--run-constrained','--libdir',str(args.libs),'--game',str(args.root),
-          '--','-vr','-steam','-vulkan','-nowindow','-console','+map','startup',*extra]
+          '--','-vr','-steam','-vulkan','-nowindow','-console',*engine_options,'+map','startup',*extra]
 binaries={'host':args.host,'xrizer':vrclient,'openxr_loader':args.openxr_loader,
           'engine':args.root/'game/bin/linuxsteamrtarm64/libengine2.so'}
 if args.runtime_json:
@@ -77,6 +82,7 @@ if args.runtime_json:
     if not library.is_absolute():library=args.runtime_json.parent/library
     binaries['monado_runtime']=library.resolve(strict=True)
 manifest={'command':command,'environment':settings,'timeout':args.timeout,'headless':args.no_xr_runtime,
+          'extended_dynamic_state3_disabled':disable_state3,
           'binaries':{name:{'path':str(path),'sha256':hashlib.sha256(path.read_bytes()).hexdigest()} for name,path in binaries.items()}}
 if args.dry_run:
  print(json.dumps(manifest,indent=2));raise SystemExit(0)
