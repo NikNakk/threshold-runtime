@@ -46,6 +46,8 @@ parser.add_argument('--memory-mb',type=positive_memory,
                     help='guest RAM budget in MiB; default is host physical RAM (runtime caps overrides to host RAM)')
 parser.add_argument('--timeout',type=int,default=120)
 parser.add_argument('--dry-run',action='store_true')
+parser.add_argument('--refresh-rate',type=int,choices=[90,120],
+                    help='ask Monado for this display rate at session start (XR_FB_display_refresh_rate); needs an xrizer build with XRIZER_DISPLAY_REFRESH_RATE')
 parser.add_argument('--fidelity-table',type=Path,
                     help="vr_fidelity_levels_override.csv to use for this run only; the game root's own table is put back at exit")
 parser.add_argument('engine_args',nargs=argparse.REMAINDER)
@@ -72,6 +74,8 @@ if args.timeline_handoff:
         parser.error('--timeline-handoff requires the timeline-profile host build')
     if b'Vulkan temporary device: supported timelineSemaphore enabled' not in vrclient.read_bytes():
         parser.error('--timeline-handoff requires the timeline-profile xrizer build')
+if args.refresh_rate and b'XRIZER_DISPLAY_REFRESH_RATE' not in vrclient.read_bytes():
+    parser.error('--refresh-rate requires an xrizer build with XRIZER_DISPLAY_REFRESH_RATE (run-alyx --optimized)')
 if args.runtime_json:args.runtime_json=args.runtime_json.resolve(strict=True)
 fidelity_target=args.root/'game/hlvr/vr_fidelity_levels_override.csv'
 if args.fidelity_table:
@@ -128,6 +132,7 @@ settings={
  'KL_MEM_TOTAL_MB':str(memory_mb),
  'ALYX_RESULT_FILE':str(args.output/'engine-result.log'),
 }
+if args.refresh_rate:settings['XRIZER_DISPLAY_REFRESH_RATE']=str(args.refresh_rate)
 command=['python3',str(backend),'--driver',args.driver,'--output',str(args.output/'backend')]
 if args.icd:command+=['--icd',str(args.icd.resolve(strict=True))]
 disable_state3=(args.extended_dynamic_state3=='disabled' or
