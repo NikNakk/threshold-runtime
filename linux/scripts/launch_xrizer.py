@@ -8,6 +8,7 @@ startup diagnostic: the explicit invalid runtime override prevents Monado load.
 import argparse
 import json
 import hashlib
+import shutil
 import os
 from pathlib import Path
 import signal
@@ -45,6 +46,8 @@ parser.add_argument('--memory-mb',type=positive_memory,
                     help='guest RAM budget in MiB; default is host physical RAM (runtime caps overrides to host RAM)')
 parser.add_argument('--timeout',type=int,default=120)
 parser.add_argument('--dry-run',action='store_true')
+parser.add_argument('--fidelity-table',type=Path,
+                    help="vr_fidelity_levels_override.csv to use for this run only; the game root's own table is put back at exit")
 parser.add_argument('engine_args',nargs=argparse.REMAINDER)
 args=parser.parse_args()
 assert args.timeout>0
@@ -70,6 +73,11 @@ if args.timeline_handoff:
     if b'Vulkan temporary device: supported timelineSemaphore enabled' not in vrclient.read_bytes():
         parser.error('--timeline-handoff requires the timeline-profile xrizer build')
 if args.runtime_json:args.runtime_json=args.runtime_json.resolve(strict=True)
+fidelity_target=args.root/'game/hlvr/vr_fidelity_levels_override.csv'
+if args.fidelity_table:
+    args.fidelity_table=args.fidelity_table.resolve(strict=True)
+    if not args.fidelity_table.read_text().startswith('hlvr,'):
+        parser.error('--fidelity-table is not a vr_fidelity_levels_override.csv')
 extra=args.engine_args[1:] if args.engine_args[:1]==['--'] else args.engine_args
 # Monado resolves its IPC directory from XDG_RUNTIME_DIR, then (on macOS)
 # XDG_CACHE_HOME/monado, then HOME/Library/Caches/monado. Capture the native
@@ -128,6 +136,8 @@ sample_compat=(args.sample_locations_compat=='enabled' or
                (args.sample_locations_compat=='auto' and args.driver=='moltenvk' and disable_state3))
 settings['KL_VK_SAMPLE_LOCATIONS_COMPAT']='1' if sample_compat else '0'
 engine_options=['-vulkan_disable_ext_dynamic_state_3'] if disable_state3 else []
+# Log Alyx's fidelity choices (level, GPU time, reason) to the console log.
+engine_options+=['+vr_fidelity_level_spew','1']
 command+=['--',str(args.host),'--run-constrained','--libdir',str(args.libs),'--game',str(args.root),
           '--','-vr','-steam','-vulkan','-nowindow','-console',*engine_options,'+map','startup',*extra]
 binaries={'host':args.host,'xrizer':vrclient,'openxr_loader':args.openxr_loader,
@@ -143,6 +153,8 @@ manifest={'guest_memory_mb_requested':memory_mb,'guest_memory_source':memory_sou
           'timeline_handoff':args.timeline_handoff,
           'measured_gpu_timing':args.gpu_timing,
           'foveation_observation':args.foveation_trace,
+          'fidelity_table':str(args.fidelity_table or fidelity_target),
+          'fidelity_table_sha256':hashlib.sha256((args.fidelity_table or fidelity_target).read_bytes()).hexdigest() if (args.fidelity_table or fidelity_target).is_file() else None,
           'binaries':{name:{'path':str(path),'sha256':hashlib.sha256(path.read_bytes()).hexdigest()} for name,path in binaries.items()}}
 if args.dry_run:
  print(json.dumps(manifest,indent=2));raise SystemExit(0)
@@ -158,15 +170,25 @@ env.update(settings)
 started=time.time()
 manifest['started_unix']=started
 (args.output/'launch-manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
-with (args.output/'launcher.log').open('w') as log:
- child=subprocess.Popen(command,cwd=args.root,env=env,stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
- try:
-  code=child.wait(timeout=args.timeout)
- except (subprocess.TimeoutExpired,KeyboardInterrupt) as error:
-  os.killpg(child.pid,signal.SIGTERM)
-  try:child.wait(timeout=5)
-  except subprocess.TimeoutExpired:os.killpg(child.pid,signal.SIGKILL);child.wait()
-  code=124 if isinstance(error,subprocess.TimeoutExpired) else 130
+fidelity_backup=args.output/'state/vr_fidelity_levels_override.csv.original'
+if args.fidelity_table:
+ shutil.copy2(args.fidelity_table,args.output/'vr_fidelity_levels_override.csv')
+ if fidelity_target.exists():shutil.copy2(fidelity_target,fidelity_backup)
+ shutil.copy2(args.fidelity_table,fidelity_target)
+try:
+ with (args.output/'launcher.log').open('w') as log:
+  child=subprocess.Popen(command,cwd=args.root,env=env,stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
+  try:
+   code=child.wait(timeout=args.timeout)
+  except (subprocess.TimeoutExpired,KeyboardInterrupt) as error:
+   os.killpg(child.pid,signal.SIGTERM)
+   try:child.wait(timeout=5)
+   except subprocess.TimeoutExpired:os.killpg(child.pid,signal.SIGKILL);child.wait()
+   code=124 if isinstance(error,subprocess.TimeoutExpired) else 130
+finally:
+ if args.fidelity_table:
+  if fidelity_backup.exists():shutil.copy2(fidelity_backup,fidelity_target)
+  else:fidelity_target.unlink(missing_ok=True)
 log=args.output/'backend/run.log'
 text=log.read_text(encoding='utf-8',errors='replace') if log.is_file() else ''
 checkpoint='ERROR_RUNTIME_UNAVAILABLE' in text
