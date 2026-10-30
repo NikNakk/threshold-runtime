@@ -132,6 +132,10 @@ settings={
  'KL_MEM_TOTAL_MB':str(memory_mb),
  'ALYX_RESULT_FILE':str(args.output/'engine-result.log'),
 }
+# Admit this opt-in hang diagnostic explicitly; other inherited KL_* flags
+# remain stripped. Include it in the manifest so a capture proves it was set.
+if os.environ.get('KL_TRACE_CONDDUMP') in ('0', '1'):
+ settings['KL_TRACE_CONDDUMP']=os.environ['KL_TRACE_CONDDUMP']
 if args.refresh_rate:settings['XRIZER_DISPLAY_REFRESH_RATE']=str(args.refresh_rate)
 command=['python3',str(backend),'--driver',args.driver,'--output',str(args.output/'backend')]
 if args.icd:command+=['--icd',str(args.icd.resolve(strict=True))]
