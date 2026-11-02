@@ -1,0 +1,118 @@
+# Copyright 2026 Nick Kennedy. SPDX-License-Identifier: BSL-1.0
+ROOT := $(abspath ..)
+KL ?= $(ROOT)/workspace/klepton-application-gaze
+XR_SDK ?= $(HOME)/Code/OpenXR-SDK
+OUT ?= $(ROOT)/build/quest-mvp
+ELF_LD ?= $(HOME)/Code/chromium/src/third_party/llvm-build/Release+Asserts/bin/ld.lld
+CC := clang
+INC := -I$(XR_SDK)/include -I$(OUT) -I. -I/opt/homebrew/include
+KL_INC := $(addprefix -I$(KL)/,runtime runtime/jni runtime/libc runtime/gfx runtime/xr runtime/media runtime/guest runtime/diag)
+CFLAGS := -arch arm64 -g -O1 -Wall -Wextra -Werror $(INC)
+RT_CFLAGS := -arch arm64 -g -O1 -w $(INC) $(KL_INC)
+RUNTIME := $(shell $(MAKE) -s -C $(KL) -f Makefile -f $(CURDIR)/runtime.mk quest-runtime-sources)
+RT_OBJS := $(addprefix $(OUT)/kl/,$(addsuffix .o,$(RUNTIME)))
+RT_HEADERS := $(wildcard $(KL)/runtime/*.h $(KL)/runtime/*/*.h)
+FRAMEWORKS := -lz -lresolv -liconv -framework AudioToolbox -framework CoreAudio -framework VideoToolbox \
+ -framework CoreMedia -framework CoreVideo -framework IOSurface -framework CoreFoundation \
+ -framework AVFoundation -framework Foundation -framework Metal
+
+.PHONY: all check
+all: $(OUT)/quest_host
+
+$(OUT)/core_names.h: core_names.py $(XR_SDK)/specification/registry/xr.xml
+	@mkdir -p $(OUT)
+	python3 $^ > $@.tmp
+	mv $@.tmp $@
+
+$(OUT)/core_trampolines.h: core_trampolines.py $(XR_SDK)/specification/registry/xr.xml
+	@mkdir -p $(OUT)
+	python3 $^ > $@.tmp
+	mv $@.tmp $@
+
+$(OUT)/bridge.o: bridge.c bridge.h gles_metal.h space_trace.h $(OUT)/core_names.h $(OUT)/core_trampolines.h Makefile
+	$(CC) $(CFLAGS) -c $< -o $@
+
+# Guest GLES over the host's XR_KHR_metal_enable, on Klepton's ANGLE.
+$(OUT)/gles_metal.o: gles_metal.m gles_metal.h Makefile
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -c $< -o $@
+
+# Only this isolated build renames the synthetic runtime's public loader doors.
+# Its internal self-tests and other legacy helpers remain linkable.
+$(OUT)/kl/runtime/xr/kl_openxr.c.o: RT_CFLAGS += \
+ -Dkl_openxr_lookup=kl_openxr_synthetic_lookup -Dkl_openxr_sym=kl_openxr_synthetic_sym \
+ -Dkl_openxr_dlopen=kl_openxr_synthetic_dlopen -Dkl_openxr_is_handle=kl_openxr_synthetic_is_handle
+
+$(OUT)/kl/%.o: $(KL)/% $(RT_HEADERS) Makefile
+	@mkdir -p $(dir $@)
+	cd $(KL) && $(CC) $(RT_CFLAGS) -c $< -o $@
+
+$(OUT)/quest_host: main.c guest_loader.c openbrush.c native_app.c libc_extra.c gl_caps.c wide_va.S openbrush_probe.c space_trace.c space_trace.h openbrush_probe.h bridge.h $(OUT)/bridge.o $(OUT)/gles_metal.o $(RT_OBJS)
+	$(CC) $(CFLAGS) $(KL_INC) main.c guest_loader.c openbrush.c native_app.c libc_extra.c gl_caps.c wide_va.S openbrush_probe.c space_trace.c $(OUT)/bridge.o $(OUT)/gles_metal.o $(RT_OBJS) $(FRAMEWORKS) -o $@
+
+$(OUT)/mock-runtime.dylib: tests/mock_runtime.c bridge.h
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -dynamiclib $< -o $@
+
+# Klepton (and its ANGLE) is absent here; the adapter checks for it at runtime.
+$(OUT)/bridge-test: tests/bridge_test.c tests/mock_runtime.c bridge.h space_trace.c space_trace.h $(OUT)/bridge.o $(OUT)/gles_metal.o
+	$(CC) $(CFLAGS) tests/bridge_test.c tests/mock_runtime.c space_trace.c $(OUT)/bridge.o $(OUT)/gles_metal.o \
+	 -framework Metal -framework Foundation -Wl,-U,_kl_glfb_mtl_device -o $@
+
+# Freestanding Android ABI fixture: no NDK/sysroot/Bionic dependency required.
+# This tests real ELF relocation/calls, not Android framework or Vulkan support.
+$(OUT)/guest.o: tests/guest.c
+	@mkdir -p $(OUT)
+	$(CC) --target=aarch64-linux-android24 -ffreestanding -fPIC -O1 \
+	 -Wall -Wextra -Werror -I$(XR_SDK)/include -c $< -o $@
+
+$(OUT)/guest.so: $(OUT)/guest.o
+	$(ELF_LD) -shared --hash-style=both -soname libquest_fixture.so $< -o $@
+
+check: $(OUT)/bridge-test $(OUT)/mock-runtime.dylib $(OUT)/guest.so $(OUT)/quest_host
+	$(OUT)/bridge-test
+	$(OUT)/quest_host --loader $(OUT)/mock-runtime.dylib --fixture $(OUT)/guest.so
+
+.PHONY: render-fixtures
+render-fixtures: $(OUT)/render-guest.so $(OUT)/render-native $(OUT)/quest_host
+
+$(OUT)/render-guest.o: tests/render_guest.c Makefile
+	@mkdir -p $(OUT)
+	$(CC) --target=aarch64-linux-android24 -ffreestanding -fPIC -O1 \
+	 -Wall -Wextra -Werror -I$(XR_SDK)/include -I/opt/homebrew/include -c $< -o $@
+
+$(OUT)/render-guest.so: $(OUT)/render-guest.o
+	$(ELF_LD) -shared --hash-style=both -soname libquest_render.so $< -o $@
+
+$(OUT)/render-native: tests/render_guest.c Makefile
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -DQXR_NATIVE_CONTROL $< -o $@
+
+.PHONY: input-fixtures
+input-fixtures: $(OUT)/input-guest.so $(OUT)/input-native $(OUT)/quest_host
+
+$(OUT)/input-guest.o: tests/render_guest.c tests/input_probe.h Makefile
+	@mkdir -p $(OUT)
+	$(CC) --target=aarch64-linux-android24 -ffreestanding -fPIC -O1 \
+	 -DQXR_INPUT_PROBE -Wall -Wextra -Werror -I$(XR_SDK)/include -I/opt/homebrew/include -c $< -o $@
+
+$(OUT)/input-guest.so: $(OUT)/input-guest.o
+	$(ELF_LD) -shared --hash-style=both -soname libquest_input.so $< -o $@
+
+$(OUT)/input-native: tests/render_guest.c tests/input_probe.h Makefile
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -DQXR_NATIVE_CONTROL -DQXR_INPUT_PROBE $< -o $@
+
+# GLES stereo fixture: Klepton EGL/GLES (ANGLE) into XR_KHR_opengl_es_enable,
+# served over the host's XR_KHR_metal_enable. Android ELF only: Monado has no
+# native GLES binding on macOS, so there is no native control for this one.
+.PHONY: gles-fixtures
+gles-fixtures: $(OUT)/render-gles-guest.so $(OUT)/quest_host
+
+$(OUT)/render-gles-guest.o: tests/render_gles_guest.c Makefile
+	@mkdir -p $(OUT)
+	$(CC) --target=aarch64-linux-android24 -ffreestanding -fPIC -O1 \
+	 -Wall -Wextra -Werror -I$(XR_SDK)/include -c $< -o $@
+
+$(OUT)/render-gles-guest.so: $(OUT)/render-gles-guest.o
+	$(ELF_LD) -shared --hash-style=both -soname libquest_render_gles.so $< -o $@

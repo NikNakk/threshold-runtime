@@ -1,0 +1,16 @@
+{
+  "app": "SourceVR",
+  "target": "sourcevr",
+  "kind": "native",
+  "release": "0.1.28",
+  "release_url": "https://github.com/tinsarfal/SourceVR/releases/tag/0.1.28",
+  "asset": "SourceVR-0.1.28.apk",
+  "download_url": "https://github.com/tinsarfal/SourceVR/releases/download/0.1.28/SourceVR-0.1.28.apk",
+  "bytes": 771974420,
+  "sha256": "865bc5848e9a193618b8c6fd0b35b91942ac23824f1c47b267d358f1c7826ab5",
+  "package": "com.sourcevrport.hl2vr",
+  "vr_version": "0.5.5+d6c0a068",
+  "configured_renderer": "GLES 3 (ToGL) via XR_KHR_opengl_es_enable",
+  "entry": "liblauncher ANativeActivity_onCreate (bootstrap bypassed)",
+  "headset_validated": false
+}

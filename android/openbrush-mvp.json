@@ -1,0 +1,14 @@
+{
+  "release": "2.32.0",
+  "release_url": "https://github.com/icosa-foundation/open-brush/releases/tag/2.32.0",
+  "source_revision": "c762836af3bc08a6370a27c372b1343f91ada7be",
+  "asset": "OpenBrush_OpenXR_2.32.0.apk",
+  "download_url": "https://github.com/icosa-foundation/open-brush/releases/download/2.32.0/OpenBrush_OpenXR_2.32.0.apk",
+  "bytes": 243258700,
+  "sha256": "e9527d9e54138a7be71b980b3304b457bfc1b8c0971c2faa91e60a62ed02b9cd",
+  "package": "foundation.icosa.openbrush",
+  "version_code": 20320000,
+  "observed_renderer": "Vulkan",
+  "observed_startup_state": "FirstRunIntro",
+  "headset_validated": false
+}

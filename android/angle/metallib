@@ -1,0 +1,11 @@
+#!/bin/sh
+# Copyright 2026 Nick Kennedy. SPDX-License-Identifier: BSL-1.0
+# Stand-in for Xcode's 'metallib'; see ./metal.
+set -e
+prebuilt="${QXR_ANGLE_PREBUILT:-$HOME/Code/chromium/src/out/mac-webxr/gen/angle}"
+in=""; out=""
+while [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift;; -*) ;; *) in="$1";; esac; shift; done
+[ "$(shasum -a 256 "$in" | cut -d' ' -f1)" = "f82f69f348aa88c09cf81355f5adb3b5b9a2008f20c747ad8eadd4d28015161f" ] || { echo "metallib replay: .air differs" >&2; exit 1; }
+[ "$(shasum -a 256 "$prebuilt/mtl_internal_shaders_autogen.metallib" | cut -d' ' -f1)" = "400a9256baf6bb4e91100e697907505ac44e00193ec38aaade31ba903366f6f1" ] ||
+  { echo "metallib replay: prebuilt .metallib missing or different" >&2; exit 1; }
+cp "$prebuilt/mtl_internal_shaders_autogen.metallib" "$out"

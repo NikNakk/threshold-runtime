@@ -1,0 +1,684 @@
+// Copyright 2026 Nick Kennedy. SPDX-License-Identifier: BSL-1.0
+// Guest XR_KHR_opengl_es_enable over host XR_KHR_metal_enable. See gles_metal.h.
+//
+// The guest's GLES is Klepton's ANGLE (Metal backend). Each runtime-owned
+// MTLTexture slice is imported into that ANGLE with EGL_METAL_TEXTURE_ANGLE.
+// Single-layer swapchains hand those imported textures to the guest directly.
+// ANGLE can only import one slice of a 2D-array texture as a GL_TEXTURE_2D, so
+// array swapchains give the guest an ANGLE-owned GL_TEXTURE_2D_ARRAY instead and
+// copy its layers into the runtime slices at release.
+//
+// Ordering: Monado's Metal client commits an empty command buffer on the
+// application queue at release and waits for it. ANGLE renders on its own
+// queue, so at release ANGLE signals a shared event and the application queue
+// encodes a wait for it first. No glFinish and no CPU wait are added here.
+#include "gles_metal.h"
+typedef void *jobject;
+typedef void *EGLDisplay;
+typedef void *EGLConfig;
+typedef void *EGLContext;
+typedef unsigned EGLenum;
+#define XR_USE_PLATFORM_ANDROID
+#define XR_USE_GRAPHICS_API_OPENGL_ES
+#define XR_USE_GRAPHICS_API_METAL
+#include <openxr/openxr_platform.h>
+#import <Metal/Metal.h>
+#include <dlfcn.h>
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+// Klepton's ANGLE display device (kl_glfb.c). Initializes ANGLE when needed.
+extern void *kl_glfb_mtl_device(void) __attribute__((weak_import));
+
+enum { MAX_SESSIONS = 8, MAX_CHAINS = 64, MAX_IMAGES = 8, MAX_LAYERS = 2 };
+
+#define GL_TEXTURE_2D 0x0DE1
+#define GL_TEXTURE_2D_ARRAY 0x8C1A
+#define GL_TEXTURE_BINDING_2D 0x8069
+#define GL_TEXTURE_BINDING_2D_ARRAY 0x8C1D
+#define GL_READ_FRAMEBUFFER 0x8CA8
+#define GL_DRAW_FRAMEBUFFER 0x8CA9
+#define GL_READ_FRAMEBUFFER_BINDING 0x8CAA
+#define GL_DRAW_FRAMEBUFFER_BINDING 0x8CA6
+#define GL_COLOR_ATTACHMENT0 0x8CE0
+#define GL_FRAMEBUFFER_COMPLETE 0x8CD5
+#define GL_COLOR_BUFFER_BIT 0x4000
+#define GL_NEAREST 0x2600
+#define GL_SCISSOR_TEST 0x0C11
+#define GL_RASTERIZER_DISCARD 0x8C89
+#define GL_COLOR_WRITEMASK 0x0C23
+#define GL_RGBA8 0x8058
+#define GL_SRGB8_ALPHA8 0x8C43
+#define GL_RGBA16F 0x881A
+#define EGL_NONE 0x3038
+#define EGL_METAL_TEXTURE_ANGLE 0x34A7
+#define EGL_METAL_TEXTURE_ARRAY_SLICE_ANGLE 0x34DD
+#define EGL_SYNC_METAL_SHARED_EVENT_ANGLE 0x34D8
+#define EGL_SYNC_METAL_SHARED_EVENT_OBJECT_ANGLE 0x34D9
+#define EGL_SYNC_METAL_SHARED_EVENT_SIGNAL_VALUE_LO_ANGLE 0x34DA
+#define EGL_SYNC_METAL_SHARED_EVENT_SIGNAL_VALUE_HI_ANGLE 0x34DB
+
+// Colour formats only; the guest sees GL sized formats, Monado sees Metal ones.
+static const struct { int64_t gl, mtl; } formats[] = {
+    {GL_SRGB8_ALPHA8, MTLPixelFormatRGBA8Unorm_sRGB},
+    {GL_RGBA8, MTLPixelFormatRGBA8Unorm},
+    {GL_RGBA16F, MTLPixelFormatRGBA16Float},
+};
+
+static struct {
+    void *(*GetCurrentDisplay)(void);
+    void *(*GetCurrentContext)(void);
+    void *(*CreateImageKHR)(void *, void *, unsigned, void *, const int32_t *);
+    unsigned (*DestroyImageKHR)(void *, void *);
+    void *(*CreateSync)(void *, unsigned, const intptr_t *);
+    unsigned (*DestroySync)(void *, void *);
+    void (*EGLImageTargetTexture2DOES)(unsigned, void *);
+    void (*GenTextures)(int, uint32_t *);
+    void (*DeleteTextures)(int, const uint32_t *);
+    void (*BindTexture)(unsigned, uint32_t);
+    void (*TexStorage2D)(unsigned, int, unsigned, int, int);
+    void (*TexStorage3D)(unsigned, int, unsigned, int, int, int);
+    void (*GenFramebuffers)(int, uint32_t *);
+    void (*DeleteFramebuffers)(int, const uint32_t *);
+    void (*BindFramebuffer)(unsigned, uint32_t);
+    void (*FramebufferTexture2D)(unsigned, unsigned, unsigned, uint32_t, int);
+    void (*FramebufferTextureLayer)(unsigned, unsigned, uint32_t, int, int);
+    unsigned (*CheckFramebufferStatus)(unsigned);
+    void (*BlitFramebuffer)(int, int, int, int, int, int, int, int, unsigned, unsigned);
+    void (*GetIntegerv)(unsigned, int32_t *);
+    void (*GetBooleanv)(unsigned, uint8_t *);
+    uint8_t (*IsEnabled)(unsigned);
+    void (*Enable)(unsigned);
+    void (*Disable)(unsigned);
+    void (*ColorMask)(uint8_t, uint8_t, uint8_t, uint8_t);
+    void (*ReadPixels)(int, int, int, int, unsigned, unsigned, void *);
+    void (*Flush)(void);
+    unsigned (*GetError)(void);
+} gl;
+static int gl_ready;
+
+struct session {
+    XrSession handle;
+    int gles;
+    id<MTLCommandQueue> queue;
+    id<MTLSharedEvent> event;
+    uint64_t value;
+    void *last_sync;
+    PFN_xrDestroySession destroy;
+    PFN_xrEnumerateSwapchainFormats formats;
+    PFN_xrCreateSwapchain create;
+    PFN_xrDestroySwapchain destroy_chain;
+    PFN_xrEnumerateSwapchainImages images;
+    PFN_xrAcquireSwapchainImage acquire;
+    PFN_xrReleaseSwapchainImage release;
+};
+
+struct chain {
+    XrSwapchain handle;
+    struct session *session;
+    int gles, enumerated;
+    // copied: the guest renders into ANGLE-owned storage and each release
+    // blits it into the runtime images (arrays, or GPU-private runtime images
+    // that ANGLE cannot read back for glReadPixels).
+    int copied;
+    uint32_t width, height, layers, count;
+    unsigned gl_format;
+    uint32_t guest[MAX_IMAGES];
+    uint32_t slice[MAX_IMAGES][MAX_LAYERS];
+    void *image[MAX_IMAGES][MAX_LAYERS];
+    uint32_t fbo[2];
+    uint32_t fifo[MAX_IMAGES];
+    unsigned head, queued;
+    unsigned releases;
+};
+
+static PFN_xrGetInstanceProcAddr host_get_proc;
+static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+static struct session sessions[MAX_SESSIONS];
+static struct chain chains[MAX_CHAINS];
+static int said_ordering;
+
+void qgm_init(PFN_xrGetInstanceProcAddr host) { host_get_proc = host; }
+
+static void say(const char *fmt, const char *detail) {
+    printf("gles-metal: ");
+    printf(fmt, detail);
+    printf("\n");
+    fflush(stdout);
+}
+
+// The same ANGLE image Klepton loaded: kl_glfb_mtl_device brings ANGLE up and
+// RTLD_NOLOAD refuses any other copy of it.
+static int load_gl(void) {
+    if (gl_ready) return gl_ready > 0;
+    gl_ready = -1;
+    if (!kl_glfb_mtl_device || !kl_glfb_mtl_device()) { say("%s", "Klepton ANGLE is not running (set KL_GLFB=1 and KL_ANGLE_DIR)"); return 0; }
+    const char *dir = getenv("KL_ANGLE_DIR");
+    char path[1024];
+    snprintf(path, sizeof path, "%s/libEGL.dylib", dir ? dir : "vendor/out/Debug");
+    void *egl = dlopen(path, RTLD_NOW | RTLD_LOCAL | RTLD_NOLOAD);
+    snprintf(path, sizeof path, "%s/libGLESv2.dylib", dir ? dir : "vendor/out/Debug");
+    void *gles = dlopen(path, RTLD_NOW | RTLD_LOCAL | RTLD_NOLOAD);
+    if (!egl || !gles) { say("%s", "Klepton's ANGLE libraries are not the loaded ones"); return 0; }
+    void *(*get_proc)(const char *) = dlsym(egl, "eglGetProcAddress");
+#define E(n) *(void **)&gl.n = dlsym(egl, "egl" #n)
+#define G(n) *(void **)&gl.n = dlsym(gles, "gl" #n)
+    E(GetCurrentDisplay); E(GetCurrentContext); E(CreateImageKHR); E(DestroyImageKHR);
+    E(CreateSync); E(DestroySync);
+    G(GenTextures); G(DeleteTextures); G(BindTexture); G(TexStorage2D); G(TexStorage3D); G(GenFramebuffers);
+    G(DeleteFramebuffers); G(BindFramebuffer); G(FramebufferTexture2D); G(FramebufferTextureLayer);
+    G(CheckFramebufferStatus); G(BlitFramebuffer); G(GetIntegerv); G(GetBooleanv); G(IsEnabled);
+    G(Enable); G(Disable); G(ColorMask); G(ReadPixels); G(Flush); G(GetError);
+#undef E
+#undef G
+    if (get_proc) *(void **)&gl.EGLImageTargetTexture2DOES = get_proc("glEGLImageTargetTexture2DOES");
+    void **fn = (void **)&gl;
+    for (size_t i = 0; i < sizeof gl / sizeof *fn; i++)
+        if (!fn[i]) { say("%s", "ANGLE lacks a required EGL/GLES entry point"); return 0; }
+    gl_ready = 1;
+    return 1;
+}
+
+// Lookups never match a null handle; free slots are found separately.
+static struct session *find_session(XrSession handle) {
+    for (int i = 0; handle && i < MAX_SESSIONS; i++)
+        if (sessions[i].handle == handle) return &sessions[i];
+    return NULL;
+}
+
+static struct session *free_session(void) {
+    for (int i = 0; i < MAX_SESSIONS; i++)
+        if (!sessions[i].handle) return &sessions[i];
+    return NULL;
+}
+
+static struct chain *find_chain(XrSwapchain handle) {
+    for (int i = 0; handle && i < MAX_CHAINS; i++)
+        if (chains[i].handle == handle) return &chains[i];
+    return NULL;
+}
+
+static struct chain *free_chain(void) {
+    for (int i = 0; i < MAX_CHAINS; i++)
+        if (!chains[i].handle) return &chains[i];
+    return NULL;
+}
+
+static unsigned mtl_to_gl(int64_t mtl) {
+    for (size_t i = 0; i < sizeof formats / sizeof *formats; i++)
+        if (formats[i].mtl == mtl) return (unsigned)formats[i].gl;
+    return 0;
+}
+
+static int64_t gl_to_mtl(int64_t value) {
+    for (size_t i = 0; i < sizeof formats / sizeof *formats; i++)
+        if (formats[i].gl == value) return formats[i].mtl;
+    return 0;
+}
+
+static XrResult host_proc(XrInstance instance, const char *name, void *out) {
+    PFN_xrVoidFunction fn = NULL;
+    XrResult result = host_get_proc(instance, name, &fn);
+    if (XR_SUCCEEDED(result) && !fn) result = XR_ERROR_FUNCTION_UNSUPPORTED;
+    *(PFN_xrVoidFunction *)out = fn;
+    return result;
+}
+
+// The runtime's device must be ANGLE's: imported textures must live on it.
+static XrResult runtime_device(XrInstance instance, XrSystemId system, id<MTLDevice> *out) {
+    PFN_xrGetMetalGraphicsRequirementsKHR metal_requirements;
+    XrResult result = host_proc(instance, "xrGetMetalGraphicsRequirementsKHR", &metal_requirements);
+    if (XR_FAILED(result)) return result;
+    XrGraphicsRequirementsMetalKHR metal = {.type = XR_TYPE_GRAPHICS_REQUIREMENTS_METAL_KHR};
+    result = metal_requirements(instance, system, &metal);
+    if (XR_FAILED(result)) return result;
+    if (!load_gl()) return XR_ERROR_RUNTIME_FAILURE;
+    id<MTLDevice> runtime = (id<MTLDevice>)metal.metalDevice;
+    id<MTLDevice> angle = (id<MTLDevice>)kl_glfb_mtl_device();
+    if (!runtime || runtime.registryID != angle.registryID) {
+        say("%s", "the runtime's Metal device is not ANGLE's device");
+        return XR_ERROR_GRAPHICS_DEVICE_INVALID;
+    }
+    *out = angle;
+    return XR_SUCCESS;
+}
+
+static XrResult XRAPI_CALL requirements(XrInstance instance, XrSystemId system,
+                                        XrGraphicsRequirementsOpenGLESKHR *out) {
+    if (!out || out->type != XR_TYPE_GRAPHICS_REQUIREMENTS_OPENGL_ES_KHR) return XR_ERROR_VALIDATION_FAILURE;
+    id<MTLDevice> device = nil;
+    XrResult result = runtime_device(instance, system, &device);
+    if (XR_FAILED(result)) return result;
+    // Klepton presents ANGLE as GLES 3.2 to guests.
+    out->minApiVersionSupported = XR_MAKE_VERSION(3, 0, 0);
+    out->maxApiVersionSupported = XR_MAKE_VERSION(3, 2, 0);
+    return XR_SUCCESS;
+}
+
+static XrResult resolve_session_procs(XrInstance instance, struct session *s) {
+    XrResult r;
+    if (XR_FAILED(r = host_proc(instance, "xrDestroySession", &s->destroy)) ||
+        XR_FAILED(r = host_proc(instance, "xrEnumerateSwapchainFormats", &s->formats)) ||
+        XR_FAILED(r = host_proc(instance, "xrCreateSwapchain", &s->create)) ||
+        XR_FAILED(r = host_proc(instance, "xrDestroySwapchain", &s->destroy_chain)) ||
+        XR_FAILED(r = host_proc(instance, "xrEnumerateSwapchainImages", &s->images)) ||
+        XR_FAILED(r = host_proc(instance, "xrAcquireSwapchainImage", &s->acquire)) ||
+        XR_FAILED(r = host_proc(instance, "xrReleaseSwapchainImage", &s->release)))
+        return r;
+    return XR_SUCCESS;
+}
+
+static XrResult XRAPI_CALL create_session(XrInstance instance, const XrSessionCreateInfo *info, XrSession *out) {
+    if (!info || !out || info->type != XR_TYPE_SESSION_CREATE_INFO) return XR_ERROR_VALIDATION_FAILURE;
+    PFN_xrCreateSession create;
+    XrResult result = host_proc(instance, "xrCreateSession", &create);
+    if (XR_FAILED(result)) return result;
+    const XrBaseInStructure *first = info->next;
+    for (const XrBaseInStructure *n = first ? first->next : NULL; n; n = n->next)
+        if (n->type == XR_TYPE_GRAPHICS_BINDING_OPENGL_ES_ANDROID_KHR) return XR_ERROR_VALIDATION_FAILURE;
+    const XrGraphicsBindingOpenGLESAndroidKHR *gles =
+        first && first->type == XR_TYPE_GRAPHICS_BINDING_OPENGL_ES_ANDROID_KHR ? (const void *)first : NULL;
+    pthread_mutex_lock(&lock);
+    struct session *s = free_session();
+    if (!s) { pthread_mutex_unlock(&lock); return XR_ERROR_LIMIT_REACHED; }
+    memset(s, 0, sizeof *s);
+    result = resolve_session_procs(instance, s);
+    XrSessionCreateInfo native = *info;
+    XrGraphicsBindingMetalKHR metal = {.type = XR_TYPE_GRAPHICS_BINDING_METAL_KHR};
+    if (XR_SUCCEEDED(result) && gles) {
+        id<MTLDevice> device = nil;
+        if (!gles->display || !gles->config || !gles->context) result = XR_ERROR_GRAPHICS_DEVICE_INVALID;
+        if (XR_SUCCEEDED(result)) result = runtime_device(instance, info->systemId, &device);
+        if (XR_SUCCEEDED(result)) {
+            s->queue = [device newCommandQueue];
+            s->event = [device newSharedEvent];
+            if (!s->queue || !s->event) result = XR_ERROR_RUNTIME_FAILURE;
+        }
+        metal.next = gles->next;
+        metal.commandQueue = (void *)s->queue;
+        native.next = &metal;
+    }
+    if (XR_SUCCEEDED(result)) result = create(instance, &native, out);
+    if (XR_SUCCEEDED(result)) {
+        s->handle = *out;
+        s->gles = gles != NULL;
+        if (gles) say("%s", "session uses XR_KHR_metal_enable on ANGLE's MTLDevice");
+    } else {
+        [s->queue release];
+        [s->event release];
+        memset(s, 0, sizeof *s);
+    }
+    pthread_mutex_unlock(&lock);
+    return result;
+}
+
+// Free the GL names and EGL images made for a chain; the chain record stays.
+static void drop_images(struct chain *c, int delete_gl) {
+    int any = 0;
+    for (uint32_t i = 0; i < MAX_IMAGES; i++)
+        for (uint32_t l = 0; l < MAX_LAYERS; l++) any |= c->slice[i][l] || c->image[i][l] != NULL;
+    if (any && delete_gl) {
+        void *display = gl.GetCurrentDisplay();
+        for (uint32_t i = 0; i < MAX_IMAGES; i++) {
+            for (uint32_t l = 0; l < MAX_LAYERS; l++) {
+                if (c->slice[i][l]) gl.DeleteTextures(1, &c->slice[i][l]);
+                if (c->image[i][l]) gl.DestroyImageKHR(display, c->image[i][l]);
+            }
+            if (c->copied && c->guest[i]) gl.DeleteTextures(1, &c->guest[i]);
+        }
+        if (c->fbo[0]) gl.DeleteFramebuffers(2, c->fbo);
+    } else if (any) {
+        say("%s", "swapchain images dropped without a current GL context; their GL names leak");
+    }
+    memset(c->guest, 0, sizeof c->guest);
+    memset(c->slice, 0, sizeof c->slice);
+    memset(c->image, 0, sizeof c->image);
+    memset(c->fbo, 0, sizeof c->fbo);
+    c->enumerated = 0;
+    c->copied = 0;
+}
+
+static void forget_chain(struct chain *c, int delete_gl) {
+    if (c->gles) drop_images(c, delete_gl);
+    memset(c, 0, sizeof *c);
+}
+
+static XrResult XRAPI_CALL destroy_session(XrSession handle) {
+    pthread_mutex_lock(&lock);
+    struct session *s = find_session(handle);
+    if (!s) { pthread_mutex_unlock(&lock); return XR_ERROR_HANDLE_INVALID; }
+    XrResult result = s->destroy(handle);
+    if (XR_SUCCEEDED(result)) {
+        // The runtime destroys remaining swapchains with the session.
+        int current = gl_ready > 0 && gl.GetCurrentContext();
+        for (int i = 0; i < MAX_CHAINS; i++)
+            if (chains[i].session == s) forget_chain(&chains[i], current);
+        if (s->last_sync && current) gl.DestroySync(gl.GetCurrentDisplay(), s->last_sync);
+        [s->queue release];
+        [s->event release];
+        memset(s, 0, sizeof *s);
+    }
+    pthread_mutex_unlock(&lock);
+    return result;
+}
+
+static XrResult XRAPI_CALL enumerate_formats(XrSession handle, uint32_t capacity, uint32_t *count, int64_t *out) {
+    pthread_mutex_lock(&lock);
+    struct session *s = find_session(handle);
+    PFN_xrEnumerateSwapchainFormats host = s ? s->formats : NULL;
+    int gles = s && s->gles;
+    pthread_mutex_unlock(&lock);
+    if (!host) return XR_ERROR_HANDLE_INVALID;
+    if (!gles) return host(handle, capacity, count, out);
+    if (!count || (capacity && !out)) return XR_ERROR_VALIDATION_FAILURE;
+    uint32_t n = 0;
+    XrResult result = host(handle, 0, &n, NULL);
+    if (XR_FAILED(result)) return result;
+    int64_t native[64];
+    if (n > 64) n = 64;
+    if (n && XR_FAILED(result = host(handle, n, &n, native))) return result;
+    uint32_t total = 0;
+    int64_t mapped[64];
+    for (uint32_t i = 0; i < n; i++)
+        if (mtl_to_gl(native[i])) mapped[total++] = mtl_to_gl(native[i]);
+    *count = total;
+    if (!capacity) return XR_SUCCESS;
+    if (capacity < total) return XR_ERROR_SIZE_INSUFFICIENT;
+    memcpy(out, mapped, total * sizeof *out);
+    return XR_SUCCESS;
+}
+
+static XrResult XRAPI_CALL create_chain(XrSession handle, const XrSwapchainCreateInfo *info, XrSwapchain *out) {
+    if (!info || !out || info->type != XR_TYPE_SWAPCHAIN_CREATE_INFO) return XR_ERROR_VALIDATION_FAILURE;
+    pthread_mutex_lock(&lock);
+    struct session *s = find_session(handle);
+    struct chain *c = free_chain();
+    XrResult result = !s ? XR_ERROR_HANDLE_INVALID : !c ? XR_ERROR_LIMIT_REACHED : XR_SUCCESS;
+    XrSwapchainCreateInfo native = *info;
+    if (XR_SUCCEEDED(result) && s->gles) {
+        // Bounded MVP surface: plain colour images, at most two layers.
+        if (info->next || info->createFlags || info->faceCount != 1 || info->mipCount != 1 ||
+            info->sampleCount != 1 || !info->arraySize || info->arraySize > MAX_LAYERS)
+            result = XR_ERROR_FEATURE_UNSUPPORTED;
+        else if (!(native.format = gl_to_mtl(info->format)))
+            result = XR_ERROR_SWAPCHAIN_FORMAT_UNSUPPORTED;
+        native.usageFlags |= XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT | XR_SWAPCHAIN_USAGE_SAMPLED_BIT;
+    }
+    if (XR_SUCCEEDED(result)) result = s->create(handle, &native, out);
+    if (XR_SUCCEEDED(result)) {
+        memset(c, 0, sizeof *c);
+        c->handle = *out;
+        c->session = s;
+        c->gles = s->gles;
+        c->width = info->width;
+        c->height = info->height;
+        c->layers = info->arraySize;
+        c->gl_format = (unsigned)info->format;
+    }
+    pthread_mutex_unlock(&lock);
+    return result;
+}
+
+static XrResult XRAPI_CALL destroy_chain(XrSwapchain handle) {
+    pthread_mutex_lock(&lock);
+    struct chain *c = find_chain(handle);
+    if (!c) { pthread_mutex_unlock(&lock); return XR_ERROR_HANDLE_INVALID; }
+    XrResult result = c->session->destroy_chain(handle);
+    if (XR_SUCCEEDED(result)) forget_chain(c, gl_ready > 0 && gl.GetCurrentContext());
+    pthread_mutex_unlock(&lock);
+    return result;
+}
+
+static int saved_bind(unsigned query) {
+    int32_t value = 0;
+    gl.GetIntegerv(query, &value);
+    return value;
+}
+
+// Import every runtime slice into the guest's current ANGLE context.
+static XrResult build_images(struct chain *c, const XrSwapchainImageMetalKHR *metal) {
+    void *display = gl.GetCurrentDisplay();
+    if (!gl.GetCurrentContext() || !display) {
+        say("%s", "xrEnumerateSwapchainImages needs the guest's GLES context current");
+        return XR_ERROR_CALL_ORDER_INVALID;
+    }
+    int gpu_private = 0;
+    for (uint32_t i = 0; i < c->count; i++)
+        gpu_private |= ((id<MTLTexture>)metal[i].texture).storageMode == MTLStorageModePrivate;
+    const char *force = getenv("QXR_GLES_COPY");
+    // QXR_GLES_COPY=1 always copies; =0 keeps zero-copy imports even when the
+    // runtime images are GPU-private (guest readbacks of them then fail).
+    c->copied = c->layers > 1 || (force && force[0] == '1') || (gpu_private && !(force && force[0] == '0'));
+    int old2d = saved_bind(GL_TEXTURE_BINDING_2D), oldarray = saved_bind(GL_TEXTURE_BINDING_2D_ARRAY);
+    while (gl.GetError()) {}
+    XrResult result = XR_SUCCESS;
+    for (uint32_t i = 0; i < c->count && XR_SUCCEEDED(result); i++) {
+        for (uint32_t l = 0; l < c->layers && XR_SUCCEEDED(result); l++) {
+            const int32_t attrs[] = {EGL_METAL_TEXTURE_ARRAY_SLICE_ANGLE, (int32_t)l, EGL_NONE};
+            c->image[i][l] = gl.CreateImageKHR(display, NULL, EGL_METAL_TEXTURE_ANGLE, metal[i].texture, attrs);
+            if (!c->image[i][l]) { say("%s", "eglCreateImageKHR(EGL_METAL_TEXTURE_ANGLE) failed"); result = XR_ERROR_RUNTIME_FAILURE; break; }
+            gl.GenTextures(1, &c->slice[i][l]);
+            gl.BindTexture(GL_TEXTURE_2D, c->slice[i][l]);
+            gl.EGLImageTargetTexture2DOES(GL_TEXTURE_2D, c->image[i][l]);
+            if (gl.GetError()) { say("%s", "glEGLImageTargetTexture2DOES failed"); result = XR_ERROR_RUNTIME_FAILURE; }
+        }
+        if (XR_FAILED(result)) break;
+        if (!c->copied) { c->guest[i] = c->slice[i][0]; continue; }
+        gl.GenTextures(1, &c->guest[i]);
+        if (c->layers > 1) {
+            gl.BindTexture(GL_TEXTURE_2D_ARRAY, c->guest[i]);
+            gl.TexStorage3D(GL_TEXTURE_2D_ARRAY, 1, c->gl_format, (int)c->width, (int)c->height, (int)c->layers);
+        } else {
+            gl.BindTexture(GL_TEXTURE_2D, c->guest[i]);
+            gl.TexStorage2D(GL_TEXTURE_2D, 1, c->gl_format, (int)c->width, (int)c->height);
+        }
+        if (gl.GetError()) { say("%s", "guest texture storage failed"); result = XR_ERROR_RUNTIME_FAILURE; }
+    }
+    if (XR_SUCCEEDED(result) && c->copied) gl.GenFramebuffers(2, c->fbo);
+    gl.BindTexture(GL_TEXTURE_2D, (uint32_t)old2d);
+    gl.BindTexture(GL_TEXTURE_2D_ARRAY, (uint32_t)oldarray);
+    if (XR_SUCCEEDED(result) && c->layers > 1)
+        say("%s", "array swapchain: guest GL_TEXTURE_2D_ARRAY, one GPU layer copy per release");
+    else if (XR_SUCCEEDED(result) && c->copied)
+        say("%s", "copied swapchain: runtime images are GPU-private, so the guest gets readable storage "
+                  "and one GPU copy per release");
+    return result;
+}
+
+static XrResult XRAPI_CALL enumerate_images(XrSwapchain handle, uint32_t capacity, uint32_t *count,
+                                            XrSwapchainImageBaseHeader *out) {
+    pthread_mutex_lock(&lock);
+    struct chain *c = find_chain(handle);
+    if (!c) { pthread_mutex_unlock(&lock); return XR_ERROR_HANDLE_INVALID; }
+    PFN_xrEnumerateSwapchainImages host = c->session->images;
+    XrResult result = XR_SUCCESS;
+    if (!c->gles) { pthread_mutex_unlock(&lock); return host(handle, capacity, count, out); }
+    if (!count || (capacity && !out)) result = XR_ERROR_VALIDATION_FAILURE;
+    uint32_t n = 0;
+    if (XR_SUCCEEDED(result)) result = host(handle, 0, &n, NULL);
+    if (XR_SUCCEEDED(result) && (!n || n > MAX_IMAGES)) result = XR_ERROR_RUNTIME_FAILURE;
+    if (XR_SUCCEEDED(result)) *count = n;
+    if (XR_SUCCEEDED(result) && capacity) {
+        XrSwapchainImageOpenGLESKHR *images = (XrSwapchainImageOpenGLESKHR *)out;
+        if (capacity < n) result = XR_ERROR_SIZE_INSUFFICIENT;
+        for (uint32_t i = 0; i < n && XR_SUCCEEDED(result); i++)
+            if (images[i].type != XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_ES_KHR) result = XR_ERROR_VALIDATION_FAILURE;
+        if (XR_SUCCEEDED(result) && !c->enumerated) {
+            XrSwapchainImageMetalKHR metal[MAX_IMAGES];
+            for (uint32_t i = 0; i < n; i++) metal[i] = (XrSwapchainImageMetalKHR){.type = XR_TYPE_SWAPCHAIN_IMAGE_METAL_KHR};
+            result = host(handle, n, &n, (XrSwapchainImageBaseHeader *)metal);
+            c->count = n;
+            if (XR_SUCCEEDED(result) && load_gl()) result = build_images(c, metal);
+            else if (XR_SUCCEEDED(result)) result = XR_ERROR_RUNTIME_FAILURE;
+            if (XR_SUCCEEDED(result)) c->enumerated = 1;
+            else drop_images(c, gl_ready > 0 && gl.GetCurrentContext());
+        }
+        for (uint32_t i = 0; i < n && XR_SUCCEEDED(result); i++) images[i].image = c->guest[i];
+    }
+    pthread_mutex_unlock(&lock);
+    return result;
+}
+
+static XrResult XRAPI_CALL acquire_image(XrSwapchain handle, const XrSwapchainImageAcquireInfo *info, uint32_t *index) {
+    pthread_mutex_lock(&lock);
+    struct chain *c = find_chain(handle);
+    PFN_xrAcquireSwapchainImage host = c ? c->session->acquire : NULL;
+    pthread_mutex_unlock(&lock);
+    if (!host) return XR_ERROR_HANDLE_INVALID;
+    XrResult result = host(handle, info, index);
+    if (XR_SUCCEEDED(result)) {
+        pthread_mutex_lock(&lock);
+        if (c->handle == handle && c->gles && c->queued < MAX_IMAGES)
+            c->fifo[(c->head + c->queued++) % MAX_IMAGES] = *index;
+        pthread_mutex_unlock(&lock);
+    }
+    return result;
+}
+
+// Copy each guest array layer into its imported runtime slice, restoring the
+// guest's framebuffer bindings and the state glBlitFramebuffer observes.
+static int copy_layers(struct chain *c, uint32_t index) {
+    int read = saved_bind(GL_READ_FRAMEBUFFER_BINDING), draw = saved_bind(GL_DRAW_FRAMEBUFFER_BINDING);
+    uint8_t scissor = gl.IsEnabled(GL_SCISSOR_TEST), discard = gl.IsEnabled(GL_RASTERIZER_DISCARD), mask[4];
+    gl.GetBooleanv(GL_COLOR_WRITEMASK, mask);
+    if (scissor) gl.Disable(GL_SCISSOR_TEST);
+    if (discard) gl.Disable(GL_RASTERIZER_DISCARD);
+    gl.ColorMask(1, 1, 1, 1);
+    while (gl.GetError()) {}
+    int ok = 1;
+    gl.BindFramebuffer(GL_READ_FRAMEBUFFER, c->fbo[0]);
+    gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, c->fbo[1]);
+    for (uint32_t l = 0; l < c->layers && ok; l++) {
+        if (c->layers > 1)
+            gl.FramebufferTextureLayer(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, c->guest[index], 0, (int)l);
+        else
+            gl.FramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, c->guest[index], 0);
+        gl.FramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, c->slice[index][l], 0);
+        ok = gl.CheckFramebufferStatus(GL_READ_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE &&
+             gl.CheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+        // GL row 0 is the bottom of the guest's image; an imported Metal
+        // texture's row 0 is the top the runtime composites. Flip in the blit.
+        if (ok) gl.BlitFramebuffer(0, 0, (int)c->width, (int)c->height, 0, (int)c->height, (int)c->width, 0,
+                                   GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    }
+    ok = ok && !gl.GetError();
+    gl.BindFramebuffer(GL_READ_FRAMEBUFFER, (uint32_t)read);
+    gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, (uint32_t)draw);
+    gl.ColorMask(mask[0], mask[1], mask[2], mask[3]);
+    if (scissor) gl.Enable(GL_SCISSOR_TEST);
+    if (discard) gl.Enable(GL_RASTERIZER_DISCARD);
+    if (!ok) say("%s", "swapchain layer copy failed");
+    return ok;
+}
+
+// QXR_GLES_DUMP=<dir> with QXR_GLES_DUMP_AT=<n>[,<n>...]: at those release
+// counts of each copied 8-bit swapchain, write every layer of the guest's image
+// as a binary PPM (top row first). Diagnostic only; it stalls on readback.
+static int dump_wanted(unsigned release) {
+    const char *at = getenv("QXR_GLES_DUMP_AT");
+    for (const char *p = at; p && *p;) {
+        char *end;
+        unsigned long n = strtoul(p, &end, 10);
+        if (end == p) break;
+        if (n == release) return 1;
+        p = *end == ',' ? end + 1 : end;
+    }
+    return 0;
+}
+
+static void dump_layers(struct chain *c, uint32_t index) {
+    const char *dir = getenv("QXR_GLES_DUMP");
+    if (!dir || !*dir || c->gl_format == GL_RGBA16F || !dump_wanted(c->releases)) return;
+    size_t row = (size_t)c->width * 4;
+    uint8_t *pixels = malloc(row * c->height);
+    if (!pixels) return;
+    int read = saved_bind(GL_READ_FRAMEBUFFER_BINDING);
+    gl.BindFramebuffer(GL_READ_FRAMEBUFFER, c->fbo[0]);
+    for (uint32_t l = 0; l < c->layers; l++) {
+        if (c->layers > 1)
+            gl.FramebufferTextureLayer(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, c->guest[index], 0, (int)l);
+        else
+            gl.FramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, c->guest[index], 0);
+        gl.ReadPixels(0, 0, (int)c->width, (int)c->height, 0x1908 /* GL_RGBA */, 0x1401 /* GL_UNSIGNED_BYTE */, pixels);
+        char path[1024];
+        snprintf(path, sizeof path, "%s/chain%td-%ux%u-release%u-layer%u.ppm", dir, c - chains,
+                 c->width, c->height, c->releases, l);
+        FILE *out = fopen(path, "wb");
+        if (!out) continue;
+        fprintf(out, "P6\n%u %u\n255\n", c->width, c->height);
+        for (uint32_t y = c->height; y-- > 0;)
+            for (uint32_t x = 0; x < c->width; x++) fwrite(pixels + y * row + x * 4, 1, 3, out);
+        fclose(out);
+        printf("gles-metal-dump: %s\n", path);
+        fflush(stdout);
+    }
+    gl.BindFramebuffer(GL_READ_FRAMEBUFFER, (uint32_t)read);
+    free(pixels);
+}
+
+static XrResult XRAPI_CALL release_image(XrSwapchain handle, const XrSwapchainImageReleaseInfo *info) {
+    pthread_mutex_lock(&lock);
+    struct chain *c = find_chain(handle);
+    if (!c) { pthread_mutex_unlock(&lock); return XR_ERROR_HANDLE_INVALID; }
+    struct session *s = c->session;
+    PFN_xrReleaseSwapchainImage host = s->release;
+    if (!c->gles) { pthread_mutex_unlock(&lock); return host(handle, info); }
+    XrResult result = XR_SUCCESS;
+    void *display = gl_ready > 0 ? gl.GetCurrentDisplay() : NULL;
+    if (!c->enumerated || !c->queued) result = XR_ERROR_CALL_ORDER_INVALID;
+    else if (!display || !gl.GetCurrentContext()) {
+        say("%s", "xrReleaseSwapchainImage needs the guest's GLES context current");
+        result = XR_ERROR_CALL_ORDER_INVALID;
+    }
+    if (XR_SUCCEEDED(result)) {
+        uint32_t index = c->fifo[c->head];
+        c->releases++;
+        if (c->copied) dump_layers(c, index);
+        if (c->copied && !copy_layers(c, index)) result = XR_ERROR_RUNTIME_FAILURE;
+    }
+    if (XR_SUCCEEDED(result)) {
+        uint64_t value = s->value + 1;
+        const intptr_t attrs[] = {
+            EGL_SYNC_METAL_SHARED_EVENT_OBJECT_ANGLE, (intptr_t)s->event,
+            EGL_SYNC_METAL_SHARED_EVENT_SIGNAL_VALUE_LO_ANGLE, (intptr_t)(uint32_t)value,
+            EGL_SYNC_METAL_SHARED_EVENT_SIGNAL_VALUE_HI_ANGLE, (intptr_t)(uint32_t)(value >> 32),
+            EGL_NONE};
+        void *sync = gl.CreateSync(display, EGL_SYNC_METAL_SHARED_EVENT_ANGLE, attrs);
+        if (!sync) { say("%s", "eglCreateSync(EGL_SYNC_METAL_SHARED_EVENT_ANGLE) failed"); result = XR_ERROR_RUNTIME_FAILURE; }
+        else {
+            // The flush commits ANGLE's work and the signal behind it.
+            gl.Flush();
+            if (s->last_sync) gl.DestroySync(display, s->last_sync);
+            s->last_sync = sync;
+            s->value = value;
+            id<MTLCommandBuffer> wait = [s->queue commandBuffer];
+            [wait encodeWaitForEvent:s->event value:value];
+            [wait commit];
+            if (!said_ordering++)
+                say("%s", "release ordered by a Metal shared event on the application queue; no glFinish");
+        }
+    }
+    if (XR_SUCCEEDED(result)) result = host(handle, info);
+    if (XR_SUCCEEDED(result)) { c->head = (c->head + 1) % MAX_IMAGES; c->queued--; }
+    pthread_mutex_unlock(&lock);
+    return result;
+}
+
+PFN_xrVoidFunction qgm_proc(const char *name) {
+    static const struct { const char *name; PFN_xrVoidFunction fn; } table[] = {
+        {"xrGetOpenGLESGraphicsRequirementsKHR", (PFN_xrVoidFunction)requirements},
+        {"xrCreateSession", (PFN_xrVoidFunction)create_session},
+        {"xrDestroySession", (PFN_xrVoidFunction)destroy_session},
+        {"xrEnumerateSwapchainFormats", (PFN_xrVoidFunction)enumerate_formats},
+        {"xrCreateSwapchain", (PFN_xrVoidFunction)create_chain},
+        {"xrDestroySwapchain", (PFN_xrVoidFunction)destroy_chain},
+        {"xrEnumerateSwapchainImages", (PFN_xrVoidFunction)enumerate_images},
+        {"xrAcquireSwapchainImage", (PFN_xrVoidFunction)acquire_image},
+        {"xrReleaseSwapchainImage", (PFN_xrVoidFunction)release_image},
+    };
+    for (size_t i = 0; name && i < sizeof table / sizeof *table; i++)
+        if (!strcmp(name, table[i].name)) return table[i].fn;
+    return NULL;
+}
