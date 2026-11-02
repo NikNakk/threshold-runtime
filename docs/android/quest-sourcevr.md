@@ -19,10 +19,10 @@ SourceVR's Java launcher is not run; quest-host reproduces what it prepares.
 | `ProfileAssetStage` stages the overlay and VR layer manifests | The same manifests are staged into `data/sourcevr_runtime_data/v1`, each blob checked against its SHA-256 |
 | Retail folders imported into `SourceVRPort/common` | Symlinks to the Mac Steam install (nothing copied, nothing modified) |
 | `SharedContentMigration.ensurePrivateGameInfo` | The depot's `gameinfo.txt` copied into `SourceVRPort/user/<game>` |
-| `AnniversaryShaderOverride` (96 dynamic combos in `lightmappedgeneric_ps20b`) | The same VPK probe; adds `overlay/<game>/anniversary` to `EXTRAS_VPK_PATH` |
+| `AnniversaryShaderOverride` (installed `lightmappedgeneric_ps20b` dynamic combos > 0 and != 96) | The same VPK probe; adds `overlay/<game>/anniversary` to `EXTRAS_VPK_PATH`. Until 2 November this was inverted, so legacy content got the Anniversary shaders |
 | `MainActivity.setupEngineEnvironment` | `quest-env`, which [`native_app.c`](../quest-host/native_app.c) loads before boot |
 
-Content used: the Steam default Half-Life 2 branch (Anniversary, build
+Content used: Half-Life 2 `steam_legacy` (PatchVersion 8491853; Steam build
 12694556), not the recommended `steam_legacy`.
 
 ## quest-host changes this needed
