@@ -223,7 +223,10 @@ def main():
     extras = [overlay]
     combos = dynamic_combos(common / 'hl2') if (common / 'hl2').is_dir() else None
     record['lightmappedgeneric_dynamic_combos'] = combos
-    if args.game in ANNIVERSARY_PROFILES and combos == 96 and (overlay / 'anniversary').is_dir():
+    # AnniversaryShaderOverride.isRequired: the build computes 96 dynamic combos
+    # for lightmappedgeneric_ps20b; the override is needed only when the
+    # installed shaders disagree (combos > 0 and != 96). steam_legacy matches.
+    if args.game in ANNIVERSARY_PROFILES and combos and combos != 96 and (overlay / 'anniversary').is_dir():
         extras.insert(0, overlay / 'anniversary')
     record['anniversary_shader_override'] = extras[0] != overlay
     env = {
