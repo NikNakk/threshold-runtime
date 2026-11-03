@@ -401,6 +401,55 @@ adds `w` in that case (`z' = w - z`, i.e. depth `1 - z/w`).
 Offscreen, the water now renders with reflections and the crates sit in it
 (`runs/water-capture-fixed`); before: `runs/water-capture`.
 
+The subsequent headset report exposes a remaining occlusion failure: a narrow
+water band crosses nearby concrete. This reproduces offscreen from the newer
+`half-life-010` save in `d1_canals_02`, using a private copy of the user state
+(`runs/water-occlusion-app`). The release-1800 and release-2400 images in
+`runs/water-occlusion-dump` show it with realized 4x MSAA. A separate run with
+`+hlvr_msaa 0` still shows the band (`runs/water-occlusion-nomsaa-dump`).
+Thus disabling MSAA is not a remedy.
+
+The full draw trace (`runs/water-occlusion-alltrace/client.txt`) shows water
+drawing before the main world geometry. Water uses depth range `(1, 0)` and
+the world returns to `(0, 1)`; both use zero-to-one clipping and GEQUAL depth
+comparison. The later world draws leave the selected band pixel unchanged.
+The opt-in trace now supports `QXR_GL_TRACE_ALL=1` to include unchanged draws,
+and reports clip-depth mode, polygon offset and projection rows `vc[4..7]`.
+The exact reason the later geometry does not occlude water remains unresolved.
+
+A standalone native Metal probe (`runs/water-depth-probe.c`) passed 32 numeric
+checks for depth values and foreground occlusion across both clip-depth modes,
+both depth-range directions, partial ranges, and single-sample/4x MSAA targets.
+This verifies the simple depth conversion, not the game's complete sequence.
+The `-noreversez` comparison removes the visible band but also changes nearby
+geometry visibility (`runs/water-occlusion-noreverse-dump`), so it has not been
+adopted as a normal-launch workaround. The original water visibility fix is
+therefore not a complete water-rendering fix; headset occlusion remains open.
+
+Resolved the same evening. The water shader's depth row is `w - z_world`, so
+with `glDepthRangef(1, 0)` its window depth equals the world's `z_world / w`
+exactly; the depth math was never the difference. ANGLE's Metal
+`ContextMtl::updateViewport` rebuilt the Metal viewport from the raw near/far
+values without the swap `updateDepthRange` makes for `near > far`. Whenever the
+viewport or framebuffer changed while the water's inverted range was current,
+Metal kept the range reversed while the vertex shader also inverted depth.
+Depth was inverted twice, putting distant water (and other draws in that
+state) in front of everything. A trace with depth clamp now reported
+(`QXR_GL_TRACE_ALL=1`, band pixel 400,332) showed the band pixel written by a
+192-index water draw over an earlier water draw, with no depth clamp.
+[`angle/metal-inverted-depth-viewport.patch`](../quest-host/angle/metal-inverted-depth-viewport.patch)
+applies the swap in `updateViewport` as well. It is independent of clip-depth
+mode, so it also applies to -1..1 GL clipping.
+
+Offscreen from `half-life-010`, the band is gone
+(`runs/water-band-fixed-img`; before: `runs/water-band-dump-img`). Where the
+plank is in view (release 900), it now hides the water behind it. The later
+frames match the earlier `-noreverse` comparison, so that comparison showed the
+correct scene rather than a visibility change. The private copy
+`runs/water-occlusion-app` has its own launch arguments
+(`+hlvr_msaa 4 +load half-life-010`), which take precedence over
+`QXR_LAUNCH_ARGS`. Not yet checked on the headset.
+
 ### Washed-out save thumbnails (3 November 2026)
 
 The user also reports overly bright save thumbnails, with the same washed-out
