@@ -1,10 +1,12 @@
 # SourceVR (Half-Life 2) on macOS through quest-host
 
-Status (1 November 2026): SourceVR 0.1.28 runs Half-Life 2 on PS VR2 at
+Status (3 November 2026): SourceVR 0.1.28 runs Half-Life 2 on PS VR2 at
 90 fps (1000×1020 per eye, 50 % scale). It shows the 3D main menu and the
 first-run VR setup wizard, and the user worked through the wizard with the Sense
-controllers. Offscreen on simulated Monado it holds 60 fps. Gameplay past the
-menu and audio are not yet verified.
+controllers. The user has since verified gameplay. The RGB upload workaround
+below restores coloured hands and the menu sky offscreen. The native sRGB
+controls described below now restore save-thumbnail colours offscreen with 4x
+MSAA. Headset verification of the colour fixes and audio verification remain pending.
 
 ## What runs
 
@@ -23,7 +25,7 @@ SourceVR's Java launcher is not run; quest-host reproduces what it prepares.
 | `MainActivity.setupEngineEnvironment` | `quest-env`, which [`native_app.c`](../quest-host/native_app.c) loads before boot |
 
 Content used: Half-Life 2 `steam_legacy` (PatchVersion 8491853; Steam build
-12694556), not the recommended `steam_legacy`.
+12694556), the recommended `steam_legacy` branch.
 
 ## quest-host changes this needed
 
@@ -146,16 +148,21 @@ Diagnostics added (all off by default):
 | Variable | Effect |
 |---|---|
 | `QXR_GL_UPLOAD_PROBE=1` | ANGLE's real error after each texture upload, a per-format census, shader compile/link status, and guest limit queries compared with ANGLE |
+| `QXR_GL_RGB_UPLOAD_FIX=0` | Disables the RGB allocation/upload completion workaround, which is enabled by default for SourceVR |
 | `QXR_INJECT_RECENTER=<s>` | Injects the PS VR2's `poseValid=false` LOCAL change |
 | `QXR_FAKE_FOV=psvr2` | PS VR2 per-eye angles |
 | `QXR_GL_DEPTH_CLAMP=1` | Depth clamp in guest contexts |
 | `QXR_LAUNCH_ARGS` | Writes SourceVR's `launch_args.txt` (e.g. `+map d1_trainstation_02`) |
 | `--remote-devices` | Idle Monado test controllers, so hands are drawn |
 | `QXR_GL_LIST_EXTENSIONS=1` | Prints ANGLE's exposed and requestable extensions |
+| `QXR_GL_UPLOAD_LOG=1` | One line per 2D/cube texture definition or sub-upload: bound texture, level, formats, region, whether pixels came with the call |
+| `QXR_GL_FORCE_BASE_MIP=1` | Drops mipmapped minification so draws sample level 0, approximating headset resolution in a 640x720 offscreen run |
+| `QXR_CAPTURE_DIR=<dir>` | On-demand capture for headset runs: `touch <dir>/go` starts a burst; after `QXR_CAPTURE_DELAY` frames (900) it saves `QXR_CAPTURE_COUNT` frames (60), one every `QXR_CAPTURE_EVERY` (45), each as `captureNNN-draws.txt` (every draw: program, framebuffer, buffers, textures 0–3) plus the eye images |
+| `QXR_GL_SPLIT_UPLOADS=1` | Experiment: the RGB allocate → `glFinish` → upload split applied to every client-memory 2D/cube definition, compressed included, plus a wait before the first sub-upload after a storage-only definition. Prints a count at exit |
 
 Still open:
 
-- **Black sky.** Lost at map load in about 4 of 10 offscreen runs, and in every
+- **Black sky (historical investigation; workaround below).** Lost at map load in about 4 of 10 offscreen runs, and in every
   headset run so far. Engine logs and draw counts are identical between good and
   black runs. Ruled out:
   - upload errors (none);
@@ -168,16 +175,397 @@ Still open:
   - depth clamp;
   - draw errors (`KL_GLFB_ERRPROBE`);
   - limit mismatches (none over-reported).
-- **Black gloves in game.** Reproduced offscreen
+- **Black gloves in game (workaround below).** Reproduced offscreen
   (`+map d1_trainstation_02 --remote-devices`). Unchanged with the extension
   list off, the RGB8 fix off, the Anniversary shader override off, or every
   hand/glove material in the VR layers replaced by `UnlitGeneric`. So the black
   surface is probably not those materials; the draw call needs identifying.
   The glove texture's alpha (the `$blendTintByBaseAlpha` mask) is mostly 0.
+  Subsequent draw traces and a controlled shader experiment locate a black
+  detail-texture multiplier; see below. Material replacement alone did not
+  isolate the actual shader inputs.
 - **Washed-out Breen screens.** ANGLE's Metal backend has neither
   `GL_EXT_sRGB_write_control` nor `GL_EXT_texture_sRGB_decode` (none are held
   back as requestable), so ToGL stays on its software gamma path. Double gamma
-  on render-to-texture monitors is the likely cause; not yet confirmed.
+  on render-to-texture monitors is a hypothesis. The 3 November thumbnail
+  investigation below confirms duplicate encoding in a UI pass, but does not
+  yet establish the full monitor pipeline.
+
+### Hand detail multiplier experiment (2 November 2026)
+
+The earlier `sourcevr-glove-{tex,light,detail}-dump/hands.png` captures show
+coloured hands with base-texture output, lit hands with vertex-light output,
+and black hands with detail-texture output. In
+`runs/sourcevr-glove-trace9/client.txt`, draw 141 (program 2085, 46,008 indices)
+turns the sampled pixel from `(172,157,125,120)` to `(0,0,0,26)`. Its fragment
+label is `vertexlit_and_unlit_generic_ps20b ps-index 30 ps-combo 0`.
+The shader's detail multiplier simplifies to
+`1 + pc[4].w * (2 * detail.rgb * pc[10].rgb - 1)`.
+Both constants are 1 in this trace, and the unit-2 texture (710) reads entirely
+black with no readback error, so this multiplier is zero.
+
+`QXR_GL_SHADER_DEBUG` now supports `neutral-detail`: replace only the matching
+shader's `r1 = texture( sampler2, oT1.xy );` with `r1 = vec4(0.5);`, preserving
+the rest of its lighting, fog and output code. This is an opt-in diagnostic
+workaround, not a general detail-texture fix:
+
+```sh
+QXR_GL_SHADER_DEBUG='vertexlit_and_unlit_generic_ps20b ps-index 30:neutral-detail' \
+  python3 quest-host/run-headset.py --pin quest-host/sourcevr-0.1.28.json \
+  --app-root workspace/quest-apps/sourcevr-hl2 --duration 180 --scale 50
+```
+
+Offscreen run `runs/sourcevr-detail-neutral-3` restores coloured hands in
+`d1_trainstation_02`, with all nine startup checks passing. Both eyes were
+captured at releases 600, 1200 and 1800 in
+`runs/sourcevr-detail-neutral-3-dump`; `neutral.png` is the left eye at release
+1800. Settings: 40 seconds, `--remote-devices`, `--scale 32` (204x230 per eye),
+and `QXR_LAUNCH_ARGS='+map d1_trainstation_02'`. The matched control run
+`runs/sourcevr-detail-control` uses the same settings with the shader override
+unset, passes all nine startup checks, and reproduces black hands. Compare
+the same release (1200) in
+`runs/sourcevr-detail-control-dump/control.png` and
+`runs/sourcevr-detail-neutral-3-dump/neutral-matched.png`: the sleeves and scene
+remain coloured in both, and only the neutral-detail run restores the hands.
+`make -C quest-host check` also passes with the new diagnostic mode.
+The previous neutral run
+(`sourcevr-detail-neutral-2`) applied the patch but missed its image capture.
+Create the `QXR_GLES_DUMP` directory before launching; the writer does not
+create it.
+
+This identifies the term that blackens the hands. The material-selection trace
+below subsequently verifies the material, combo and sampler assignment, and
+narrows the problem to texture upload/storage. This workaround can also
+disable legitimate detail in other materials sharing the same shader variant.
+It has not been verified on the headset and does not establish a sky fix.
+
+Readback caveat: the old trace reports `0x502` for texture-level queries in
+this ES context and `0x506` for some texture framebuffer reads. Those failed
+reads cannot establish that a texture is black. The unit-2 read above succeeds.
+
+### Hand material and shader-selection trace (2 November 2026)
+
+The visible hands are the **`models/player/player_alt` donor hands**, grafted
+from `hl2vr/models/player_alt.mdl` onto the HLA body. They do not use the HLA
+hand/glove materials inspected in the earlier investigation. The decisive
+material is:
+
+```
+overlay/hl2/belowcustom/materials/models/player/player_alt.vmt
+```
+
+That override explicitly sets `$detail` to `models/player/player_alt_seamfix`,
+with scale 1, blend mode 0 and blend factor 1. It has no bump map or Phong
+setting. The lower-priority original `hl2vr/materials/models/player/player_alt.vmt`
+does request Phong, but it is not the material that wins the search path.
+The earlier statement that the hand material has no detail texture therefore
+described the wrong hand material.
+
+Opt-in diagnostic `QXR_SOURCEVR_SHADER_PROBE=1` observes the pinned guest
+`libstdshader_dx9.so` factory and private copies of its generic-shader vtables.
+It logs material parameter init, texture init, fallback, shader-source labels,
+and the 46,008-index hand draw. It changes no material values. The probe also
+reports successful shader-file opens and their VCS headers. For queued draw
+parameter arrays it additionally matches the base-texture name; material-array
+addresses can be reused, so names are refreshed on every init. Only enable this
+for the pinned SourceVR build: the diagnostic uses its C++ virtual interfaces.
+
+`runs/sourcevr-shader-selection-5/client.txt` establishes:
+
+- The successful material open is the `belowcustom` override above.
+- The actual material retains `$DETAIL=...player_alt_seamfix`, has undefined
+  `$BUMPMAP`, and defaults `$PHONG` to 0. No fallback is returned.
+- The hand draw uses program 2085, `vertexlit_and_unlit_generic_ps20b`, static
+  index 30 and dynamic combo 0. `sampler0` is unit 0 / texture 709;
+  `sampler2` is unit 2 / texture 710. This directly connects the earlier black
+  pixel draw to the donor material.
+- The retail generic VCS has six dynamic combos. Static index 30 selects
+  static record 5; decoding that record's dynamic combo 0 shows texture reads
+  from sampler registers 2 and 0, consistent with the material's detail setting.
+  This is not evidence of an incorrect shader combination.
+- The seam-fix VTF exactly matches its APK overlay manifest SHA-256
+  (`daf583a74857de533790731aa988d0eb7fdf6841e65bcf8f2967627e8f153d1d`).
+  It is VTF 7.1, BGR888, 2048x2048 with 12 mip levels. Its base-mip bytes range
+  from 80 to 203, with channel means near 127: the asset is not black.
+- `QXR_GL_UPLOAD_PROBE=1 QXR_GL_UPLOAD_DATA=1` shows the level-0 upload for
+  texture 710 uses `GL_RGB / GL_UNSIGNED_BYTE`, no unpack buffer, and begins
+  with twelve bytes of 127. Nonzero data reaches the GL upload boundary. The
+  earlier GPU readback reported black. The follow-up below adds readback
+  controls and demonstrates why that observation alone cannot establish when
+  the pixels are lost.
+
+An inspectable summary is saved in
+`runs/sourcevr-shader-selection-5/hand-shader-audit.json`. The run passes all
+nine startup checks; `make -C quest-host check` passes after the probe changes.
+The first diagnostic run's direct `IMaterialVar` layout reads were incorrect;
+the final probe uses the virtual string accessor instead. Use run 5 as the
+authoritative trace.
+
+**Conclusion:** the visible hand failure is not explained by missing Phong or
+bump support. Its selected plain/detail shader matches the winning material.
+The follow-up below isolates a required GPU completion barrier and adds a
+SourceVR compatibility workaround. The sky was not traced by this material probe.
+
+### RGB allocation/upload completion workaround (2 November 2026)
+
+Enabled by default for `KL_TARGET=sourcevr`, in `gl_caps.c`. For client-memory
+2D `GL_RGB / GL_UNSIGNED_BYTE` uploads into RGB8, sRGB8 or unsized RGB storage:
+
+1. Define the requested mip's storage with `glTexImage2D(..., NULL)`.
+2. Call ANGLE's real `glFinish` to complete pending initialization.
+3. Upload the **original pixels** with ANGLE's real `glTexSubImage2D`.
+
+This preserves the material, shader, texture data and mip levels. It does not
+use the earlier neutral-detail shader patch or a texture-ID-specific replay.
+Other guests keep their original path unless `QXR_GL_RGB_UPLOAD_FIX=1` is
+explicitly set. `QXR_GL_RGB_UPLOAD_FIX=0` disables the workaround for comparison.
+PBO uploads, immutable textures, invalid dimensions and other formats stay on
+the original path. The completion waits occur during affected image definitions;
+there is no new per-draw wait. Loading can incur extra GPU synchronization.
+
+The decisive A/B experiments were:
+
+| Run | Outcome |
+|---|---|
+| `sourcevr-detail-reupload` | Replacing the detail pixels with grey on the draw thread restores hands without changing the shader |
+| `sourcevr-original-reupload` | Replaying the cached **original** seam-fix pixels and all 12 mips also restores hands; initial upload and replay use the same thread and ANGLE context |
+| `sourcevr-raw-subupload` | Repeating original data immediately through the direct sub-image entry point, without a completion barrier, leaves hands black |
+| `sourcevr-split-upload` | Allocating, completing initialization, then uploading original pixels restores hands at 640x720 per eye |
+| `sourcevr-split-nowait` | The same allocation/upload split **without `glFinish`** leaves hands black |
+| `sourcevr-split-menu-long` | The finished 3D menu has a coloured sky with the completion workaround, captured at release 2400 |
+| `sourcevr-rgb-fix-default` | Final host, no experimental switches: coloured hands at 640x720 per eye |
+| `sourcevr-rgb-fix-disabled` | Same host with `QXR_GL_RGB_UPLOAD_FIX=0`: black hands return |
+| `sourcevr-rgb-fix-menu-final` | Final default host: coloured menu sky again at release 2400 |
+
+This is consistent with pending GPU texture initialization overwriting uploaded
+data, but the precise ANGLE/driver defect has not been reduced outside the full
+game. It is a verified host compatibility workaround, not a claimed upstream
+ANGLE fix. The menu sky was previously intermittent offscreen, so the two
+coloured captures are not proof of complete reliability; headset verification
+remains required.
+
+The small `tests/rgb_upload_native.c` control runs the same RGB8, RGBA8 and sRGB8
+uploads directly on ANGLE and as an Android ELF through Klepton. It exercises
+both mip orders, padded RGB rows, a pending render pass, and a filter transition.
+Every mip is sampled, including a check that sRGB decoding is preserved. These
+controls pass without reproducing the full game's failure. Build with
+`make -C quest-host rgb-upload-fixtures`; run the guest fixture with
+`QXR_GL_RGB_UPLOAD_FIX=1 KL_GLFB=1 KL_ANGLE_DIR=...` to exercise the workaround.
+`QXR_RGB_STRESS=1` adds GPU work before each upload as an optional reduction aid.
+
+Readback controls matter here: early scratch-FBO reads returned zeros even for
+a newly uploaded constant colour. Later controls explicitly bound draw and read
+framebuffers, set the read buffer, preserved pixel-pack state, and completed GPU
+work; the known RGBA control then read correctly, and the detail texture could
+read as grey. Such readbacks themselves change GPU ordering. The rendered A/B
+captures above are stronger evidence than an isolated zero-valued readback.
+The failed upload, RGBA-promotion, fixed-UV, scratch-readback and replay
+experiments are archived locally in
+`runs/sourcevr-upload-investigation/gl_caps-experiments.c`; those experimental
+paths are absent from the normal host build.
+
+Final validation: `make -C quest-host check`, all 22 Python tests, the native
+RGB control under GPU load, and the Android RGB fixture with the workaround
+enabled pass. Both GLES stereo fixtures (array and separate-eye layouts) pass
+their 80-frame colour/orientation checks. The final SourceVR game/control/menu
+runs each pass all nine startup checks. Review captures:
+
+- `runs/sourcevr-rgb-fix-default-dump/hands.png`
+- `runs/sourcevr-rgb-fix-disabled-dump/hands.png`
+- `runs/sourcevr-rgb-fix-menu-final-dump/menu.png`
+
+Run SourceVR normally to use the rebuilt host; the earlier
+`QXR_GL_SHADER_DEBUG=...:neutral-detail` setting is no longer needed.
+
+### Missing canal water (3 November 2026)
+
+In `d1_canals_01` (save `half-life-009`) the water drew as a flat white sheet
+with crates floating over it, on the headset and offscreen. Draw traces at a
+water pixel (`QXR_GL_DRAW_TRACE`, which now also prints the pixel before each
+draw, blend/depth/mask state, viewport and depth range, all `pc[]` constants
+and, with `QXR_GL_TRACE_VERTEX=1`, vertex shaders) showed:
+
+- The reflection and refraction passes rendered normally.
+- The `water_ps20b` draw left the main view unchanged, with blending off, full
+  colour mask and `alpha_ref` 0. The white was the main view's clear colour.
+- It was the only main-view draw with `glDepthRangef(1, 0)`. `libtogl` enables
+  reverse-Z with `glClipControlEXT(LOWER_LEFT, ZERO_TO_ONE)`.
+
+ANGLE's Metal backend handles `near > far` by swapping the viewport range and
+negating `gl_Position.z`. That is right for GL's -1..1 clip depth, which ANGLE
+then remaps with `0.5 * (z + w)`. With `ZERO_TO_ONE` the remap is skipped, so
+depth stayed negative and Metal clipped every water primitive.
+[`angle/msl-zero-to-one-depth-invert.patch`](../quest-host/angle/msl-zero-to-one-depth-invert.patch)
+adds `w` in that case (`z' = w - z`, i.e. depth `1 - z/w`).
+[`angle/build.sh`](../quest-host/angle/build.sh) applies it before building.
+Offscreen, the water now renders with reflections and the crates sit in it
+(`runs/water-capture-fixed`); before: `runs/water-capture`.
+
+### Washed-out save thumbnails (3 November 2026)
+
+The user also reports overly bright save thumbnails, with the same washed-out
+appearance as Breen's video. Their normal headset settings are full render
+scale with MSAA enabled. Colour controls below use a copied private save and
+configuration, 640x720 simulated eye images, and realized 4x MSAA. They do not
+reproduce full-scale headset dimensions or validate the intermittent Alyx/body
+and black-building failures.
+
+`sourcevr-gamma-menu` opens `half-life-007` and then the Load Game dialog through
+`vr_dev_script`. Its release-900 capture visibly reproduces the washed-out
+thumbnail. The original `half-life-007.tga` has substantially darker detail.
+The installed private save and configuration are untouched.
+
+`sourcevr-gamma-thumbnail-trace` isolates the actual thumbnail texture, rather
+than relying on the trace pixel falling inside the small thumbnail:
+
+- Texture 1679 is defined as `GL_RGBA8`, 256x128, then receives the 180x100 save
+  image through an RGBA sub-upload.
+- Its draw uses program 356, `vertexlit_and_unlit_generic_ps20b`, static index
+  384, dynamic combo 0.
+- `flSRGBWrite` is 1. The shader suffix applies a power of approximately 1/2.2
+  to its RGB output. Alpha is not transformed by that suffix.
+- ANGLE reports framebuffer 14's colour attachment encoding as `GL_SRGB`
+  (`0x8c40`), with no query error. Native framebuffer encoding therefore follows
+  the software encoding in this pass.
+
+This establishes a duplicate-encoding path in the thumbnail draw. It is not
+proof that this pass is the only problem: the thumbnail enters through a linear
+texture, and the menu is subsequently composited into the eye images.
+
+Controlled shader experiments:
+
+| Run | Control | Outcome |
+|---|---|---|
+| `sourcevr-gamma-menu` | Normal shaders | Washed-out thumbnail reproduced |
+| `sourcevr-gamma-menu-nosuffix` | `QXR_GL_SHADER_DEBUG=ps-file:no-gamma` | Much less thumbnail washout, but world brightness changes substantially; global bypass is not a validated fix |
+| `sourcevr-gamma-menu-ui-only` | `QXR_GL_SHADER_DEBUG='vertexlit_and_unlit_generic_ps20b ps-index 384 :no-gamma'` | The matched shader is patched, but the thumbnail remains too bright; changing this pass alone is insufficient |
+
+The new `:no-gamma` shader-debug mode only removes the translated software
+gamma suffix when explicitly requested for a matching label. It leaves the
+shader's other operations and alpha output intact. No normal rendering default
+has been changed. `QXR_GL_TRACE_TEXTURE=<unit-0 texture name>` is likewise an
+opt-in diagnostic: it retains that texture's draw records even when the selected
+trace pixel lies outside the primitive. Texture/program numbers above identify
+these runs, not stable assets or production workaround selectors.
+
+The trace now records framebuffer colour encoding and attempts texture internal
+format queries. On this ES 3.0 context, the latter return `GL_INVALID_OPERATION`;
+use the upload log for the texture's format, not the zero-valued failed query.
+
+`sourcevr-gamma-breen` additionally attempts a remote-camera control aimed at
+the enabled Breen monitor in `d1_trainstation_01`. It reaches the scripted map
+commands and passes startup validation, but the saved release-900 image is still
+the black loading/menu frame. That capture is not evidence of Breen's rendered
+colours. Its earlier draw trace also samples startup/loading work, so it must
+not be presented as an isolated trace of the Breen monitor.
+
+All four menu runs pass the nine startup checks, which do not validate pixel
+correctness. The host builds, `make -C quest-host check` passes, and
+`git diff --check` passes after the diagnostic changes. Remaining work is to
+trace the monitor/compositing passes and validate a correction that preserves
+the required encoding on linear render targets. Neither experimental bypass
+should be enabled in the normal headset launch as a claimed gamma fix.
+
+### Native ANGLE Metal sRGB controls (3 November 2026)
+
+Implemented in [`metal-srgb-controls.patch`](../quest-host/angle/metal-srgb-controls.patch),
+applied by [`angle/build.sh`](../quest-host/angle/build.sh):
+
+- `GL_EXT_sRGB_write_control`: use linear aliases of sRGB framebuffer attachments
+  when conversion is disabled. The render pipeline uses the alias's actual
+  pixel format. Blits control source decoding as well as destination encoding;
+  `ReadPixels` keeps its existing byte-read semantics.
+- `GL_EXT_texture_sRGB_decode`: select an sRGB or linear texture view from the
+  effective texture/sampler state. Sampler overrides, swizzles, base mip levels,
+  arrays, cubes and compressed formats keep their storage and authored pixels.
+  Statically used `texelFetch` forces decode as the extension requires.
+- Mipmap generation honours the texture's decode setting for both input and
+  output, including the 3D path.
+- Explicit MSAA and implicit render-to-texture MSAA use matching render/resolve
+  views. Metal prohibits views of memoryless textures, so implicit sRGB MSAA
+  attachments use private backing instead. Other memoryless attachments remain
+  unchanged. This can increase memory use for applications using implicit sRGB
+  MSAA; SourceVR's tested application MSAA uses the explicit path.
+
+Klepton's [`native-controls patch`](../quest-host/klepton-native-srgb-controls.patch)
+queries ANGLE's real capabilities. It forwards framebuffer and texture controls
+when implemented, retaining the old compatibility handling for older ANGLE
+builds. The compositor-only workaround cannot substitute for correct intermediate
+render targets.
+
+SourceVR selects `ToGL sRGB write path: hardware` without a forced launch flag.
+The shader-bypass experiments in the preceding section are unnecessary for this
+path and remain disabled.
+
+#### Font-atlas upload ordering
+
+Enabling the native path exposed pink/corrupted glyphs in part of the load menu.
+A controlled run with the existing all-format allocation/upload completion
+experiment restored the glyphs. Splitting **uncompressed uploads only** also
+restored them; the narrower sRGB-RGBA-definition-only and storage-only-to-subimage
+barrier controls did not suffice individually.
+
+Consequently, SourceVR with both native controls now defaults to the existing
+allocation/completion/original-data split for client-memory uncompressed 2D/cube
+definitions. Storage-only definitions also get a completion barrier before the
+next 2D sub-upload in the same EGL context. Pending initialization follows the
+context when it migrates between threads. Bookkeeping is bounded and protected
+by a mutex. Compressed uploads retain their original path. PBO and immutable
+storage exclusions remain in place. The waits occur at texture uploads, not at
+draws; loading can incur additional synchronization.
+
+This is a verified host compatibility workaround, not a claimed upstream fix
+for ANGLE's separate texture-initialization defect. `QXR_GL_SPLIT_UPLOADS=0`
+disables the expanded split for comparison. `QXR_GL_RGB_UPLOAD_FIX=0` disables
+both the original RGB workaround and this automatic expansion. Other guests and
+older ANGLE builds keep their previous defaults. The experimental values
+`QXR_GL_SPLIT_UPLOADS=uncompressed`, `compressed`, and `1` isolate upload families
+or split both, respectively.
+
+#### Rebuilding and checking
+
+The ANGLE patch applies to its clean pinned `feebf60fe0` checkout as well as
+the working checkout with the existing mipmap/depth changes. It is idempotently
+applied by the build helper. Apply the Klepton patch once (skip this step if
+`git apply --reverse --check` already succeeds), then rebuild the host:
+
+```sh
+quest-host/angle/build.sh
+git -C workspace/klepton-application-gaze apply \
+  "$PWD/quest-host/klepton-native-srgb-controls.patch"
+make -C quest-host srgb-controls-fixtures check
+DYLD_LIBRARY_PATH="$HOME/Code/chromium/src/out/angle-quest-host" \
+  build/quest-mvp/srgb-controls-native
+KL_TARGET=sourcevr KL_GLFB=1 \
+  KL_ANGLE_DIR="$HOME/Code/chromium/src/out/angle-quest-host" \
+  build/quest-mvp/quest_host \
+  --loader "$PWD/build/quest-mvp/mock-runtime.dylib" \
+  --fixture "$PWD/build/quest-mvp/srgb-controls-guest.so"
+```
+
+The fixture in [`srgb_controls_native.c`](../quest-host/tests/srgb_controls_native.c)
+checks numeric pixel values rather than visual brightness alone. Its 43 native
+pixel checks pass with Metal API validation, at both 4x4 and 2040x2040 targets.
+The Android ABI path's 40 applicable checks also pass at 2040x2040. Those include
+explicit 4x MSAA with its realized sample count checked; implicit MSAA is tested
+natively because Klepton retains its separate legacy implicit-MSAA downgrade.
+Coverage includes encode/decode toggles, framebuffer rebinds, clear masks,
+linear-space blending, alpha preservation, sampler overrides, `texelFetch`,
+swizzles, array mip/layer views, cubes, DXT1 sRGB, 2D/3D mipmaps, and mutable
+sub-uploads through cached views.
+
+`sourcevr-native-srgb-default` uses the normal shaders and defaults, with a
+copied private save/configuration. Its load-menu captures restore thumbnail
+colours and readable glyphs, with realized 4x MSAA at 640x720 simulated eye
+resolution. `sourcevr-native-srgb-breen` also reaches gameplay and captures the
+Breen intro hologram at release 4200, with coloured face/shirt detail visible;
+this is not an A/B verification of every Breen television. Full-scale headset
+presentation and the reported television still require visual verification;
+numeric full-size render-target tests do not
+substitute for that. The earlier intermittent body/building failures remain
+unverified by these colour controls. Both GLES stereo fixtures (array and
+separate-eye layouts) pass their 80-frame colour/orientation checks; all 22
+Python checks and the host ABI/bridge checks pass.
 
 ## Not yet done
 
@@ -188,7 +576,8 @@ Still open:
 - **Audio.** It opens through Klepton's AAudio and plays silence at the menu.
 - **SDL game controller init fails** (SDL's Android JNI is not initialised).
   Input comes through OpenXR, so this may not matter.
-- **Black sky.**
+- **Headset verification** of native sRGB on Breen televisions/save thumbnails
+  at full scale with MSAA, and of the RGB upload workaround for sky/hands.
 - **Other games:** Episodes, Lost Coast and Portal (`--game`; Portal needs
   `--portal-content`).
 - **Performance.** There is no multiview on ANGLE Metal (SourceVR renders each
