@@ -6,6 +6,9 @@
 #   msl-zero-to-one-depth-invert.patch  glDepthRangef(near > far) with
 #     glClipControlEXT(..., ZERO_TO_ONE) clipped every primitive on Metal
 #     (SourceVR's reverse-Z water draws vanished).
+#   metal-inverted-depth-viewport.patch  a glViewport or framebuffer change
+#     while near > far left Metal's depth range unswapped, so depth was
+#     inverted twice (distant SourceVR water drew in front of near geometry).
 #   metal-srgb-controls.patch  native framebuffer sRGB write control and
 #     texture/sampler decode control, including mipmaps and MSAA resolves.
 # use_static_angle=false yields the real unsuffixed libraries (Chromium

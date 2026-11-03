@@ -639,9 +639,17 @@ static void after_draw(const char *fn, int count) {
         tr.get_integerv(0x935D /* CLIP_DEPTH_MODE_EXT */, &clip_depth);
         void (*get_floatv)(unsigned, float *) = (void (*)(unsigned, float *))dlsym(tr.gles, "glGetFloatv");
         if (get_floatv) get_floatv(0x0B70, dr);
+        float offset_factor = 0, offset_units = 0;
+        if (get_floatv) {
+            get_floatv(0x8038 /* POLYGON_OFFSET_FACTOR */, &offset_factor);
+            get_floatv(0x2A00 /* POLYGON_OFFSET_UNITS */, &offset_units);
+        }
         printf("quest-gl-draw-view: #%ld viewport=%d,%d,%d,%d depthrange=%.3f,%.3f clip0=%d clip1=%d\n", tr.done + 0, vp[0], vp[1], vp[2], vp[3],
                dr[0], dr[1], tr.is_enabled(0x3000), tr.is_enabled(0x3001));
-        printf("quest-gl-draw-clip-depth: #%ld mode=0x%x\n", tr.done, clip_depth);
+        printf("quest-gl-draw-clip-depth: #%ld mode=0x%x clamp=%d\n", tr.done, clip_depth,
+               tr.is_enabled(0x864F /* DEPTH_CLAMP_EXT */));
+        printf("quest-gl-draw-depth-bias: #%ld enabled=%d factor=%.9g units=%.9g\n",
+               tr.done, tr.is_enabled(0x8037 /* POLYGON_OFFSET_FILL */), offset_factor, offset_units);
         while (tr.get_error()) {}
         printf("quest-gl-draw-state: #%ld before %u,%u,%u,%u blend=%d func=0x%x,0x%x alpha=0x%x,0x%x eq=0x%x depth=%d func=0x%x write=%d "
                "stencil=%d cull=%d scissor=%d colormask=%d%d%d%d\n",

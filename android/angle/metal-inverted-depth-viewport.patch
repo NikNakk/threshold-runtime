@@ -1,0 +1,17 @@
+diff --git a/src/libANGLE/renderer/metal/ContextMtl.mm b/src/libANGLE/renderer/metal/ContextMtl.mm
+index 3b2b89e68f..9feae20c4f 100644
+--- a/src/libANGLE/renderer/metal/ContextMtl.mm
++++ b/src/libANGLE/renderer/metal/ContextMtl.mm
+@@ -2070,6 +2070,12 @@ GLint GetOwnershipIdentity(const egl::AttributeMap &attribs)
+                                 float nearPlane,
+                                 float farPlane)
+ {
++    // Keep the swap updateDepthRange() makes for an inverted range: the vertex
++    // shader also inverts depth then, so an unswapped viewport inverts it twice.
++    if (NeedToInvertDepthRange(nearPlane, farPlane))
++    {
++        std::swap(nearPlane, farPlane);
++    }
+     mViewport = mtl::GetViewport(viewport, framebufferMtl->getState().getDimensions().height,
+                                  framebufferMtl->getFlipY(), nearPlane, farPlane);
+     mDirtyBits.set(DIRTY_BIT_VIEWPORT);
