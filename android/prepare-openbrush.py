@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Copyright 2026 Nick Kennedy. SPDX-License-Identifier: BSL-1.0
-"""Verify a pinned public APK and decode the metadata required by Klepton.
+"""Verify a pinned APK and decode the metadata required by Klepton.
 
 Defaults to the Open Brush MVP pin; pass --pin for another pinned Unity app."""
 import argparse
@@ -23,7 +23,7 @@ def main():
         parser.error('Use a new output directory; existing assets will not be replaced.')
     digest = hashlib.sha256(apk.read_bytes()).hexdigest()
     if apk.stat().st_size != pin['bytes'] or digest != pin['sha256']:
-        parser.error(f"APK does not match the pinned public {pin['asset']} release.")
+        parser.error(f"APK does not match the pinned {pin['asset']} release.")
     output.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run(['apktool', 'd', '-s', '-p', str(output.parent / 'apktool-framework'),
                     '-o', str(output), str(apk)], check=True)

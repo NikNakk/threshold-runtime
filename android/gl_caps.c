@@ -11,6 +11,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
+#include <pthread.h>
 
 #define GL_EXTENSIONS 0x1F03
 #define GL_NUM_EXTENSIONS 0x821D
@@ -187,9 +189,30 @@ void qxr_gl_upload_report(void) {
     fflush(stdout);
 }
 
+// QXR_GL_UPLOAD_LOG=1: one line per 2D texture definition or sub-upload, before
+// it reaches ANGLE, with the bound texture and whether pixels came with the call.
+static int upload_log(void) {
+    const char *on = getenv("QXR_GL_UPLOAD_LOG");
+    return on && on[0] == '1';
+}
+static void log_upload(const char *fn, unsigned target, int level, int internal, int x, int y, int w, int h,
+                       unsigned format, unsigned type, const void *data) {
+    if (!upload_log() || !a_get_integerv) return;
+    int texture = 0, unpack = 0;
+    a_get_integerv(target == 0x0DE1 ? 0x8069 /* TEXTURE_BINDING_2D */ : 0x8514 /* CUBE_MAP */, &texture);
+    a_get_integerv(0x88EF /* PIXEL_UNPACK_BUFFER_BINDING */, &unpack);
+    printf("quest-gl-upload-log: %s tex=%d target=0x%x level=%d internal=0x%x xy=%d,%d size=%dx%d "
+           "format=0x%x type=0x%x unpack=%d data=%s\n", fn, texture, target, level, internal, x, y, w, h,
+           format, type, unpack, data ? "present" : "null");
+    fflush(stdout);  // keeps these lines in order with the engine's own log
+}
+static int compressed_split(unsigned, int, unsigned, int, int, int, int, const void *);
 static void p_cti2(unsigned t, int l, unsigned f, int w, int h, int b, int n, const void *d) {
+    log_upload("glCompressedTexImage2D", t, l, (int)f, 0, 0, w, h, f, 0, d);
+    if (compressed_split(t, l, f, w, h, b, n, d)) { note("glCompressedTexImage2D-split", f, l, w, h, n); return; }
     k_cti2(t, l, f, w, h, b, n, d); note("glCompressedTexImage2D", f, l, w, h, n); }
 static void p_ctsi2(unsigned t, int l, int x, int y, int w, int h, unsigned f, int n, const void *d) {
+    log_upload("glCompressedTexSubImage2D", t, l, 0, x, y, w, h, f, 0, d);
     k_ctsi2(t, l, x, y, w, h, f, n, d); note("glCompressedTexSubImage2D", f, l, w, h, n); }
 // GLES 3 rejects GL_RGB8 storage specified with GL_RGBA bytes (and later RGBA
 // sub-uploads into it) with GL_INVALID_OPERATION; the Quest driver accepts it,
@@ -198,10 +221,169 @@ static void p_ctsi2(unsigned t, int l, int x, int y, int w, int h, unsigned f, i
 // QXR_GL_RGB8_FIX=0 disables this (diagnostic control).
 static void (*k_tex_parameteri)(unsigned, unsigned, int);
 static unsigned long rgb8_fixed;
+
+// SourceVR's RGB texture initialization can leave uploaded pixels black on
+// ANGLE/Metal. Splitting storage definition from data upload, and completing
+// initialization before the CPU-backed upload, preserves the authored pixels.
+// The same split without the completion barrier fails the in-game A/B test.
+// QXR_GL_RGB_UPLOAD_FIX=0 disables this for comparison; =1 enables it for a
+// standalone ABI fixture. Other guests keep their existing path by default.
+static void (*a_tex_sub_image_2d)(unsigned, int, int, int, int, int, unsigned, unsigned, const void *);
+static void (*a_finish)(void);
+static void (*a_get_tex_parameteriv)(unsigned, unsigned, int *);
+static void *(*upload_current_context)(void);
+// Native-sRGB SourceVR defaults to uncompressed client-memory 2D/cube splits
+// and completion before a partial upload following storage-only allocation.
+// QXR_GL_SPLIT_UPLOADS=0 disables that expansion; =1 includes compressed uploads;
+// =uncompressed or =compressed isolates a family for diagnostic controls.
+static _Atomic int automatic_split_mode = -1;
+static int split_uploads(void) {
+    const char *on = getenv("QXR_GL_SPLIT_UPLOADS");
+    if (!on) {
+        const char *guest = getenv("KL_TARGET"), *fix = getenv("QXR_GL_RGB_UPLOAD_FIX");
+        if (!guest || strcmp(guest, "sourcevr") || (fix && strcmp(fix, "1")) || !angle_get_string) return 0;
+        int cached = automatic_split_mode;
+        if (cached >= 0) return cached;
+        const char *ext = angle_get_string(GL_EXTENSIONS);
+        if (!ext) return 0; // No current context yet: don't cache a negative result.
+        // Native sRGB makes the same initialization ordering defect visible in
+        // font atlases. Complete uncompressed definitions and the first partial
+        // upload following storage-only definitions. Compressed uploads stay as-is.
+        cached = has_word(ext, "GL_EXT_sRGB_write_control") &&
+                 has_word(ext, "GL_EXT_texture_sRGB_decode") ? 2 : 0;
+        automatic_split_mode = cached;
+        return cached;
+    }
+    if (!strcmp(on, "uncompressed")) return 2;
+    if (!strcmp(on, "compressed")) return 3;
+    return on[0] == '1';
+}
+static int is_face(unsigned target) { return target >= 0x8515 && target <= 0x851A; }
+static _Atomic unsigned long split_count, split_compressed_count, split_sub_waits;
+static pthread_mutex_t upload_context_lock = PTHREAD_MUTEX_INITIALIZER;
+static struct { void *context; int pending; } upload_contexts[64];
+static unsigned upload_context_count;
+static int upload_context_overflow;
+// An EGL context can migrate between threads. Keep pending initialization on
+// the context, not the thread or a single process-wide flag.
+static int upload_context_pending(int mark) {
+    void *context = upload_current_context ? upload_current_context() : NULL;
+    if (!context) return 0;
+    pthread_mutex_lock(&upload_context_lock);
+    unsigned i;
+    for (i = 0; i < upload_context_count && upload_contexts[i].context != context; i++) {}
+    if (i == upload_context_count && mark) {
+        if (i < 64) { upload_contexts[i].context = context; upload_context_count++; }
+        else upload_context_overflow = 1;
+    }
+    int pending = upload_context_overflow;
+    if (i < upload_context_count) {
+        pending |= upload_contexts[i].pending;
+        upload_contexts[i].pending = mark;
+    }
+    pthread_mutex_unlock(&upload_context_lock);
+    return pending;
+}
+static int rgb_upload_fix(unsigned target, int level, int internal, int w, int h,
+                           int border, unsigned format, unsigned type, const void *data) {
+    int all = split_uploads() && split_uploads() != 3;
+    if ((target != 0x0DE1 && !(all && is_face(target))) || !data || level < 0 || border || w <= 0 || h <= 0 ||
+        (!all && ((internal != 0x8051 && internal != 0x8C41 && internal != 0x1907) ||
+                  format != 0x1907 || type != 0x1401)) ||
+        !a_get_integerv || !a_get_tex_parameteriv ||
+        !a_tex_sub_image_2d || !a_finish || !angle_get_error) return 0;
+    const char *on = getenv("QXR_GL_RGB_UPLOAD_FIX");
+    const char *guest = getenv("KL_TARGET");
+    if (!all && (on ? strcmp(on, "1") : (!guest || strcmp(guest, "sourcevr")))) return 0;
+    int unpack = 0, immutable = 0, limit = 0;
+    a_get_integerv(0x88EF /* PIXEL_UNPACK_BUFFER_BINDING */, &unpack);
+    a_get_integerv(is_face(target) ? 0x851C /* MAX_CUBE_MAP_TEXTURE_SIZE */ : 0x0D33 /* MAX_TEXTURE_SIZE */, &limit);
+    a_get_tex_parameteriv(is_face(target) ? 0x8513 /* TEXTURE_CUBE_MAP */ : target,
+                          0x912F /* TEXTURE_IMMUTABLE_FORMAT */, &immutable);
+    // NULL denotes allocation only with no unpack buffer. Do not turn an
+    // invalid immutable/redefinition call into a valid sub-image write.
+    if (unpack || immutable || level >= 31 || w > (limit >> level) || h > (limit >> level)) return 0;
+    // Klepton's guest glGetError is already a no-op. Do not mistake an older
+    // error for failure of the allocation we are about to perform.
+    for (int n = 0; n < 16; n++) {
+        if (!angle_get_error()) break;
+        if (n == 15) return 0;
+    }
+    k_ti2(target, level, internal, w, h, border, format, type, NULL);
+    // If allocation failed, retain the original call's behaviour.
+    if (angle_get_error()) return 0;
+    a_finish();
+    a_tex_sub_image_2d(target, level, 0, 0, w, h, format, type, data);
+    static _Atomic unsigned fixed;
+    if (!fixed++) {
+        printf(all ? "quest-gl: split uploads: client-memory uncompressed 2D/cube definitions complete allocation before upload\n"
+                   : "quest-gl: RGB uploads allocate storage, complete initialization, then upload original pixels\n");
+        fflush(stdout);
+    }
+    if (all) split_count++;
+    return 1;
+}
+
+// Compressed counterpart, only under QXR_GL_SPLIT_UPLOADS=1.
+static int compressed_split(unsigned target, int level, unsigned format, int w, int h, int border,
+                            int size, const void *data) {
+    if (!split_uploads() || split_uploads() == 2 || (target != 0x0DE1 && !is_face(target)) || !data || level < 0 || border ||
+        w <= 0 || h <= 0 || size <= 0 || !k_ctsi2 || !a_get_integerv || !a_get_tex_parameteriv ||
+        !a_finish || !angle_get_error) return 0;
+    int unpack = 0, immutable = 0;
+    a_get_integerv(0x88EF, &unpack);
+    a_get_tex_parameteriv(is_face(target) ? 0x8513 : target, 0x912F, &immutable);
+    if (unpack || immutable) return 0;
+    for (int n = 0; n < 16; n++) {
+        if (!angle_get_error()) break;
+        if (n == 15) return 0;
+    }
+    k_cti2(target, level, format, w, h, border, size, NULL);
+    if (angle_get_error()) return 0;
+    a_finish();
+    k_ctsi2(target, level, 0, 0, w, h, format, size, data);
+    split_compressed_count++;
+    return 1;
+}
+
+void qxr_gl_split_report(void) {
+    if (!split_uploads()) return;
+    printf("quest-gl: split uploads: %lu uncompressed, %lu compressed, %lu sub-upload waits\n",
+           split_count, split_compressed_count, split_sub_waits);
+    fflush(stdout);
+}
+
+static void upload_data(const char *fn, unsigned target, int level, int w, int h,
+                        unsigned format, unsigned type, const void *data) {
+    if (!getenv("QXR_GL_UPLOAD_DATA") || !a_get_integerv || target != 0x0DE1 ||
+        level != 0 || w != 2048 || h != 2048) return;
+    int texture = 0, unpack = 0;
+    a_get_integerv(0x8069, &texture); a_get_integerv(0x88EF, &unpack);
+    printf("quest-gl-upload-data: %s tex=%d %dx%d format=0x%x type=0x%x unpack=%d data=%s",
+           fn, texture, w, h, format, type, unpack, data ? "present" : "null");
+    if (!unpack && data && type == 0x1401 && (format == 0x1908 || format == 0x1907 || format == 0x80E1)) {
+        const unsigned char *p = data;
+        printf(" first12=");
+        for (unsigned i = 0; i < 12; i++) printf("%s%u", i ? "," : "", p[i]);
+    }
+    printf("\n"); fflush(stdout);
+}
 static void p_ti2(unsigned t, int l, int i, int w, int h, int b, unsigned f, unsigned ty, const void *d) {
+    upload_data("glTexImage2D", t, l, w, h, f, ty, d);
+    log_upload("glTexImage2D", t, l, i, 0, 0, w, h, f, ty, d);
+    if (!d && a_get_integerv && split_uploads() && split_uploads() != 3) {
+        int unpack = 0;
+        a_get_integerv(0x88EF /* PIXEL_UNPACK_BUFFER_BINDING */, &unpack);
+        if (!unpack) upload_context_pending(1);
+    }
     const char *fix = getenv("QXR_GL_RGB8_FIX");
-    if (i == 0x8051 /* GL_RGB8 */ && f == 0x1908 /* GL_RGBA */ && ty == 0x1401 /* GL_UNSIGNED_BYTE */ &&
-        !(fix && fix[0] == '0') && k_tex_parameteri) {
+    int rgb8_as_rgba = i == 0x8051 /* GL_RGB8 */ && f == 0x1908 /* GL_RGBA */ && ty == 0x1401 /* GL_UNSIGNED_BYTE */ &&
+        !(fix && fix[0] == '0') && k_tex_parameteri;
+    if (rgb_upload_fix(t, l, rgb8_as_rgba ? 0x8058 : i, w, h, b, f, ty, d)) {
+        if (rgb8_as_rgba && l == 0) k_tex_parameteri(t, 0x8E45 /* GL_TEXTURE_SWIZZLE_A */, 1 /* GL_ONE */);
+        note("glTexImage2D-rgb-upload-fix", (unsigned)i, l, w, h, (int)ty); return;
+    }
+    if (rgb8_as_rgba) {
         k_ti2(t, l, 0x8058 /* GL_RGBA8 */, w, h, b, f, ty, d);
         if (l == 0) k_tex_parameteri(t, 0x8E45 /* GL_TEXTURE_SWIZZLE_A */, 1 /* GL_ONE */);
         if (rgb8_fixed++ == 0) { printf("quest-gl: storing GL_RGB8 + GL_RGBA uploads as GL_RGBA8 with alpha swizzled to 1\n"); fflush(stdout); }
@@ -210,8 +392,12 @@ static void p_ti2(unsigned t, int l, int i, int w, int h, int b, unsigned f, uns
     }
     k_ti2(t, l, i, w, h, b, f, ty, d); note("glTexImage2D", (unsigned)i, l, w, h, (int)ty); }
 static void p_tsi2(unsigned t, int l, int x, int y, int w, int h, unsigned f, unsigned ty, const void *d) {
+    upload_data("glTexSubImage2D", t, l, w, h, f, ty, d);
+    log_upload("glTexSubImage2D", t, l, 0, x, y, w, h, f, ty, d);
+    if (split_uploads() && a_finish && upload_context_pending(0)) { a_finish(); split_sub_waits++; }
     k_tsi2(t, l, x, y, w, h, f, ty, d); note("glTexSubImage2D", f, l, w, h, (int)ty); }
 static void p_ts2(unsigned t, int levels, unsigned f, int w, int h) {
+    log_upload("glTexStorage2D", t, levels, (int)f, 0, 0, w, h, 0, 0, NULL);
     k_ts2(t, levels, f, w, h); note("glTexStorage2D", f, levels, w, h, 0); }
 
 // Shader/program status straight from ANGLE (Klepton may answer for the guest).
@@ -273,7 +459,9 @@ static struct {
     void (*get_tex_level_iv)(unsigned, int, unsigned, int32_t *);
     void (*bind_texture)(unsigned, uint32_t);
     void (*get_tex_parameteriv)(unsigned, unsigned, int32_t *);
-    uint32_t dump_fbo;
+    unsigned char (*is_enabled)(unsigned);
+    void (*get_booleanv)(unsigned, unsigned char *);
+    uint32_t dump_fbo; uint8_t before[4];
     uint32_t last_fb; uint8_t last[4]; uint32_t seen_programs[512]; unsigned n_seen;
 } tr;
 static void (*k_draw_arrays)(unsigned, int, int);
@@ -302,6 +490,7 @@ static int trace_window(void) {
         TS(gen_framebuffers, "glGenFramebuffers"); TS(framebuffer_texture2d, "glFramebufferTexture2D");
         TS(get_tex_level_iv, "glGetTexLevelParameteriv"); TS(bind_texture, "glBindTexture");
         TS(get_tex_parameteriv, "glGetTexParameteriv");
+        TS(is_enabled, "glIsEnabled"); TS(get_booleanv, "glGetBooleanv");
 #undef TS
         struct timespec now; clock_gettime(CLOCK_MONOTONIC, &now);
         tr.start = now.tv_sec + now.tv_nsec / 1e9 + start;
@@ -312,12 +501,103 @@ static int trace_window(void) {
     return now.tv_sec + now.tv_nsec / 1e9 >= tr.start;
 }
 
+// QXR_CAPTURE_DIR=<dir>: touch <dir>/go during a run to start a burst. After
+// QXR_CAPTURE_DELAY frames (default 900, ~10 s at 90 Hz) it saves one frame every
+// QXR_CAPTURE_EVERY frames (default 45), QXR_CAPTURE_COUNT times (default 60):
+// captureNNN-draws.txt lists every draw call of that frame (program, target
+// framebuffer, buffers, textures on units 0-3) and captureNNN-release*.ppm holds
+// the eye images. Comparing a broken frame with a good one shows whether missing
+// geometry was never drawn or was drawn and lost. No cost until triggered.
+static FILE *capture_file;
+static int capture_number = -1, capture_left, capture_wait, capture_frames;
+static void (*c_active_texture)(unsigned);
+static const char *capture_dir(void) {
+    const char *dir = getenv("QXR_CAPTURE_DIR");
+    return dir && *dir ? dir : NULL;
+}
+static long capture_env(const char *name, long fallback) {
+    const char *v = getenv(name);
+    long n = v ? strtol(v, NULL, 10) : 0;
+    return n > 0 ? n : fallback;
+}
+int qxr_capture_frame_boundary(void) {
+    const char *dir = capture_dir();
+    if (!dir) return -1;
+    int saved = -1;
+    if (capture_file) { fclose(capture_file); capture_file = NULL; saved = capture_number; }
+    // Look for the trigger about twice a second.
+    if (!capture_left && ++capture_frames % 45 == 0) {
+        char go[1024]; snprintf(go, sizeof go, "%s/go", dir);
+        if (!unlink(go)) {
+            capture_left = (int)capture_env("QXR_CAPTURE_COUNT", 60);
+            capture_wait = (int)capture_env("QXR_CAPTURE_DELAY", 900);
+            printf("quest-capture: triggered: %d frames after %d\n", capture_left, capture_wait);
+            fflush(stdout);
+        }
+    }
+    if (capture_left && --capture_wait <= 0) {
+        char path[1024];
+        snprintf(path, sizeof path, "%s/capture%03d-draws.txt", dir, ++capture_number);
+        capture_file = fopen(path, "w");
+        capture_left--;
+        capture_wait = (int)capture_env("QXR_CAPTURE_EVERY", 45);
+        if (!capture_left) { printf("quest-capture: burst finished at capture %d\n", capture_number); fflush(stdout); }
+    }
+    return saved;
+}
+static void capture_draw(const char *fn, int count) {
+    if (!capture_file || !a_get_integerv) return;
+    if (!c_active_texture && up_gpa) *(void **)&c_active_texture = up_gpa("glActiveTexture");
+    int32_t program = 0, fb = 0, vao = 0, ebo = 0, vbo = 0, active = 0, tex[4] = {0};
+    a_get_integerv(0x8B8D, &program); a_get_integerv(0x8CA6, &fb); a_get_integerv(0x85B5, &vao);
+    a_get_integerv(0x8895, &ebo); a_get_integerv(0x8894, &vbo); a_get_integerv(0x84E0, &active);
+    if (c_active_texture) {
+        for (int u = 0; u < 4; u++) { c_active_texture(0x84C0 + u); a_get_integerv(0x8069, &tex[u]); }
+        c_active_texture((unsigned)active);
+    }
+    fprintf(capture_file, "%s count=%d program=%d fb=%d vao=%d ebo=%d vbo=%d tex=%d,%d,%d,%d\n",
+            fn, count, program, fb, vao, ebo, vbo, tex[0], tex[1], tex[2], tex[3]);
+}
+
+extern const char *qxr_sourcevr_shader_material(void);
+extern void qxr_sourcevr_shader_draw_report(const char *);
+// Pixel at the trace point of the bound draw framebuffer just before a draw, so
+// the trace can say whether the draw itself changed it.
+static void before_draw(void) {
+    if (!trace_window()) return;
+    int32_t draw_fb = 0, read_fb = 0, pack = 0;
+    tr.get_integerv(0x8CA6, &draw_fb); tr.get_integerv(0x8CAA, &read_fb); tr.get_integerv(0x88ED, &pack);
+    memset(tr.before, 0, 4);
+    if (!draw_fb) return;
+    tr.bind_framebuffer(0x8CA8, (uint32_t)draw_fb);
+    if (pack) tr.bind_buffer(0x88EB, 0);
+    tr.read_pixels(tr.x, tr.y, 1, 1, 0x1908, 0x1401, tr.before);
+    if (pack) tr.bind_buffer(0x88EB, (uint32_t)pack);
+    tr.bind_framebuffer(0x8CA8, (uint32_t)read_fb);
+    while (tr.get_error()) {}
+}
 static void after_draw(const char *fn, int count) {
+    capture_draw(fn, count);
+    static unsigned hand_draws;
+    if (getenv("QXR_SOURCEVR_SHADER_PROBE") && count == 46008 && hand_draws++ < 4) {
+        const char *m = qxr_sourcevr_shader_material();
+        qxr_sourcevr_shader_draw_report(m ? m : "(outside IShader)");
+    }
     if (!trace_window()) return;
     tr.done++;
     int32_t draw_fb = 0, read_fb = 0, pack = 0, program = 0, active = 0;
     tr.get_integerv(0x8CA6, &draw_fb); tr.get_integerv(0x8CAA, &read_fb);
     tr.get_integerv(0x88ED, &pack); tr.get_integerv(0x8B8D, &program); tr.get_integerv(0x84E0, &active);
+    // QXR_GL_TRACE_TEXTURE=<unit-0 texture name>: include its draws even when
+    // the chosen pixel lies outside the primitive (e.g. a small UI thumbnail).
+    const char *texture_filter = getenv("QXR_GL_TRACE_TEXTURE");
+    if (texture_filter) {
+        int32_t texture = 0;
+        tr.active_texture(0x84C0);
+        tr.get_integerv(0x8069, &texture);
+        tr.active_texture((unsigned)active);
+        if ((unsigned)texture != (unsigned)strtoul(texture_filter, NULL, 10)) return;
+    }
     if (!draw_fb) return;
     uint8_t px[4] = {0};
     tr.bind_framebuffer(0x8CA8, (uint32_t)draw_fb);
@@ -326,7 +606,8 @@ static void after_draw(const char *fn, int count) {
     if (pack) tr.bind_buffer(0x88EB, (uint32_t)pack);
     tr.bind_framebuffer(0x8CA8, (uint32_t)read_fb);
     while (tr.get_error()) {}
-    if ((uint32_t)draw_fb == tr.last_fb && !memcmp(px, tr.last, 4)) return;
+    if (!texture_filter && !getenv("QXR_GL_TRACE_ALL") &&
+        (uint32_t)draw_fb == tr.last_fb && !memcmp(px, tr.last, 4)) return;
     // QXR_GL_TRACE_FIX_MIN=1 (diagnostic): when a draw writes pure black, give
     // its unit-0 texture a non-mipmapped min filter, to test mip completeness.
     static int fixed_once;
@@ -345,31 +626,73 @@ static void after_draw(const char *fn, int count) {
     printf("quest-gl-draw: #%ld %s count=%d fb=%d program=%d pixel %u,%u,%u,%u -> %u,%u,%u,%u tex2d=[%d %d %d %d %d %d %d %d]\n",
            tr.done, fn, count, draw_fb, program, tr.last[0], tr.last[1], tr.last[2], tr.last[3], px[0], px[1], px[2], px[3],
            tex[0], tex[1], tex[2], tex[3], tex[4], tex[5], tex[6], tex[7]);
+    {
+        int32_t bsrc = 0, bdst = 0, basrc = 0, badst = 0, dfunc = 0, beq = 0;
+        unsigned char mask[4] = {0}, dmask = 0;
+        tr.get_integerv(0x80C9, &bsrc); tr.get_integerv(0x80C8, &bdst);
+        tr.get_integerv(0x80CB, &basrc); tr.get_integerv(0x80CA, &badst);
+        tr.get_integerv(0x8009, &beq); tr.get_integerv(0x0B74, &dfunc);
+        tr.get_booleanv(0x0C23, mask); tr.get_booleanv(0x0B72, &dmask);
+        int32_t vp[4] = {0}; float dr[2] = {0};
+        tr.get_integerv(0x0BA2, vp);
+        int32_t clip_depth = 0;
+        tr.get_integerv(0x935D /* CLIP_DEPTH_MODE_EXT */, &clip_depth);
+        void (*get_floatv)(unsigned, float *) = (void (*)(unsigned, float *))dlsym(tr.gles, "glGetFloatv");
+        if (get_floatv) get_floatv(0x0B70, dr);
+        printf("quest-gl-draw-view: #%ld viewport=%d,%d,%d,%d depthrange=%.3f,%.3f clip0=%d clip1=%d\n", tr.done + 0, vp[0], vp[1], vp[2], vp[3],
+               dr[0], dr[1], tr.is_enabled(0x3000), tr.is_enabled(0x3001));
+        printf("quest-gl-draw-clip-depth: #%ld mode=0x%x\n", tr.done, clip_depth);
+        while (tr.get_error()) {}
+        printf("quest-gl-draw-state: #%ld before %u,%u,%u,%u blend=%d func=0x%x,0x%x alpha=0x%x,0x%x eq=0x%x depth=%d func=0x%x write=%d "
+               "stencil=%d cull=%d scissor=%d colormask=%d%d%d%d\n",
+               tr.done, tr.before[0], tr.before[1], tr.before[2], tr.before[3], tr.is_enabled(0x0BE2), bsrc, bdst, basrc, badst, beq,
+               tr.is_enabled(0x0B71), dfunc, dmask, tr.is_enabled(0x0B90), tr.is_enabled(0x0B44), tr.is_enabled(0x0C11),
+               mask[0], mask[1], mask[2], mask[3]);
+    }
     int fresh = program != 0;
     for (unsigned i = 0; i < tr.n_seen; i++) fresh &= tr.seen_programs[i] != (uint32_t)program;
     if (fresh && tr.n_seen < 512) {
         tr.seen_programs[tr.n_seen++] = (uint32_t)program;
-        static const int which[] = {0, 1, 2, 4, 10, 12, 20, 21, 29, 30};
-        for (unsigned k = 0; k < sizeof which / sizeof *which; k++) {
-            int i = which[k];
-            char name[16]; snprintf(name, sizeof name, "pc[%d]", i);
+        void (*attachment_iv)(unsigned, unsigned, unsigned, int *) =
+            (void (*)(unsigned, unsigned, unsigned, int *))dlsym(tr.gles, "glGetFramebufferAttachmentParameteriv");
+        int encoding = 0;
+        if (attachment_iv)
+            attachment_iv(0x8CA9 /* DRAW_FRAMEBUFFER */, 0x8CE0 /* COLOR_ATTACHMENT0 */,
+                          0x8210 /* FRAMEBUFFER_ATTACHMENT_COLOR_ENCODING */, &encoding);
+        printf("quest-gl-draw-encoding: program=%d fb=%d encoding=0x%x err=0x%x\n",
+               program, draw_fb, encoding, tr.get_error());
+        for (int i = 0; i <= 33; i++) {
+            char name[16]; snprintf(name, sizeof name, i < 32 ? "pc[%d]" : i == 32 ? "flSRGBWrite" : "alpha_ref", i);
             int loc = tr.uniform_location((unsigned)program, name);
             float v[4] = {0};
-            if (loc >= 0) tr.get_uniformfv((unsigned)program, loc, v);
+            if (loc < 0) continue;
+            tr.get_uniformfv((unsigned)program, loc, v);
             printf("quest-gl-draw-uniform: program=%d %s loc=%d = %.3f %.3f %.3f %.3f\n", program, name, loc, v[0], v[1], v[2], v[3]);
+        }
+        for (int i = 4; i <= 7; i++) {
+            char name[16]; snprintf(name, sizeof name, "vc[%d]", i);
+            int loc = tr.uniform_location((unsigned)program, name);
+            float v[4] = {0};
+            if (loc < 0) continue;
+            tr.get_uniformfv((unsigned)program, loc, v);
+            printf("quest-gl-draw-projection: program=%d %s = %.9g %.9g %.9g %.9g\n",
+                   program, name, v[0], v[1], v[2], v[3]);
         }
         for (int u = 0; u < 8; u++) {
             if (!tex[u]) continue;
-            int32_t minf = 0, magf = 0, base = 0, maxl = 0, immut = 0, levels = 0, w = -1, h = -1, swz = 0;
+            int32_t minf = 0, magf = 0, base = 0, maxl = 0, immut = 0, levels = 0, w = -1, h = -1, swz = 0, internal = 0;
             tr.active_texture(0x84C0 + u);
             tr.get_tex_parameteriv(0x0DE1, 0x2801, &minf); tr.get_tex_parameteriv(0x0DE1, 0x2800, &magf);
             tr.get_tex_parameteriv(0x0DE1, 0x813C, &base); tr.get_tex_parameteriv(0x0DE1, 0x813D, &maxl);
             tr.get_tex_parameteriv(0x0DE1, 0x912F, &immut); tr.get_tex_parameteriv(0x0DE1, 0x82DF, &levels);
             tr.get_tex_parameteriv(0x0DE1, 0x8E45, &swz);
             tr.get_tex_level_iv(0x0DE1, 0, 0x1000, &w); tr.get_tex_level_iv(0x0DE1, 0, 0x1001, &h);
+            tr.get_tex_level_iv(0x0DE1, 0, 0x1003 /* TEXTURE_INTERNAL_FORMAT */, &internal);
             unsigned e = tr.get_error(); while (tr.get_error()) {}
             printf("quest-gl-draw-tex: program=%d unit=%d tex=%d min=0x%x mag=0x%x base=%d max=%d immutable=%d levels=%d size=%dx%d swizzleA=0x%x err=0x%x\n",
                    program, u, tex[u], minf, magf, base, maxl, immut, levels, w, h, swz, e);
+            printf("quest-gl-draw-tex-format: program=%d unit=%d tex=%d internal=0x%x\n",
+                   program, u, tex[u], internal);
         }
         tr.active_texture((unsigned)active);
         // Contents of every bound 2D texture's level 0: mean of a 16x16 corner.
@@ -448,28 +771,89 @@ static void after_draw(const char *fn, int count) {
         tr.attached((unsigned)program, 4, &n, shaders);
         for (int i = 0; i < n; i++) {
             int32_t type = 0; tr.shader_iv(shaders[i], 0x8B4F, &type);
-            if (type != 0x8B30) continue;   // GL_FRAGMENT_SHADER
+            if (type != 0x8B30 && !getenv("QXR_GL_TRACE_VERTEX")) continue;   // GL_FRAGMENT_SHADER
             static char src[65536]; src[0] = 0;
             tr.shader_source(shaders[i], sizeof src, NULL, src);
-            printf("quest-gl-draw-program: %d fragment shader:\n%.6000s\nquest-gl-draw-program-end: %d\n", program, src, program);
+            printf("quest-gl-draw-program: %d %s shader:\n%.12000s\nquest-gl-draw-program-end: %d\n", program,
+                   type == 0x8B30 ? "fragment" : "vertex", src, program);
         }
     }
     fflush(stdout);
     tr.last_fb = (uint32_t)draw_fb; memcpy(tr.last, px, 4);
 }
-static void t_draw_arrays(unsigned m, int f, int c) { k_draw_arrays(m, f, c); after_draw("glDrawArrays", c); }
-static void t_draw_elements(unsigned m, int c, unsigned t, const void *i) { k_draw_elements(m, c, t, i); after_draw("glDrawElements", c); }
+static void t_draw_arrays(unsigned m, int f, int c) { before_draw(); k_draw_arrays(m, f, c); after_draw("glDrawArrays", c); }
+static void t_draw_elements(unsigned m, int c, unsigned t, const void *i) { before_draw(); k_draw_elements(m, c, t, i); after_draw("glDrawElements", c); }
 static void t_draw_range(unsigned m, unsigned s, unsigned e, int c, unsigned t, const void *i) {
-    k_draw_range(m, s, e, c, t, i); after_draw("glDrawRangeElements", c); }
-static void t_draw_bv(unsigned m, int c, unsigned t, const void *i, int b) { k_draw_bv(m, c, t, i, b); after_draw("glDrawElementsBaseVertex", c); }
+    before_draw(); k_draw_range(m, s, e, c, t, i); after_draw("glDrawRangeElements", c); }
+static void t_draw_bv(unsigned m, int c, unsigned t, const void *i, int b) { before_draw(); k_draw_bv(m, c, t, i, b); after_draw("glDrawElementsBaseVertex", c); }
 static void t_draw_range_bv(unsigned m, unsigned s, unsigned e, int c, unsigned t, const void *i, int b) {
-    k_draw_range_bv(m, s, e, c, t, i, b); after_draw("glDrawRangeElementsBaseVertex", c); }
-static void t_draw_inst(unsigned m, int c, unsigned t, const void *i, int n) { k_draw_inst(m, c, t, i, n); after_draw("glDrawElementsInstanced", c); }
+    before_draw(); k_draw_range_bv(m, s, e, c, t, i, b); after_draw("glDrawRangeElementsBaseVertex", c); }
+static void t_draw_inst(unsigned m, int c, unsigned t, const void *i, int n) { before_draw(); k_draw_inst(m, c, t, i, n); after_draw("glDrawElementsInstanced", c); }
 
-// QXR_GL_SHADER_DEBUG=<label substring>:<tex|light|detail> (diagnostic):
+// QXR_GL_SHADER_DEBUG=<label substring>:<tex|light|detail|neutral-detail|fixed-detail-uv|no-gamma> (diagnostic):
 // in fragment shaders whose ToGL label contains the substring, replace the
 // output with one input, to see which term is black.
 static void (*k_shader_source)(unsigned, int, const char *const *, const int *);
+extern const char *qxr_sourcevr_shader_material(void);
+void qxr_sourcevr_shader_draw_report(const char *material_name) {
+    const char *dir = getenv("KL_ANGLE_DIR");
+    char path[1024];
+    snprintf(path, sizeof path, "%s/libGLESv2.dylib", dir ? dir : "vendor/out/Debug");
+    void *gles = dlopen(path, RTLD_NOW | RTLD_LOCAL | RTLD_NOLOAD);
+    if (!gles) return;
+    void (*get_int)(unsigned, int *) = dlsym(gles, "glGetIntegerv");
+    void (*attached)(unsigned, int, int *, unsigned *) = dlsym(gles, "glGetAttachedShaders");
+    void (*source)(unsigned, int, int *, char *) = dlsym(gles, "glGetShaderSource");
+    int program = 0, count = 0;
+    unsigned shaders[8];
+    get_int(0x8B8D, &program);
+    printf("sourcevr-shader-draw: material=%s program=%d\n", material_name, program);
+    if (!program) return;
+    void (*active_texture)(unsigned) = dlsym(gles, "glActiveTexture");
+    int (*location)(unsigned, const char *) = dlsym(gles, "glGetUniformLocation");
+    void (*uniform)(unsigned, int, int *) = dlsym(gles, "glGetUniformiv");
+    void (*tex_parameter)(unsigned, unsigned, int *) = dlsym(gles, "glGetTexParameteriv");
+    void (*sampler_parameter)(unsigned, unsigned, int *) = dlsym(gles, "glGetSamplerParameteriv");
+    int active = 0;
+    get_int(0x84E0, &active);
+    for (int u = 0; u <= 2; u += 2) {
+        char name[16]; snprintf(name, sizeof name, "sampler%d", u);
+        int loc = location((unsigned)program, name), unit = -1, texture = 0;
+        if (loc >= 0) uniform((unsigned)program, loc, &unit);
+        if (unit >= 0) { active_texture(0x84C0 + (unsigned)unit); get_int(0x8069, &texture); }
+        printf("sourcevr-shader-draw-sampler: material=%s program=%d %s unit=%d tex=%d\n",
+               material_name, program, name, unit, texture);
+        if (unit >= 0 && texture) {
+            int sampler = 0; get_int(0x8919, &sampler);
+            const unsigned pnames[] = {0x2801, 0x813C, 0x813D, 0x884C, 0x8E42, 0x8E43, 0x8E44, 0x8E45};
+            printf("sourcevr-shader-sampling-state: tex=%d sampler=%d", texture, sampler);
+            for (unsigned k = 0; k < sizeof pnames / sizeof *pnames; k++) {
+                int value = 0; tex_parameter(0x0DE1, pnames[k], &value);
+                printf(" tex[0x%x]=0x%x", pnames[k], value);
+            }
+            if (sampler) { int filter = 0, compare = 0; sampler_parameter((unsigned)sampler, 0x2801, &filter);
+                           sampler_parameter((unsigned)sampler, 0x884C, &compare);
+                           printf(" sampler-min=0x%x sampler-compare=0x%x", filter, compare); }
+            printf("\n");
+        }
+    }
+    active_texture((unsigned)active);
+    attached((unsigned)program, 8, &count, shaders);
+    for (int i = 0; i < count; i++) {
+        char src[65536]; src[0] = 0;
+        source(shaders[i], sizeof src, NULL, src);
+        const char *dump = getenv("QXR_GL_PROGRAM_DUMP");
+        if (dump && strstr(material_name, "player_alt")) {
+            char file[1024]; snprintf(file, sizeof file, "%s/program%d-shader%u.glsl", dump, program, shaders[i]);
+            FILE *out = fopen(file, "w");
+            if (out) { fputs(src, out); fclose(out); }
+        }
+        const char *label = strstr(src, "label:");
+        if (label) printf("sourcevr-shader-draw-label: material=%s program=%d %.*s\n",
+                          material_name, program, (int)strcspn(label, "\r\n"), label);
+    }
+    fflush(stdout);
+}
 static void t_shader_source(unsigned shader, int count, const char *const *strings, const int *lengths) {
     const char *spec = getenv("QXR_GL_SHADER_DEBUG");
     const char *colon = spec ? strrchr(spec, ':') : NULL;
@@ -481,13 +865,26 @@ static void t_shader_source(unsigned shader, int count, const char *const *strin
         memcpy(at, strings[i], n); at += n;
     }
     *at = 0;
+    const char *material_name = qxr_sourcevr_shader_material();
+    const char *label = material_name ? strstr(src, "label:") : NULL;
+    if (label) {
+        printf("sourcevr-shader-gl: material=%s shader=%u %.*s\n", material_name, shader, (int)strcspn(label, "\r\n"), label);
+        fflush(stdout);
+    }
     char match[256] = {0};
     if (colon) snprintf(match, sizeof match, "%.*s", (int)(colon - spec), spec);
-    const char *marker = "gl_FragData[0] = r0;";
+    int neutral_detail = colon && !strcmp(colon + 1, "neutral-detail");
+    int fixed_detail_uv = colon && !strcmp(colon + 1, "fixed-detail-uv");
+    int no_gamma = colon && !strcmp(colon + 1, "no-gamma");
+    const char *marker = no_gamma ? "gl_FragData[0].xyz = mix( gl_FragData[0].xyz, sRGBFragData, flSRGBWrite );" :
+                         neutral_detail || fixed_detail_uv ? "r1 = texture( sampler2, oT1.xy );" : "gl_FragData[0] = r0;";
     char *hit = colon && *match && strstr(src, match) ? strstr(src, marker) : NULL;
     if (hit) {
         const char *mode = colon + 1;
-        const char *repl = !strcmp(mode, "tex") ? "gl_FragData[0] = vec4(texture(sampler0, oT0.xy).rgb, 1.0);" :
+        const char *repl = no_gamma ? "/* diagnostic: software gamma bypassed */" :
+                           neutral_detail ? "r1 = vec4(0.5);" :
+                           fixed_detail_uv ? "r1 = texture(sampler2, vec2(0.25));" :
+                           !strcmp(mode, "tex") ? "gl_FragData[0] = vec4(texture(sampler0, oT0.xy).rgb, 1.0);" :
                            !strcmp(mode, "light") ? "gl_FragData[0] = vec4(oT2.xyz, 1.0);" :
                            "gl_FragData[0] = vec4(texture(sampler2, oT1.xy).rgb, 1.0);";
         size_t pre = (size_t)(hit - src), post = strlen(hit + strlen(marker));
@@ -504,11 +901,11 @@ static void t_shader_source(unsigned shader, int count, const char *const *strin
 }
 
 static void *draw_trace(const char *name) {
-    if (getenv("QXR_GL_SHADER_DEBUG") && up_gpa && !strcmp(name, "glShaderSource")) {
+    if ((getenv("QXR_GL_SHADER_DEBUG") || getenv("QXR_SOURCEVR_SHADER_PROBE")) && up_gpa && !strcmp(name, "glShaderSource")) {
         if (!k_shader_source) *(void **)&k_shader_source = up_gpa("glShaderSource");
         return k_shader_source ? (void *)t_shader_source : NULL;
     }
-    if (!getenv("QXR_GL_DRAW_TRACE") || !up_gpa) return NULL;
+    if ((!getenv("QXR_GL_DRAW_TRACE") && !getenv("QXR_SOURCEVR_SHADER_PROBE") && !capture_dir()) || !up_gpa) return NULL;
 #define DT(slot, wrapper, n) if (!strcmp(name, n)) { if (!slot) *(void **)&slot = up_gpa(n); return slot ? (void *)wrapper : NULL; }
     DT(k_draw_arrays, t_draw_arrays, "glDrawArrays")
     DT(k_draw_elements, t_draw_elements, "glDrawElements")
@@ -522,6 +919,27 @@ static void *draw_trace(const char *name) {
     DT(k_draw_inst, t_draw_inst, "glDrawElementsInstanced")
 #undef DT
     return NULL;
+}
+
+// QXR_GL_FORCE_BASE_MIP=1 (diagnostic): drop mipmapped minification so every
+// draw samples level 0, as a full-resolution headset view mostly does. Lets a
+// 640x720 offscreen run show a defect confined to a texture's largest level.
+static void (*k_sampler_parameteri)(unsigned, unsigned, int);
+static int force_base_mip(void) {
+    const char *on = getenv("QXR_GL_FORCE_BASE_MIP");
+    return on && on[0] == '1';
+}
+static int base_mip_filter(unsigned pname, int value) {
+    if (pname != 0x2801 /* MIN_FILTER */) return value;
+    if (value == 0x2700 || value == 0x2702) return 0x2600;  // *_MIPMAP_* -> NEAREST
+    if (value == 0x2701 || value == 0x2703) return 0x2601;  // *_MIPMAP_* -> LINEAR
+    return value;
+}
+static void f_tex_parameteri(unsigned t, unsigned pname, int value) {
+    k_tex_parameteri(t, pname, base_mip_filter(pname, value));
+}
+static void f_sampler_parameteri(unsigned sampler, unsigned pname, int value) {
+    k_sampler_parameteri(sampler, pname, base_mip_filter(pname, value));
 }
 
 static void *probe(const char *name) {
@@ -540,22 +958,31 @@ static void *probe(const char *name) {
         *(void **)&k_ti3 = up_gpa("glTexImage3D");
         *(void **)&k_tsi3 = up_gpa("glTexSubImage3D");
         *(void **)&k_tex_parameteri = up_gpa("glTexParameteri");
+        *(void **)&k_sampler_parameteri = up_gpa("glSamplerParameteri");
         *(void **)&k_compile = up_gpa("glCompileShader");
         *(void **)&k_link = up_gpa("glLinkProgram");
         if (gles) {
+            *(void **)&a_get_integerv = dlsym(gles, "glGetIntegerv");
+            *(void **)&a_get_tex_parameteriv = dlsym(gles, "glGetTexParameteriv");
+            *(void **)&a_tex_sub_image_2d = dlsym(gles, "glTexSubImage2D");
+            *(void **)&a_finish = dlsym(gles, "glFinish");
             *(void **)&a_get_shaderiv = dlsym(gles, "glGetShaderiv");
             *(void **)&a_get_shader_log = dlsym(gles, "glGetShaderInfoLog");
             *(void **)&a_get_programiv = dlsym(gles, "glGetProgramiv");
             *(void **)&a_get_program_log = dlsym(gles, "glGetProgramInfoLog");
         }
     }
+    if (force_base_mip()) {
+        if (!strcmp(name, "glTexParameteri") && k_tex_parameteri) return (void *)f_tex_parameteri;
+        if (!strcmp(name, "glSamplerParameteri") && k_sampler_parameteri) return (void *)f_sampler_parameteri;
+    }
     // The RGB8 fix is always on; the other wrappers only log, so only probe.
     if (!strcmp(name, "glTexImage2D") && k_ti2) return (void *)p_ti2;
     if (!strcmp(name, "glTexImage3D") && k_ti3) return (void *)p_ti3;
-    if (!probing()) return NULL;
+    if (!probing() && !upload_log() && !split_uploads()) return NULL;
     if (!strcmp(name, "glTexSubImage3D") && k_tsi3) return (void *)p_tsi3;
-    if (!strcmp(name, "glCompileShader") && k_compile && a_get_shaderiv) return (void *)p_compile;
-    if (!strcmp(name, "glLinkProgram") && k_link && a_get_programiv) return (void *)p_link;
+    if (probing() && !strcmp(name, "glCompileShader") && k_compile && a_get_shaderiv) return (void *)p_compile;
+    if (probing() && !strcmp(name, "glLinkProgram") && k_link && a_get_programiv) return (void *)p_link;
     if (!strcmp(name, "glCompressedTexImage2D") && k_cti2) return (void *)p_cti2;
     if (!strcmp(name, "glCompressedTexSubImage2D") && k_ctsi2) return (void *)p_ctsi2;
     if (!strcmp(name, "glTexSubImage2D") && k_tsi2) return (void *)p_tsi2;
@@ -621,6 +1048,7 @@ void *qxr_gl_caps_lookup(const char *name) {
         klepton_gpa = (void *(*)(const char *))klepton("eglGetProcAddress");
         if (!klepton_gpa) return NULL;
         up_gpa = klepton_gpa;
+        upload_current_context = (void *(*)(void))klepton("eglGetCurrentContext");
         klepton_get_string = (const char *(*)(uint32_t))klepton_gpa("glGetString");
         klepton_get_stringi = (const char *(*)(uint32_t, uint32_t))klepton_gpa("glGetStringi");
         klepton_get_integerv = (void (*)(uint32_t, int32_t *))klepton_gpa("glGetIntegerv");

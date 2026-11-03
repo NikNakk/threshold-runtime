@@ -38,6 +38,7 @@ int main(int argc, char **argv) {
         fprintf(stderr, "quest: unresolved imports or refused instruction repairs\n");
         return 1;
     }
+    kl_run_init(image);
     int (*entry)(void) = kl_sym(image, "quest_fixture");
     if (!entry) return 1;
     int result = entry();

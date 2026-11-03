@@ -279,3 +279,18 @@ platform-specific Unity settings also differ.
 The public Android OpenXR APK is now staged locally; no dedicated Quest-store
 APK or Oculus legacy path was run. Hardware validation remains user-run under
 the Monado checkout's instructions.
+
+## Preparing a local APK
+
+For an ARM64 Unity OpenXR APK, the standalone pin helper can also decode the
+app tree and emit a headset dry-run command:
+
+```sh
+python3 tools/quest_pin.py --apk workspace/quest-apks/APP.apk \
+  --output workspace/quest-pins/my-app.json \
+  --app-root workspace/quest-apps/my-app --target my-app
+```
+
+It computes APK identity and reads package/version metadata; renderer and
+headset compatibility remain unverified.
+Use `run-headset.py --apk PATH` when the original APK is in another directory.

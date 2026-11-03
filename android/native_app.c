@@ -1,7 +1,7 @@
 // Copyright 2026 Nick Kennedy. SPDX-License-Identifier: BSL-1.0
 // A NativeActivity app (SourceVR's liblauncher) through Klepton's native door.
-// The guest owns its frame loop; this turns the activity looper for a bounded
-// time and reports. The engine environment comes from <root>/quest-env, which
+// The guest owns its frame loop; this turns the activity looper for a set time
+// (or until Ctrl-C) and reports. The engine environment comes from <root>/quest-env, which
 // prepare-sourcevr.py writes in place of the app's Java launcher.
 #include "klepton.h"
 #include "kl_target.h"
@@ -9,8 +9,13 @@
 #include "kl_fault.h"
 #include <stdio.h>
 #include <stdlib.h>
+#include <signal.h>
 #include <string.h>
 #include <sys/stat.h>
+
+// Set by SIGINT/SIGTERM so an unlimited run still stops the looper and reports.
+static volatile int g_quit;  // int, as kl_driver_pump expects; sig_atomic_t is int here
+static void request_quit(int sig) { (void)sig; g_quit = 1; }
 
 static void phase(const char *name) {
     printf("quest-app: phase=%s\n", name ? name : "none");
@@ -109,13 +114,26 @@ int qxr_native_app(const char *name, const char *root, const char *apk, const ch
     const char *seconds_text = getenv("QXR_APP_SECONDS");
     char *end = NULL;
     long seconds = seconds_text ? strtol(seconds_text, &end, 10) : 30;
-    if (seconds < 1 || seconds > 3600 || (seconds_text && (!*seconds_text || *end))) seconds = 30;
-    double spent = kl_driver_pump((double)seconds, NULL);
+    // 0 means no limit: run until SIGINT/SIGTERM. Anything unparseable or out of
+    // range is refused rather than quietly turned into a short run.
+    if (seconds < 0 || seconds > 86400 || (seconds_text && (!*seconds_text || *end))) {
+        fprintf(stderr, "quest-app: QXR_APP_SECONDS must be 0 (no limit) or 1-86400, got '%s'\n",
+                seconds_text ? seconds_text : "");
+        return 2;
+    }
+    signal(SIGINT, request_quit);
+    signal(SIGTERM, request_quit);
+    if (seconds) printf("quest-app: pumping looper for up to %lds\n", seconds);
+    else printf("quest-app: pumping looper with no time limit (Ctrl-C to stop)\n");
+    fflush(stdout);
+    double spent = kl_driver_pump(seconds ? (double)seconds : -1.0, &g_quit);
     printf("quest-app: pumped looper for %.1fs\n", spent);
     phase("bounded native startup probe finished; XR pixels unverified");
     kl_driver_report(stdout);
     extern void qxr_gl_upload_report(void);
     qxr_gl_upload_report();
+    extern void qxr_gl_split_report(void);
+    qxr_gl_split_report();
     fflush(stdout);
     // The guest's own threads are still running; leave without unwinding them.
     _Exit(0);

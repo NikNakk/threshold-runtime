@@ -6,9 +6,14 @@
 #include "openbrush_probe.h"
 #include <stdio.h>
 #include <stdlib.h>
+#include <signal.h>
 #include <string.h>
 #include <unistd.h>
 #include <time.h>
+
+// Set by SIGINT/SIGTERM so an unlimited run ends the loop and finishes normally.
+static volatile sig_atomic_t g_quit;
+static void request_quit(int sig) { (void)sig; g_quit = 1; }
 
 static void configure_tracking(const char *target) {
     static int configured;
@@ -75,14 +80,33 @@ int qxr_unity_app(const char *name, const char *root, const char *apk, const cha
     }
     const char *frame_text = getenv("QXR_APP_FRAMES");
     char *end = NULL;
+    // 0 frames = no frame limit; 0 seconds = no time limit. Both 0 runs until
+    // SIGINT/SIGTERM.
     long frame_count = frame_text ? strtol(frame_text, &end, 10) : 600;
-    if (frame_count < 1 || frame_count > 36000 || (frame_text && (!*frame_text || *end))) return 2;
+    if (frame_count < 0 || (frame_text && (!*frame_text || *end))) {
+        fprintf(stderr, "quest-app: QXR_APP_FRAMES must be 0 (no limit) or a positive count\n");
+        return 2;
+    }
     const char *seconds_text = getenv("QXR_APP_SECONDS");
     long duration = seconds_text ? strtol(seconds_text, &end, 10) : 0;
-    if (duration < 0 || duration > 300 || (seconds_text && (!*seconds_text || *end))) return 2;
+    if (duration < 0 || duration > 86400 || (seconds_text && (!*seconds_text || *end))) {
+        fprintf(stderr, "quest-app: QXR_APP_SECONDS must be 0 (no limit) or 1-86400\n");
+        return 2;
+    }
+    signal(SIGINT, request_quit);
+    signal(SIGTERM, request_quit);
+    if (!frame_count && !duration) {
+        printf("quest-app: running with no frame or time limit (Ctrl-C to stop)\n");
+        fflush(stdout);
+    }
     double start = monotonic_seconds();
     if (start < 0) return 1;
-    for (long i = 0; i < frame_count; i++) {
+    for (long i = 0; !frame_count || i < frame_count; i++) {
+        if (g_quit) {
+            printf("quest-app: stop requested callbacks=%ld\n", i);
+            fflush(stdout);
+            break;
+        }
         if (duration && monotonic_seconds() - start >= duration) {
             printf("quest-app: interactive duration elapsed seconds=%ld callbacks=%ld\n", duration, i);
             fflush(stdout);

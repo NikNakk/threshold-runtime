@@ -1,0 +1,37 @@
+diff --git a/src/compiler/translator/msl/TranslatorMSL.cpp b/src/compiler/translator/msl/TranslatorMSL.cpp
+index 64ec28efcb..2499ab697e 100644
+--- a/src/compiler/translator/msl/TranslatorMSL.cpp
++++ b/src/compiler/translator/msl/TranslatorMSL.cpp
+@@ -806,8 +806,30 @@ bool TranslatorMSL::transformDepthBeforeCorrection(TIntermBlock *root,
+     TIntermTyped *positionZLHS = positionZ->deepCopy();
+     TIntermBinary *assignment  = new TIntermBinary(TOperator::EOpAssign, positionZLHS, zScale);
+ 
+-    // Append the assignment as a statement at the end of the shader.
+-    return RunAtTheEndOfShader(this, root, assignment, &getSymbolTable());
++    // Negating z only inverts depth for GL's -1..1 clip range, which the later
++    // 0.5 * (z + w) correction maps to 0..1. With GL_CLIP_DEPTH_MODE_EXT set to
++    // GL_ZERO_TO_ONE_EXT that correction is skipped, so -z would leave the
++    // primitive outside Metal's 0..w clip volume. There 1 - z/w is the
++    // inversion: "if (!transformDepth && zscale < 0) gl_Position.z += gl_Position.w".
++    TVector<uint32_t> swizzleOffsetW = {3};
++    TIntermSwizzle *positionW = new TIntermSwizzle(positionRef->deepCopy(), swizzleOffsetW);
++    TIntermBinary *addW =
++        new TIntermBinary(TOperator::EOpAddAssign, positionZ->deepCopy(), positionW);
++    TIntermBinary *inverted = new TIntermBinary(EOpLessThan, driverUniforms->getViewportZScale(),
++                                                CreateFloatNode(0, EbpMedium));
++    TIntermUnary *zeroToOne =
++        new TIntermUnary(EOpLogicalNot, driverUniforms->getTransformDepth(), nullptr);
++    TIntermBlock *addWBlock = new TIntermBlock;
++    addWBlock->appendStatement(addW);
++    TIntermIfElse *ifZeroToOne = new TIntermIfElse(
++        new TIntermBinary(EOpLogicalAnd, zeroToOne, inverted), addWBlock, nullptr);
++
++    TIntermBlock *block = new TIntermBlock;
++    block->appendStatement(assignment);
++    block->appendStatement(ifZeroToOne);
++
++    // Append the statements at the end of the shader.
++    return RunAtTheEndOfShader(this, root, block, &getSymbolTable());
+ }
+ 
+ // This operation performs the viewport depth translation needed by Metal. GL uses a

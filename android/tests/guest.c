@@ -24,8 +24,20 @@ static int guest_format(wchar_t *out, unsigned long n, const wchar_t *fmt, ...) 
     return r;
 }
 
+// Android ELF constructor arrays can contain both -1 sentinels and null slots.
+// Exercise real relocated constructors on both sides of those non-callable entries.
+static int init_order;
+static void init_first(void) { init_order = 1; }
+static void init_second(void) { init_order = init_order == 1 ? 12 : -1; }
+__attribute__((section(".init_array"), used))
+static void (*const fixture_init[])(void) = {
+    (void (*)(void))(uintptr_t)-1, init_first, 0,
+    (void (*)(void))(uintptr_t)-1, init_second, 0
+};
+
 #define REQUIRE(c, code) do { if (!(c)) return code; } while (0)
 int quest_fixture(void) {
+    REQUIRE(init_order == 12, 22);
     void *loader = dlopen("libopenxr_loader.so", 2);
     REQUIRE(loader, 1);
     PFN_xrGetInstanceProcAddr get = (PFN_xrGetInstanceProcAddr)dlsym(loader, "xrGetInstanceProcAddr");

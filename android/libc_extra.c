@@ -133,6 +133,7 @@ extern int qxv_swprintf(wchar_t *, size_t, const wchar_t *, ...);
 extern int qxv_swscanf(const wchar_t *, const wchar_t *, ...);
 
 extern void *qxr_gl_caps_lookup(const char *name);
+extern void *qxr_sourcevr_shader_probe_lookup(const char *name);
 
 static void *extra(const char *name) {
     static const struct { const char *name; void *fn; } table[] = {
@@ -147,6 +148,8 @@ static void *extra(const char *name) {
         {"vswprintf", (void *)x_vswprintf}, {"swprintf", (void *)qxv_swprintf}, {"swscanf", (void *)qxv_swscanf},
     };
     if (previous) { void *fn = previous(name); if (fn) return fn; }
+    void *shader_probe = qxr_sourcevr_shader_probe_lookup(name);
+    if (shader_probe) return shader_probe;
     if ((name[0] == 'g' && name[1] == 'l') || !strcmp(name, "eglGetProcAddress") || !strcmp(name, "eglMakeCurrent")) {
         void *caps = qxr_gl_caps_lookup(name);
         if (caps) return caps;

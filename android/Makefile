@@ -47,8 +47,8 @@ $(OUT)/kl/%.o: $(KL)/% $(RT_HEADERS) Makefile
 	@mkdir -p $(dir $@)
 	cd $(KL) && $(CC) $(RT_CFLAGS) -c $< -o $@
 
-$(OUT)/quest_host: main.c guest_loader.c openbrush.c native_app.c libc_extra.c gl_caps.c wide_va.S openbrush_probe.c space_trace.c space_trace.h openbrush_probe.h bridge.h $(OUT)/bridge.o $(OUT)/gles_metal.o $(RT_OBJS)
-	$(CC) $(CFLAGS) $(KL_INC) main.c guest_loader.c openbrush.c native_app.c libc_extra.c gl_caps.c wide_va.S openbrush_probe.c space_trace.c $(OUT)/bridge.o $(OUT)/gles_metal.o $(RT_OBJS) $(FRAMEWORKS) -o $@
+$(OUT)/quest_host: main.c guest_loader.c openbrush.c native_app.c libc_extra.c gl_caps.c sourcevr_shader_probe.c wide_va.S openbrush_probe.c space_trace.c space_trace.h openbrush_probe.h bridge.h $(OUT)/bridge.o $(OUT)/gles_metal.o $(RT_OBJS)
+	$(CC) $(CFLAGS) $(KL_INC) main.c guest_loader.c openbrush.c native_app.c libc_extra.c gl_caps.c sourcevr_shader_probe.c wide_va.S openbrush_probe.c space_trace.c $(OUT)/bridge.o $(OUT)/gles_metal.o $(RT_OBJS) $(FRAMEWORKS) -o $@
 
 $(OUT)/mock-runtime.dylib: tests/mock_runtime.c bridge.h
 	@mkdir -p $(OUT)
@@ -109,6 +109,25 @@ $(OUT)/input-native: tests/render_guest.c tests/input_probe.h Makefile
 .PHONY: gles-fixtures
 gles-fixtures: $(OUT)/render-gles-guest.so $(OUT)/quest_host
 
+# The same RGB texture test directly on ANGLE and through the Android ABI.
+ANGLE_SRC ?= $(HOME)/Code/chromium/src/third_party/angle
+ANGLE_LIB ?= $(HOME)/Code/chromium/src/out/angle-quest-host
+.PHONY: rgb-upload-fixtures
+rgb-upload-fixtures: $(OUT)/rgb-upload-native $(OUT)/rgb-upload-guest.so $(OUT)/quest_host
+
+$(OUT)/rgb-upload-native: tests/rgb_upload_native.c Makefile
+	@mkdir -p $(OUT)
+	$(CC) -arch arm64 -O1 -Wall -Wextra -Werror -I$(ANGLE_SRC)/include $< \
+	 -L$(ANGLE_LIB) -lEGL -lGLESv2 -o $@
+
+$(OUT)/rgb-upload-guest.o: tests/rgb_upload_native.c Makefile
+	@mkdir -p $(OUT)
+	$(CC) --target=aarch64-linux-android24 -ffreestanding -fPIC -O1 \
+	 -Wall -Wextra -Werror -DQXR_GUEST -I$(ANGLE_SRC)/include -c $< -o $@
+
+$(OUT)/rgb-upload-guest.so: $(OUT)/rgb-upload-guest.o
+	$(ELF_LD) -shared --hash-style=both -soname librgb_upload_fixture.so $< -o $@
+
 $(OUT)/render-gles-guest.o: tests/render_gles_guest.c Makefile
 	@mkdir -p $(OUT)
 	$(CC) --target=aarch64-linux-android24 -ffreestanding -fPIC -O1 \
@@ -116,3 +135,18 @@ $(OUT)/render-gles-guest.o: tests/render_gles_guest.c Makefile
 
 $(OUT)/render-gles-guest.so: $(OUT)/render-gles-guest.o
 	$(ELF_LD) -shared --hash-style=both -soname libquest_render_gles.so $< -o $@
+
+# Numeric sRGB encode/decode controls, native ANGLE and Android ABI paths.
+.PHONY: srgb-controls-fixtures
+srgb-controls-fixtures: $(OUT)/srgb-controls-native $(OUT)/srgb-controls-guest.so $(OUT)/quest_host
+
+$(OUT)/srgb-controls-native: tests/srgb_controls_native.c Makefile
+	$(CC) -arch arm64 -O1 -Wall -Wextra -Werror -I$(ANGLE_SRC)/include $< \
+	 -L$(ANGLE_LIB) -lEGL -lGLESv2 -o $@
+
+$(OUT)/srgb-controls-guest.o: tests/srgb_controls_native.c Makefile
+	$(CC) --target=aarch64-linux-android24 -ffreestanding -fPIC -O1 \
+	 -Wall -Wextra -Werror -DQXR_GUEST -I$(ANGLE_SRC)/include -c $< -o $@
+
+$(OUT)/srgb-controls-guest.so: $(OUT)/srgb-controls-guest.o
+	$(ELF_LD) -shared --hash-style=both -soname libsrgb_controls_fixture.so $< -o $@

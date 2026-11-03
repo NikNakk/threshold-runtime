@@ -399,8 +399,12 @@ static XrResult XRAPI_CALL create_chain(XrSession handle, const XrSwapchainCreat
     XrSwapchainCreateInfo native = *info;
     if (XR_SUCCEEDED(result) && s->gles) {
         // Bounded MVP surface: plain colour images, at most two layers.
+        // QXR_GLES_NO_ARRAY=1 declines array swapchains so guests fall back to
+        // one 2D swapchain per eye (needed for MSAA via render-to-texture).
+        const char *no_array = getenv("QXR_GLES_NO_ARRAY");
         if (info->next || info->createFlags || info->faceCount != 1 || info->mipCount != 1 ||
-            info->sampleCount != 1 || !info->arraySize || info->arraySize > MAX_LAYERS)
+            info->sampleCount != 1 || !info->arraySize || info->arraySize > MAX_LAYERS ||
+            (info->arraySize > 1 && no_array && no_array[0] == '1'))
             result = XR_ERROR_FEATURE_UNSUPPORTED;
         else if (!(native.format = gl_to_mtl(info->format)))
             result = XR_ERROR_SWAPCHAIN_FORMAT_UNSUPPORTED;
@@ -588,9 +592,17 @@ static int dump_wanted(unsigned release) {
     return 0;
 }
 
+// On-demand capture (QXR_CAPTURE_DIR, see gl_caps.c): returns a capture number
+// when the frame just drawn should be saved, else -1. This weak default keeps
+// binaries without gl_caps.c (the bridge test) linking.
+__attribute__((weak)) int qxr_capture_frame_boundary(void) { return -1; }
+
 static void dump_layers(struct chain *c, uint32_t index) {
     const char *dir = getenv("QXR_GLES_DUMP");
-    if (!dir || !*dir || c->gl_format == GL_RGBA16F || !dump_wanted(c->releases)) return;
+    int capture = c - chains == 0 ? qxr_capture_frame_boundary() : -1;
+    if (capture >= 0) dir = getenv("QXR_CAPTURE_DIR");
+    else if (!dir || !*dir || !dump_wanted(c->releases)) return;
+    if (!dir || !*dir || c->gl_format == GL_RGBA16F) return;
     size_t row = (size_t)c->width * 4;
     uint8_t *pixels = malloc(row * c->height);
     if (!pixels) return;
@@ -603,8 +615,11 @@ static void dump_layers(struct chain *c, uint32_t index) {
             gl.FramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, c->guest[index], 0);
         gl.ReadPixels(0, 0, (int)c->width, (int)c->height, 0x1908 /* GL_RGBA */, 0x1401 /* GL_UNSIGNED_BYTE */, pixels);
         char path[1024];
-        snprintf(path, sizeof path, "%s/chain%td-%ux%u-release%u-layer%u.ppm", dir, c - chains,
-                 c->width, c->height, c->releases, l);
+        if (capture >= 0)
+            snprintf(path, sizeof path, "%s/capture%03d-release%u-layer%u.ppm", dir, capture, c->releases, l);
+        else
+            snprintf(path, sizeof path, "%s/chain%td-%ux%u-release%u-layer%u.ppm", dir, c - chains,
+                     c->width, c->height, c->releases, l);
         FILE *out = fopen(path, "wb");
         if (!out) continue;
         fprintf(out, "P6\n%u %u\n255\n", c->width, c->height);
