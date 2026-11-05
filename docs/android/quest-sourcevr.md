@@ -664,6 +664,31 @@ the guest passes the 9th and 10th arguments in 8-byte AAPCS64 stack slots,
 and Klepton's own wrapper expects that layout too. Both sides of the hook
 therefore use 64-bit parameters, as Klepton's `kl_glfb.c` does.
 
+### Repeated flashlight circles (5 November 2026)
+
+After the dark-eye fix, the headset showed an extra patch of flashlight at the
+inner edge of each eye (left eye on its right, right eye on its left), seen
+from `half-life-015`. Offscreen the flashlight cookie repeated as a full grid
+of circles in both eyes (`runs/headlight-spots-img`). A draw trace with wrap
+modes (`quest-gl-draw-tex-wrap`, now covering units 0-15) showed the lit
+surface shader sampling the cookie on unit 13 with `GL_REPEAT`.
+
+Source clamps the flashlight cookie to a black border. `libtogl` maps that to
+`GL_CLAMP_TO_BORDER` without checking for `GL_OES/EXT_texture_border_clamp`,
+which ANGLE Metal does not expose, so ANGLE rejects the call and the texture
+keeps `GL_REPEAT`. quest-host now substitutes `GL_CLAMP_TO_EDGE` for
+`GL_CLAMP_TO_BORDER` in `glTexParameteri/f` and `glSamplerParameteri/f` when
+ANGLE lacks border clamping (`QXR_GL_BORDER_CLAMP_FIX=0` disables). The cookie
+has black edges, so this matches a black border; a border-clamped texture
+whose edge texels are not the border colour would differ.
+
+Offscreen from `half-life-015`, each eye now shows a single matching circle
+(`runs/headlight-spots-fixed-img`). `half-life-010` still renders correctly
+(`runs/water-band-recheck2-img`). Reported working on the headset the same
+evening. Real border clamping in ANGLE Metal was considered and not pursued:
+Metal offers only three border colours, and the cookie's black edges make
+clamp-to-edge equivalent here.
+
 ## Not yet done
 
 - **Controllers.** On simulated Monado, SourceVR bound only
