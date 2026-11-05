@@ -852,6 +852,31 @@ static void after_draw(const char *fn, int count) {
                    program, u, tex[u], minf, magf, base, maxl, immut, levels, w, h, swz, e);
             printf("quest-gl-draw-tex-format: program=%d unit=%d tex=%d internal=0x%x\n",
                    program, u, tex[u], internal);
+            // Addressing: the texture's own wrap modes and, if a sampler object
+            // is bound to the unit, the sampler's (which then take precedence).
+            int32_t ws = 0, wt = 0, sampler = 0, sws = 0, swt = 0;
+            tr.get_tex_parameteriv(0x0DE1, 0x2802 /* WRAP_S */, &ws);
+            tr.get_tex_parameteriv(0x0DE1, 0x2803 /* WRAP_T */, &wt);
+            tr.get_integerv(0x8919 /* SAMPLER_BINDING */, &sampler);
+            void (*sampler_iv)(unsigned, unsigned, int32_t *) =
+                (void (*)(unsigned, unsigned, int32_t *))dlsym(tr.gles, "glGetSamplerParameteriv");
+            if (sampler && sampler_iv) { sampler_iv((unsigned)sampler, 0x2802, &sws); sampler_iv((unsigned)sampler, 0x2803, &swt); }
+            while (tr.get_error()) {}
+            printf("quest-gl-draw-tex-wrap: program=%d unit=%d tex=%d wrap=0x%x,0x%x sampler=%d sampler_wrap=0x%x,0x%x\n",
+                   program, u, tex[u], ws, wt, sampler, sws, swt);
+        }
+        // Units 8-15 (ToGL binds sampler N to unit N): texture, wrap modes, sampler.
+        for (int u = 8; u < 16; u++) {
+            int32_t t = 0, ws = 0, wt = 0, sampler = 0, minf = 0, magf = 0, w = -1, h = -1;
+            tr.active_texture(0x84C0 + u); tr.get_integerv(0x8069, &t);
+            if (!t) continue;
+            tr.get_tex_parameteriv(0x0DE1, 0x2802, &ws); tr.get_tex_parameteriv(0x0DE1, 0x2803, &wt);
+            tr.get_tex_parameteriv(0x0DE1, 0x2801, &minf); tr.get_tex_parameteriv(0x0DE1, 0x2800, &magf);
+            tr.get_tex_level_iv(0x0DE1, 0, 0x1000, &w); tr.get_tex_level_iv(0x0DE1, 0, 0x1001, &h);
+            tr.get_integerv(0x8919, &sampler);
+            while (tr.get_error()) {}
+            printf("quest-gl-draw-tex-wrap: program=%d unit=%d tex=%d wrap=0x%x,0x%x min=0x%x mag=0x%x size=%dx%d sampler=%d\n",
+                   program, u, t, ws, wt, minf, magf, w, h, sampler);
         }
         tr.active_texture((unsigned)active);
         // Contents of every bound 2D texture's level 0: mean of a 16x16 corner.
@@ -1166,11 +1191,49 @@ static int base_mip_filter(unsigned pname, int value) {
     if (value == 0x2701 || value == 0x2703) return 0x2601;  // *_MIPMAP_* -> LINEAR
     return value;
 }
+// Border clamping. ToGL maps D3DTADDRESS_BORDER to GL_CLAMP_TO_BORDER without
+// checking for GL_OES/EXT_texture_border_clamp, which ANGLE Metal lacks. ANGLE
+// rejects the call and the texture keeps GL_REPEAT, so the flashlight cookie
+// tiles across the view. Use GL_CLAMP_TO_EDGE instead: the cookie and Source's
+// other border-clamped textures have black edges, matching the black border.
+// QXR_GL_BORDER_CLAMP_FIX=0 disables this.
+static void (*k_tex_parameterf)(unsigned, unsigned, float);
+static void (*k_sampler_parameterf)(unsigned, unsigned, float);
+static unsigned long border_mapped;
+static int border_clamp_fix(void) {
+    // Decided once ANGLE's extension string is readable (a context is current);
+    // before that, assume the extension is missing.
+    static int on = -1;
+    if (on < 0) {
+        const char *v = getenv("QXR_GL_BORDER_CLAMP_FIX");
+        if (v && v[0] == '0') return on = 0;
+        const char *ext = angle_get_string ? angle_get_string(GL_EXTENSIONS) : NULL;
+        if (!ext) return 1;
+        on = !has_word(ext, "GL_OES_texture_border_clamp") && !has_word(ext, "GL_EXT_texture_border_clamp");
+    }
+    return on;
+}
+static int wrap_value(unsigned pname, int value) {
+    if ((pname != 0x2802 && pname != 0x2803 && pname != 0x8072) /* WRAP_S/T/R */ ||
+        value != 0x812D /* CLAMP_TO_BORDER */ || !border_clamp_fix()) return value;
+    if (border_mapped++ == 0) {
+        printf("quest-gl: GL_CLAMP_TO_BORDER is unsupported; using GL_CLAMP_TO_EDGE\n"); fflush(stdout);
+    }
+    return 0x812F /* CLAMP_TO_EDGE */;
+}
 static void f_tex_parameteri(unsigned t, unsigned pname, int value) {
-    k_tex_parameteri(t, pname, base_mip_filter(pname, value));
+    value = wrap_value(pname, value);
+    k_tex_parameteri(t, pname, force_base_mip() ? base_mip_filter(pname, value) : value);
 }
 static void f_sampler_parameteri(unsigned sampler, unsigned pname, int value) {
-    k_sampler_parameteri(sampler, pname, base_mip_filter(pname, value));
+    value = wrap_value(pname, value);
+    k_sampler_parameteri(sampler, pname, force_base_mip() ? base_mip_filter(pname, value) : value);
+}
+static void f_tex_parameterf(unsigned t, unsigned pname, float value) {
+    k_tex_parameterf(t, pname, (float)wrap_value(pname, (int)value));
+}
+static void f_sampler_parameterf(unsigned sampler, unsigned pname, float value) {
+    k_sampler_parameterf(sampler, pname, (float)wrap_value(pname, (int)value));
 }
 
 static void *probe(const char *name) {
@@ -1190,6 +1253,8 @@ static void *probe(const char *name) {
         *(void **)&k_tsi3 = up_gpa("glTexSubImage3D");
         *(void **)&k_tex_parameteri = up_gpa("glTexParameteri");
         *(void **)&k_sampler_parameteri = up_gpa("glSamplerParameteri");
+        *(void **)&k_tex_parameterf = up_gpa("glTexParameterf");
+        *(void **)&k_sampler_parameterf = up_gpa("glSamplerParameterf");
         *(void **)&k_compile = up_gpa("glCompileShader");
         *(void **)&k_link = up_gpa("glLinkProgram");
         if (gles) {
@@ -1203,9 +1268,13 @@ static void *probe(const char *name) {
             *(void **)&a_get_program_log = dlsym(gles, "glGetProgramInfoLog");
         }
     }
-    if (force_base_mip()) {
+    if (force_base_mip() || border_clamp_fix()) {
         if (!strcmp(name, "glTexParameteri") && k_tex_parameteri) return (void *)f_tex_parameteri;
         if (!strcmp(name, "glSamplerParameteri") && k_sampler_parameteri) return (void *)f_sampler_parameteri;
+    }
+    if (border_clamp_fix()) {
+        if (!strcmp(name, "glTexParameterf") && k_tex_parameterf) return (void *)f_tex_parameterf;
+        if (!strcmp(name, "glSamplerParameterf") && k_sampler_parameterf) return (void *)f_sampler_parameterf;
     }
     // The RGB8 fix is always on; the other wrappers only log, so only probe.
     if (!strcmp(name, "glTexImage2D") && k_ti2) return (void *)p_ti2;
