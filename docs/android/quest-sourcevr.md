@@ -158,6 +158,7 @@ Diagnostics added (all off by default):
 | `QXR_GL_UPLOAD_LOG=1` | One line per 2D/cube texture definition or sub-upload: bound texture, level, formats, region, whether pixels came with the call |
 | `QXR_GL_FORCE_BASE_MIP=1` | Drops mipmapped minification so draws sample level 0, approximating headset resolution in a 640x720 offscreen run |
 | `QXR_CAPTURE_DIR=<dir>` | On-demand capture for headset runs: `touch <dir>/go` starts a burst; after `QXR_CAPTURE_DELAY` frames (900) it saves `QXR_CAPTURE_COUNT` frames (60), one every `QXR_CAPTURE_EVERY` (45), each as `captureNNN-draws.txt` (every draw: program, framebuffer, buffers, textures 0–3) plus the eye images |
+| `QXR_CAPTURE_DETAIL=1` | With `QXR_CAPTURE_DIR`: each draw also lists its GL error, colour/depth attachments (with array layer), depth-test state and textures on units 4–15; framebuffer binds, attachment changes, blits, clears and invalidations are listed between draws. `QXR_CAPTURE_HOOKS=<names>` limits which of those calls are hooked |
 | `QXR_GL_SPLIT_UPLOADS=1` | Experiment: the RGB allocate → `glFinish` → upload split applied to every client-memory 2D/cube definition, compressed included, plus a wait before the first sub-upload after a storage-only definition. Prints a count at exit |
 
 Still open:
@@ -615,6 +616,53 @@ substitute for that. The earlier intermittent body/building failures remain
 unverified by these colour controls. Both GLES stereo fixtures (array and
 separate-eye layouts) pass their 80-frame colour/orientation checks; all 22
 Python checks and the host ABI/bridge checks pass.
+
+### Dark right eye with the flashlight on (5 November 2026)
+
+Reported on the headset from `half-life-013` (`d1_canals_03`, flashlight on):
+the left eye looked right and the right eye was dark. Offscreen from a private
+copy of that save, layer 1 (right eye) averaged 0 while layer 0 averaged 33
+(`runs/headlight-eyes-img`). With `+r_flashlightdepthtexture 0` both eyes
+rendered (`runs/headlight-nodepth-img`), so the flashlight shadow map was the
+trigger. The save's flashlight runs out of power about 58 s into a run, so
+captures must start before that.
+
+ANGLE Metal has no multiview, so `libtogl` renders each eye separately into
+explicit 4x MSAA renderbuffers and resolves them into the swapchain array
+layers. The right eye is rendered first. A detailed capture
+(`QXR_CAPTURE_DETAIL=1`, `runs/headlight-capture4-dir`) showed:
+
+1. The right eye's MSAA framebuffer is cleared, then the flashlight shadow map
+   is drawn into its own framebuffer.
+2. Switching targets makes `libtogl` store the right eye early: a colour-only
+   blit and its resolve draw write the still-empty eye into layer 1.
+3. It then continues that eye at 1x, in a framebuffer of layer 1 plus a
+   shared depth texture. That texture is never cleared or resolved into for
+   this eye; `libtogl` stores depth only for a SpaceWarp depth consumer
+   (`depthConsumer=0` here). Scene draws are depth-tested against stale depth,
+   so most of the eye is rejected.
+
+The left eye has no shadow pass in the middle and stays in MSAA throughout.
+
+quest-host now completes the store `libtogl` skips (`gl_caps.c`,
+`QXR_GL_MSAA_DEPTH_STORE`, on for SourceVR by default, `=0` disables). After a
+colour blit out of a multisampled framebuffer, if the guest binds a 1x
+framebuffer with a depth texture, the first depth- or stencil-tested draw into
+it is preceded by a depth/stencil resolve from that MSAA framebuffer. Rebinding
+the MSAA framebuffer, or invalidating its depth, cancels it. Normal frames are
+unaffected: the end-of-eye resolve draw has depth testing off.
+
+Offscreen from `half-life-013`, both eyes now render with the flashlight and
+its shadows, with the expected stereo offset (`runs/headlight-fixed-img`;
+before: `runs/headlight-eyes-img`). `half-life-010` still renders the water
+correctly in both eyes (`runs/water-band-recheck-img`). On the flashlight
+frames the right eye continues at 1x, so it is not multisampled. Not yet
+checked on the headset.
+
+The capture's first `glBlitFramebuffer` hook broke the game's MSAA resolve:
+the guest passes the 9th and 10th arguments in 8-byte AAPCS64 stack slots,
+and Klepton's own wrapper expects that layout too. Both sides of the hook
+therefore use 64-bit parameters, as Klepton's `kl_glfb.c` does.
 
 ## Not yet done
 
