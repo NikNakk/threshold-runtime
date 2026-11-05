@@ -555,8 +555,157 @@ static void capture_draw(const char *fn, int count) {
         for (int u = 0; u < 4; u++) { c_active_texture(0x84C0 + u); a_get_integerv(0x8069, &tex[u]); }
         c_active_texture((unsigned)active);
     }
-    fprintf(capture_file, "%s count=%d program=%d fb=%d vao=%d ebo=%d vbo=%d tex=%d,%d,%d,%d\n",
+    fprintf(capture_file, "%s count=%d program=%d fb=%d vao=%d ebo=%d vbo=%d tex=%d,%d,%d,%d",
             fn, count, program, fb, vao, ebo, vbo, tex[0], tex[1], tex[2], tex[3]);
+    // QXR_CAPTURE_DETAIL=1: also the draw's GL error, the framebuffer's colour
+    // and depth attachments, and 2D textures on units 4-15 (consumes errors).
+    if (getenv("QXR_CAPTURE_DETAIL") && c_active_texture) {
+        static unsigned (*c_get_error)(void);
+        static void (*c_attachment_iv)(unsigned, unsigned, unsigned, int32_t *);
+        if (!c_get_error) {
+            *(void **)&c_get_error = up_gpa("glGetError");
+            *(void **)&c_attachment_iv = up_gpa("glGetFramebufferAttachmentParameteriv");
+        }
+        unsigned err = c_get_error ? c_get_error() : 0;
+        int32_t color = 0, depth = 0, ctype = 0, dtype = 0;
+        if (fb && c_attachment_iv) {
+            c_attachment_iv(0x8CA9, 0x8CE0, 0x8CD0, &ctype); c_attachment_iv(0x8CA9, 0x8CE0, 0x8CD1, &color);
+            c_attachment_iv(0x8CA9, 0x8D00, 0x8CD0, &dtype); c_attachment_iv(0x8CA9, 0x8D00, 0x8CD1, &depth);
+            if (c_get_error) while (c_get_error()) {}
+        }
+        int32_t layer = -1, dfunc = 0; unsigned char dtest = 0, dmask = 0;
+        static unsigned char (*c_is_enabled)(unsigned);
+        static void (*c_get_booleanv)(unsigned, unsigned char *);
+        if (!c_is_enabled) {
+            *(void **)&c_is_enabled = up_gpa("glIsEnabled");
+            *(void **)&c_get_booleanv = up_gpa("glGetBooleanv");
+        }
+        if (fb && c_attachment_iv && ctype == 0x1702) {
+            c_attachment_iv(0x8CA9, 0x8CE0, 0x8CD4, &layer);
+            if (c_get_error) while (c_get_error()) {}
+        }
+        if (c_is_enabled) dtest = c_is_enabled(0x0B71);
+        if (c_get_booleanv) c_get_booleanv(0x0B72, &dmask);
+        a_get_integerv(0x0B74, &dfunc);
+        fprintf(capture_file, " err=0x%x color=%s%d layer=%d depth=%s%d dtest=%d dfunc=0x%x dwrite=%d units4+=", err,
+                ctype == 0x1702 ? "tex" : ctype == 0x8D41 ? "rb" : "-", color, layer,
+                dtype == 0x1702 ? "tex" : dtype == 0x8D41 ? "rb" : "-", depth, dtest, dfunc, dmask);
+        for (int u = 4; u < 16; u++) {
+            int32_t t = 0; c_active_texture(0x84C0 + u); a_get_integerv(0x8069, &t);
+            fprintf(capture_file, "%s%d", u > 4 ? "," : "", t);
+        }
+        c_active_texture((unsigned)active);
+    }
+    fputc('\n', capture_file);
+}
+
+// ---- MSAA depth store for SourceVR (QXR_GL_MSAA_DEPTH_STORE, default on) ----
+// Without multiview (ANGLE Metal has none) ToGL renders each eye into explicit
+// MSAA renderbuffers. When the flashlight shadow map is rendered after an eye
+// has been cleared, ToGL stores that eye's colour early and continues it at 1x
+// in a framebuffer of the eye's swapchain layer plus a shared depth texture.
+// It stores depth only for a SpaceWarp depth consumer, which this runtime does
+// not have, so that eye is depth-tested against stale depth and comes out dark.
+// Complete the store: before the first depth- or stencil-tested draw into such
+// a framebuffer, resolve depth/stencil from the MSAA framebuffer whose colour
+// was just stored. `QXR_GL_MSAA_DEPTH_STORE=0` disables it; =1 forces it on.
+static struct {
+    int on;                   // 0 unknown, 1 on, -1 off
+    uint32_t src; int w, h;   // MSAA framebuffer whose colour was just stored
+    uint32_t dst;             // 1x framebuffer with a depth texture bound since
+    unsigned long done;
+    void (*get_integerv)(uint32_t, int32_t *);
+    void (*attachment_iv)(unsigned, unsigned, unsigned, int32_t *);
+    void (*bind_fb)(unsigned, uint32_t);
+    void (*bind_rb)(unsigned, uint32_t);
+    void (*rb_iv)(unsigned, unsigned, int32_t *);
+    void (*blit)(int, int, int, int, int, int, int, int, unsigned, unsigned);
+    unsigned char (*is_enabled)(unsigned);
+    void (*enable)(unsigned);
+    void (*disable)(unsigned);
+    unsigned (*get_error)(void);
+} ds;
+static int depth_store_on(void) {
+    if (ds.on) return ds.on > 0;
+    ds.on = -1;
+    const char *v = getenv("QXR_GL_MSAA_DEPTH_STORE"), *guest = getenv("KL_TARGET");
+    if (v ? strcmp(v, "1") : (!guest || strcmp(guest, "sourcevr"))) return 0;
+    const char *dir = getenv("KL_ANGLE_DIR");
+    char path[1024];
+    snprintf(path, sizeof path, "%s/libGLESv2.dylib", dir ? dir : "vendor/out/Debug");
+    void *gles = dlopen(path, RTLD_NOW | RTLD_LOCAL | RTLD_NOLOAD);
+    if (!gles) return 0;
+#define DS(f, n) *(void **)&ds.f = dlsym(gles, n); if (!ds.f) return 0;
+    DS(get_integerv, "glGetIntegerv") DS(attachment_iv, "glGetFramebufferAttachmentParameteriv")
+    DS(bind_fb, "glBindFramebuffer") DS(bind_rb, "glBindRenderbuffer") DS(rb_iv, "glGetRenderbufferParameteriv")
+    DS(blit, "glBlitFramebuffer") DS(is_enabled, "glIsEnabled") DS(enable, "glEnable")
+    DS(disable, "glDisable") DS(get_error, "glGetError")
+#undef DS
+    ds.on = 1;
+    printf("quest-gl: MSAA depth store for 1x continuation enabled\n"); fflush(stdout);
+    return 1;
+}
+// Object type and name of a depth attachment of the framebuffer bound to target.
+static int32_t ds_depth(unsigned target, int32_t *name) {
+    int32_t type = 0;
+    *name = 0;
+    ds.attachment_iv(target, 0x8D00 /* DEPTH_ATTACHMENT */, 0x8CD0 /* OBJECT_TYPE */, &type);
+    if (type) ds.attachment_iv(target, 0x8D00, 0x8CD1 /* OBJECT_NAME */, name);
+    return type;
+}
+static void ds_after_blit(unsigned mask) {
+    if (!depth_store_on() || !(mask & 0x4000 /* COLOR */)) return;
+    int32_t read = 0, rb = 0, old = 0, samples = 0;
+    ds.get_integerv(0x8CAA /* READ_FRAMEBUFFER_BINDING */, &read);
+    if (!read || ds_depth(0x8CA8 /* READ_FRAMEBUFFER */, &rb) != 0x8D41 /* RENDERBUFFER */) return;
+    ds.get_integerv(0x8CA7 /* RENDERBUFFER_BINDING */, &old);
+    ds.bind_rb(0x8D41, (uint32_t)rb);
+    ds.rb_iv(0x8D41, 0x8CAB /* RENDERBUFFER_SAMPLES */, &samples);
+    ds.rb_iv(0x8D41, 0x8D42 /* WIDTH */, &ds.w);
+    ds.rb_iv(0x8D41, 0x8D43 /* HEIGHT */, &ds.h);
+    ds.bind_rb(0x8D41, (uint32_t)old);
+    while (ds.get_error()) {}
+    if (samples > 1) { ds.src = (uint32_t)read; ds.dst = 0; }
+}
+static void ds_after_bind(unsigned target, uint32_t fb) {
+    if (!ds.src || target == 0x8CA8 /* READ_FRAMEBUFFER */) return;
+    if (fb == ds.src) { ds.src = ds.dst = 0; return; }   // back to the MSAA target
+    int32_t name = 0;
+    ds.dst = fb && ds_depth(0x8CA9 /* DRAW_FRAMEBUFFER */, &name) == 0x1702 /* TEXTURE */ ? fb : 0;
+    while (ds.get_error()) {}
+}
+static void ds_after_invalidate(unsigned target, int n, const unsigned *atts) {
+    if (!ds.src) return;
+    int32_t fb = 0;
+    ds.get_integerv(target == 0x8CA8 ? 0x8CAA : 0x8CA6, &fb);
+    if ((uint32_t)fb != ds.src) return;
+    for (int i = 0; i < n; i++)
+        if (atts[i] == 0x8D00 || atts[i] == 0x821A /* DEPTH_STENCIL_ATTACHMENT */) ds.src = ds.dst = 0;
+}
+static void ds_before_draw(void) {
+    if (!ds.dst) return;
+    int32_t draw = 0;
+    ds.get_integerv(0x8CA6 /* DRAW_FRAMEBUFFER_BINDING */, &draw);
+    if ((uint32_t)draw != ds.dst) { ds.dst = 0; return; }
+    if (!ds.is_enabled(0x0B71 /* DEPTH_TEST */) && !ds.is_enabled(0x0B90 /* STENCIL_TEST */)) return;
+    int32_t read = 0, sbits_src = 0, sbits_dst = 0;
+    unsigned char scissor = ds.is_enabled(0x0C11 /* SCISSOR_TEST */);
+    ds.get_integerv(0x8CAA, &read);
+    ds.bind_fb(0x8CA8, ds.src);
+    ds.attachment_iv(0x8CA8, 0x8D00, 0x8217 /* STENCIL_SIZE */, &sbits_src);
+    ds.attachment_iv(0x8CA9, 0x8D00, 0x8217, &sbits_dst);
+    while (ds.get_error()) {}
+    unsigned mask = 0x100 /* DEPTH */ | (sbits_src && sbits_dst ? 0x400 /* STENCIL */ : 0);
+    if (scissor) ds.disable(0x0C11);
+    ds.blit(0, 0, ds.w, ds.h, 0, 0, ds.w, ds.h, mask, 0x2600 /* NEAREST */);
+    unsigned err = ds.get_error();
+    if (scissor) ds.enable(0x0C11);
+    ds.bind_fb(0x8CA8, (uint32_t)read);
+    if (ds.done++ < 4 || err) {
+        printf("quest-gl: MSAA depth store fb%u -> fb%u %dx%d mask=0x%x err=0x%x\n", ds.src, ds.dst, ds.w, ds.h, mask, err);
+        fflush(stdout);
+    }
+    ds.src = ds.dst = 0;
 }
 
 extern const char *qxr_sourcevr_shader_material(void);
@@ -579,7 +728,9 @@ static void before_draw(void) {
 static void after_draw(const char *fn, int count) {
     capture_draw(fn, count);
     static unsigned hand_draws;
-    if (getenv("QXR_SOURCEVR_SHADER_PROBE") && count == 46008 && hand_draws++ < 4) {
+    static int shader_probe = -1;
+    if (shader_probe < 0) shader_probe = getenv("QXR_SOURCEVR_SHADER_PROBE") != NULL;
+    if (shader_probe && count == 46008 && hand_draws++ < 4) {
         const char *m = qxr_sourcevr_shader_material();
         qxr_sourcevr_shader_draw_report(m ? m : "(outside IShader)");
     }
@@ -789,14 +940,69 @@ static void after_draw(const char *fn, int count) {
     fflush(stdout);
     tr.last_fb = (uint32_t)draw_fb; memcpy(tr.last, px, 4);
 }
-static void t_draw_arrays(unsigned m, int f, int c) { before_draw(); k_draw_arrays(m, f, c); after_draw("glDrawArrays", c); }
-static void t_draw_elements(unsigned m, int c, unsigned t, const void *i) { before_draw(); k_draw_elements(m, c, t, i); after_draw("glDrawElements", c); }
+static void t_draw_arrays(unsigned m, int f, int c) { ds_before_draw(); before_draw(); k_draw_arrays(m, f, c); after_draw("glDrawArrays", c); }
+static void t_draw_elements(unsigned m, int c, unsigned t, const void *i) { ds_before_draw(); before_draw(); k_draw_elements(m, c, t, i); after_draw("glDrawElements", c); }
 static void t_draw_range(unsigned m, unsigned s, unsigned e, int c, unsigned t, const void *i) {
-    before_draw(); k_draw_range(m, s, e, c, t, i); after_draw("glDrawRangeElements", c); }
-static void t_draw_bv(unsigned m, int c, unsigned t, const void *i, int b) { before_draw(); k_draw_bv(m, c, t, i, b); after_draw("glDrawElementsBaseVertex", c); }
+    ds_before_draw(); before_draw(); k_draw_range(m, s, e, c, t, i); after_draw("glDrawRangeElements", c); }
+static void t_draw_bv(unsigned m, int c, unsigned t, const void *i, int b) { ds_before_draw(); before_draw(); k_draw_bv(m, c, t, i, b); after_draw("glDrawElementsBaseVertex", c); }
 static void t_draw_range_bv(unsigned m, unsigned s, unsigned e, int c, unsigned t, const void *i, int b) {
-    before_draw(); k_draw_range_bv(m, s, e, c, t, i, b); after_draw("glDrawRangeElementsBaseVertex", c); }
-static void t_draw_inst(unsigned m, int c, unsigned t, const void *i, int n) { before_draw(); k_draw_inst(m, c, t, i, n); after_draw("glDrawElementsInstanced", c); }
+    ds_before_draw(); before_draw(); k_draw_range_bv(m, s, e, c, t, i, b); after_draw("glDrawRangeElementsBaseVertex", c); }
+static void t_draw_inst(unsigned m, int c, unsigned t, const void *i, int n) { ds_before_draw(); before_draw(); k_draw_inst(m, c, t, i, n); after_draw("glDrawElementsInstanced", c); }
+
+// With QXR_CAPTURE_DETAIL, the capture file also lists framebuffer binds,
+// attachment changes, blits, clears and invalidations between draws.
+static void (*k_bind_fb)(unsigned, uint32_t);
+// Klepton's glBlitFramebuffer also takes the AAPCS64 layout, so forward 64-bit.
+static void (*k_blit_fb)(int, int, int, int, int, int, int, int, int64_t, int64_t);
+static void (*k_fb_tex2d)(unsigned, unsigned, unsigned, uint32_t, int);
+static void (*k_fb_layer)(unsigned, unsigned, uint32_t, int, int);
+static void (*k_fb_rb)(unsigned, unsigned, unsigned, uint32_t);
+static void (*k_clear)(unsigned);
+static void (*k_invalidate)(unsigned, int, const unsigned *);
+static int capture_detail(void) { return capture_file && getenv("QXR_CAPTURE_DETAIL"); }
+static void t_bind_fb(unsigned t, uint32_t fb) {
+    k_bind_fb(t, fb);
+    ds_after_bind(t, fb);
+    if (capture_detail()) fprintf(capture_file, "  glBindFramebuffer target=0x%x fb=%u\n", t, fb);
+}
+// mask and filter are stack arguments: 64-bit so Darwin reads the guest's
+// AAPCS64 8-byte slots (see Klepton's kl_glfb.c).
+static void t_blit_fb(int a, int b, int c, int d, int e, int f, int g, int h, int64_t mask64, int64_t filter64) {
+    unsigned mask = (unsigned)mask64;
+    int32_t rfb = 0, dfb = 0;
+    if (a_get_integerv && capture_detail()) { a_get_integerv(0x8CAA, &rfb); a_get_integerv(0x8CA6, &dfb); }
+    k_blit_fb(a, b, c, d, e, f, g, h, mask64, filter64);
+    ds_after_blit(mask);
+    if (capture_detail()) fprintf(capture_file, "  glBlitFramebuffer read=%d draw=%d src=%d,%d,%d,%d dst=%d,%d,%d,%d mask=0x%x\n",
+                                  rfb, dfb, a, b, c, d, e, f, g, h, mask);
+}
+static void t_fb_tex2d(unsigned t, unsigned att, unsigned tt, uint32_t tex, int lvl) {
+    k_fb_tex2d(t, att, tt, tex, lvl);
+    if (capture_detail()) fprintf(capture_file, "  glFramebufferTexture2D att=0x%x textarget=0x%x tex=%u level=%d\n", att, tt, tex, lvl);
+}
+static void t_fb_layer(unsigned t, unsigned att, uint32_t tex, int lvl, int layer) {
+    k_fb_layer(t, att, tex, lvl, layer);
+    if (capture_detail()) fprintf(capture_file, "  glFramebufferTextureLayer att=0x%x tex=%u level=%d layer=%d\n", att, tex, lvl, layer);
+}
+static void t_fb_rb(unsigned t, unsigned att, unsigned rt, uint32_t rb) {
+    k_fb_rb(t, att, rt, rb);
+    if (capture_detail()) fprintf(capture_file, "  glFramebufferRenderbuffer att=0x%x rb=%u\n", att, rb);
+}
+static void t_clear(unsigned mask) {
+    k_clear(mask);
+    int32_t fb = 0; if (a_get_integerv) a_get_integerv(0x8CA6, &fb);
+    if (capture_detail()) fprintf(capture_file, "  glClear mask=0x%x fb=%d\n", mask, fb);
+}
+static void t_invalidate(unsigned t, int n, const unsigned *atts) {
+    k_invalidate(t, n, atts);
+    ds_after_invalidate(t, n, atts);
+    int32_t fb = 0; if (a_get_integerv) a_get_integerv(0x8CA6, &fb);
+    if (capture_detail()) {
+        fprintf(capture_file, "  glInvalidateFramebuffer fb=%d", fb);
+        for (int i = 0; i < n; i++) fprintf(capture_file, " 0x%x", atts[i]);
+        fputc('\n', capture_file);
+    }
+}
 
 // QXR_GL_SHADER_DEBUG=<label substring>:<tex|light|detail|neutral-detail|fixed-detail-uv|no-gamma> (diagnostic):
 // in fragment shaders whose ToGL label contains the substring, replace the
@@ -913,7 +1119,8 @@ static void *draw_trace(const char *name) {
         if (!k_shader_source) *(void **)&k_shader_source = up_gpa("glShaderSource");
         return k_shader_source ? (void *)t_shader_source : NULL;
     }
-    if ((!getenv("QXR_GL_DRAW_TRACE") && !getenv("QXR_SOURCEVR_SHADER_PROBE") && !capture_dir()) || !up_gpa) return NULL;
+    int store = depth_store_on();
+    if ((!getenv("QXR_GL_DRAW_TRACE") && !getenv("QXR_SOURCEVR_SHADER_PROBE") && !capture_dir() && !store) || !up_gpa) return NULL;
 #define DT(slot, wrapper, n) if (!strcmp(name, n)) { if (!slot) *(void **)&slot = up_gpa(n); return slot ? (void *)wrapper : NULL; }
     DT(k_draw_arrays, t_draw_arrays, "glDrawArrays")
     DT(k_draw_elements, t_draw_elements, "glDrawElements")
@@ -925,6 +1132,22 @@ static void *draw_trace(const char *name) {
     DT(k_draw_range_bv, t_draw_range_bv, "glDrawRangeElementsBaseVertexOES")
     DT(k_draw_range_bv, t_draw_range_bv, "glDrawRangeElementsBaseVertex")
     DT(k_draw_inst, t_draw_inst, "glDrawElementsInstanced")
+    // QXR_CAPTURE_HOOKS: comma list of glBindFramebuffer-style names to log
+    // (default all of them).
+    const char *hooks = getenv("QXR_CAPTURE_HOOKS");
+    int detail = capture_dir() && getenv("QXR_CAPTURE_DETAIL") && (!hooks || strstr(hooks, name));
+    if (store || detail) {
+        DT(k_bind_fb, t_bind_fb, "glBindFramebuffer")
+        DT(k_blit_fb, t_blit_fb, "glBlitFramebuffer")
+        DT(k_invalidate, t_invalidate, "glInvalidateFramebuffer")
+        DT(k_invalidate, t_invalidate, "glDiscardFramebufferEXT")
+    }
+    if (detail) {
+        DT(k_fb_tex2d, t_fb_tex2d, "glFramebufferTexture2D")
+        DT(k_fb_layer, t_fb_layer, "glFramebufferTextureLayer")
+        DT(k_fb_rb, t_fb_rb, "glFramebufferRenderbuffer")
+        DT(k_clear, t_clear, "glClear")
+    }
 #undef DT
     return NULL;
 }
