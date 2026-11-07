@@ -24,11 +24,15 @@ RT_OBJS   := $(patsubst %,$(OUT)/kl/%.o,$(RUNTIME))
 HOST_SRCS := alyx_host.c kl_thread_probe.c kl_glibc.c kl_glibc_va.S kl_enginelog.c kl_sdlshim.c kl_steambridge.c kl_luafix.c kl_sdlaudio.c kl_guestfix.c
 # Separate output directories are required when changing HOST_MODE.
 HOST_MODE ?= legacy
-ifeq ($(HOST_MODE),constrained)
+ifneq ($(filter $(HOST_MODE),constrained query-compat),)
 CFLAGS += -DALYX_CONSTRAINED_HOST=1
 HOST_SRCS := $(filter-out kl_luafix.c kl_guestfix.c,$(HOST_SRCS)) kl_lua_builtin.c kl_platform_vm.c
+ifeq ($(HOST_MODE),query-compat)
+CFLAGS += -DALYX_QUERY_COMPAT=1
+HOST_SRCS += kl_query_compat.c kl_query_lifecycle.c kl_query_hook.c
+endif
 else ifneq ($(HOST_MODE),legacy)
-$(error HOST_MODE must be legacy or constrained)
+$(error HOST_MODE must be legacy, constrained or query-compat)
 endif
 HOST_OBJS := $(patsubst %,$(OUT)/%.o,$(HOST_SRCS))
 # The OpenVR runtime (C++): ../vrruntime.
@@ -108,6 +112,31 @@ check-guest-threads: $(RT_OBJS) $(filter-out $(OUT)/alyx_host.c.o,$(HOST_OBJS))
 	KL_GUEST_THREAD_TRACKING=1 python3 -c 'import subprocess,sys; subprocess.run([sys.argv[1]], check=True, timeout=30)' $(OUT)/check-guest-threads
 
 .PHONY: check-guest-threads
+
+check-socket-flags: $(RT_OBJS) $(filter-out $(OUT)/alyx_host.c.o,$(HOST_OBJS))
+	$(CC) $(CFLAGS) -o $(OUT)/check-socket-flags tests/socket_flags.c $^ $(LDLIBS) -I.
+	$(OUT)/check-socket-flags
+
+.PHONY: check-socket-flags
+
+check-query-lifecycle:
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -I. -o $(OUT)/check-query-lifecycle tests/query_lifecycle.c kl_query_lifecycle.c
+	$(OUT)/check-query-lifecycle
+
+check-query-hook:
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -I. -o $(OUT)/check-query-hook tests/query_hook.c kl_query_hook.c
+	$(OUT)/check-query-hook
+
+.PHONY: check-query-lifecycle check-query-hook
+
+check-query-version:
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -I. -o $(OUT)/check-query-version tests/query_version.c kl_query_compat.c kl_query_lifecycle.c kl_query_hook.c
+	$(OUT)/check-query-version
+
+.PHONY: check-query-version
 
 check-svc-guard: $(RT_OBJS) $(filter-out $(OUT)/alyx_host.c.o,$(HOST_OBJS))
 	$(CC) $(CFLAGS) -o $(OUT)/check-svc-guard tests/svc_guard.c $^ $(LDLIBS) -I.

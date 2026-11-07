@@ -17,6 +17,9 @@
 #include "kl_tls.h"
 #include "kl_glibc.h"
 #include "kl_fault.h"
+#ifdef ALYX_QUERY_COMPAT
+#include "kl_query_compat.h"
+#endif
 #ifdef ALYX_CONSTRAINED_HOST
 static void constrained_image_check(const char *path, kl_image *img) {
     const kl_stats *s=kl_get_stats(img);
@@ -26,6 +29,9 @@ static void constrained_image_check(const char *path, kl_image *img) {
         fprintf(stderr,"[constrained-image] unresolved imports or unsafe ABI translation; refusing constructors\n");
         exit(3);
     }
+#ifdef ALYX_QUERY_COMPAT
+    kl_query_compat_image(path,img);
+#endif
 }
 #endif
 #include "kl_enginelog.h"
@@ -150,7 +156,11 @@ int main(int argc, char **argv) {
     for (int i = 1; i < argc; i++) {
 #ifdef ALYX_CONSTRAINED_HOST
         if (!strcmp(argv[i], "--constrained-check") && argc == 2) {
+#ifdef ALYX_QUERY_COMPAT
+            puts("query-compat build: constrained ABI plus explicit version-guarded renderer wrapper repair; --run-constrained required");
+#else
             puts("constrained build: Lua/video text patch objects excluded; guest execution disabled by default; --run-constrained required");
+#endif
             return 0;
         }
 #endif
@@ -203,6 +213,9 @@ int main(int argc, char **argv) {
     kl_set_library_path(g_libdir);
     kl_thread_init();
     kl_fault_install();            // faults are reported as image+offset
+#ifdef ALYX_QUERY_COMPAT
+    kl_query_compat_install();
+#endif
     kl_fault_add_reporter(kl_x18_report);   // ...with the x18 encodings the veneer pass refused
 #ifdef KLEPTON_MVK_DIR
     setenv("KL_MVK_DIR", KLEPTON_MVK_DIR, 0);     // MoltenVK, by absolute path: the engine chdirs
