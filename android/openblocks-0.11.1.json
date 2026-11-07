@@ -1,0 +1,16 @@
+{
+  "app": "Open Blocks",
+  "target": "openblocks",
+  "release": "0.11.1",
+  "release_url": "https://github.com/icosa-foundation/open-blocks/releases/tag/0.11.1",
+  "source_revision": "cd138d9510db0a4d81a92a8f90ef4ac98534337c",
+  "asset": "OpenBlocks_OpenXR_0.11.1.apk",
+  "download_url": "https://github.com/icosa-foundation/open-blocks/releases/download/0.11.1/OpenBlocks_OpenXR_0.11.1.apk",
+  "bytes": 188711599,
+  "sha256": "ced63e5f7314e24ed74699605503f4b63606d70e08df133fc42931c60cd844c8",
+  "package": "foundation.icosa.openblocks",
+  "version_code": 110010,
+  "unity_version": "2022.3.62f2",
+  "configured_renderer": "Vulkan",
+  "headset_validated": false
+}

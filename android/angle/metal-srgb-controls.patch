@@ -1,0 +1,287 @@
+--- a/src/libANGLE/renderer/metal/DisplayMtl.mm
++++ b/src/libANGLE/renderer/metal/DisplayMtl.mm
+@@ -945,2 +945,4 @@
+     mNativeExtensions.textureStorageEXT             = true;
++    mNativeExtensions.sRGBWriteControlEXT           = true;
++    mNativeExtensions.textureSRGBDecodeEXT          = true;
+     mNativeExtensions.clipControlEXT                = true;
+--- a/src/libANGLE/renderer/metal/FrameBufferMtl.mm
++++ b/src/libANGLE/renderer/metal/FrameBufferMtl.mm
+@@ -649,2 +649,9 @@
+         colorBlitParams.src      = srcColorRt->getTexture();
++        if (!context->getState().getFramebufferSRGB() &&
++            srcColorRt->getFormat().actualAngleFormat().isSRGB)
++        {
++            // EXT_sRGB_write_control affects decoding on framebuffer blits as
++            // well as destination encoding (but not ReadPixels or CopyTexImage).
++            colorBlitParams.src = colorBlitParams.src->getLinearColorView();
++        }
+         colorBlitParams.srcLevel = srcColorRt->getLevelIndex();
+@@ -744,2 +751,5 @@
+                 mRenderPassDesc.stencilAttachment.loadAction = MTLLoadActionLoad;
++                break;
++            case gl::Framebuffer::DIRTY_BIT_FRAMEBUFFER_SRGB_WRITE_CONTROL_MODE:
++                // prepareRenderPass selects linear views and detects the changed attachments.
+                 break;
+@@ -1141,2 +1151,14 @@
+             colorRenderTarget->toRenderPassAttachmentDesc(&colorAttachment);
++            if (mState.getWriteControlMode() == gl::SrgbWriteControlMode::Linear &&
++                colorRenderTarget->getFormat().actualAngleFormat().isSRGB)
++            {
++                // Reinterpret the same storage; sampling retains the original sRGB view.
++                // Both sides of an implicit MSAA resolve must have matching formats.
++                colorAttachment.texture = colorAttachment.texture->getLinearColorView();
++                if (colorAttachment.implicitMSTexture)
++                {
++                    colorAttachment.implicitMSTexture =
++                        colorAttachment.implicitMSTexture->getLinearColorView();
++                }
++            }
+ 
+@@ -1407,4 +1429,9 @@
+ 
+-        mtl::RenderCommandEncoder *encoder =
+-            contextMtl->getRenderTargetCommandEncoder(*renderTarget);
++        mtl::RenderPassDesc singleColorDesc = mRenderPassDesc;
++        singleColorDesc.colorAttachments[0] = mRenderPassDesc.colorAttachments[drawbuffer];
++        singleColorDesc.numColorAttachments = 1;
++        singleColorDesc.depthAttachment     = {};
++        singleColorDesc.stencilAttachment   = {};
++        mtl::RenderCommandEncoder *encoder;
++        ANGLE_TRY(ensureRenderPassStarted(context, singleColorDesc, &encoder));
+         ANGLE_TRY(display->getUtils().clearWithDraw(context, encoder, overrideClearOps));
+--- a/src/libANGLE/renderer/metal/ProgramExecutableMtl.mm
++++ b/src/libANGLE/renderer/metal/ProgramExecutableMtl.mm
+@@ -1170,4 +1170,7 @@
+                 TextureMtl *textureMtl = mtl::GetImpl(texture);
+-                ANGLE_TRY(textureMtl->bindToShader(glContext, cmdEncoder, shaderType, sampler,
+-                                                   textureSlot, samplerSlot));
++                ANGLE_TRY(textureMtl->bindToShader(
++                    glContext, cmdEncoder, shaderType, sampler, textureSlot, samplerSlot,
++                    mExecutable
++                        ->getUniforms()[mExecutable->getUniformIndexFromSamplerIndex(textureIndex)]
++                        .isTexelFetchStaticUse()));
+             }  // for array elements
+--- a/src/libANGLE/renderer/metal/SamplerMtl.mm
++++ b/src/libANGLE/renderer/metal/SamplerMtl.mm
+@@ -48,2 +48,4 @@
+         mSamplerState = nil;
++        // Sampler decode state chooses the texture view as well as the sampler.
++        mtl::GetImpl(context)->invalidateCurrentTextures();
+ 
+--- a/src/libANGLE/renderer/metal/TextureMtl.h
++++ b/src/libANGLE/renderer/metal/TextureMtl.h
+@@ -182,3 +182,4 @@
+                                int textureSlotIndex,
+-                               int samplerSlotIndex);
++                               int samplerSlotIndex,
++                               bool texelFetchStaticUse);
+ 
+@@ -385,2 +386,3 @@
+     mtl::TextureRef mSwizzleStencilSamplingView;
++    bool mSamplingSkipsSRGBDecode = false;
+ };
+--- a/src/libANGLE/renderer/metal/TextureMtl.mm
++++ b/src/libANGLE/renderer/metal/TextureMtl.mm
+@@ -1745,2 +1745,9 @@
+     bool sRGB                   = format.actualInternalFormat().colorEncoding == GL_SRGB;
++    const bool skipDecode = sRGB && mState.getSamplerState().getSRGBDecode() == GL_SKIP_DECODE_EXT;
++    mtl::TextureRef mipTexture = mViewFromBaseToMaxLevel->getNativeTexture();
++    if (skipDecode)
++    {
++        mipTexture = mipTexture->getLinearColorView();
++        sRGB       = false;
++    }
+ 
+@@ -1755,4 +1762,15 @@
+         ANGLE_TRY(ensureLevelViewsWithinBaseMaxCreated());
+-        ANGLE_TRY(contextMtl->getDisplay()->getUtils().generateMipmapCS(
+-            contextMtl, *mViewFromBaseToMaxLevel, sRGB, &mLevelViewsWithinBaseMax));
++        mtl::NativeTexLevelArray levelViews = mLevelViewsWithinBaseMax;
++        if (skipDecode)
++        {
++            for (mtl::TextureRef &view : levelViews)
++            {
++                if (view)
++                {
++                    view = view->getLinearColorView();
++                }
++            }
++        }
++        ANGLE_TRY(contextMtl->getDisplay()->getUtils().generateMipmapCS(contextMtl, mipTexture,
++                                                                        sRGB, &levelViews));
+     }
+@@ -1762,3 +1780,3 @@
+             contextMtl, {mViewFromBaseToMaxLevel->getNativeTexture().get()});
+-        blitEncoder->generateMipmapsForTexture(*mViewFromBaseToMaxLevel);
++        blitEncoder->generateMipmapsForTexture(mipTexture);
+     }
+@@ -1777,3 +1795,8 @@
+     ContextMtl *contextMtl           = mtl::GetImpl(context);
+-    const angle::Format &angleFormat = mViewFromBaseToMaxLevel->getFormat().actualAngleFormat();
++    const angle::Format &storageFormat = mViewFromBaseToMaxLevel->getFormat().actualAngleFormat();
++    const angle::Format &angleFormat =
++        storageFormat.isSRGB && mState.getSamplerState().getSRGBDecode() == GL_SKIP_DECODE_EXT
++            ? angle::Format::Get(mtl::Format::MetalToAngleFormatID(
++                  mViewFromBaseToMaxLevel->getNativeTexture()->getLinearColorView()->pixelFormat()))
++            : storageFormat;
+     // This format must have mip generation function.
+@@ -1942,2 +1965,3 @@
+         {
++            case gl::Texture::DIRTY_BIT_SRGB_DECODE:
+             case gl::Texture::DIRTY_BIT_COMPARE_MODE:
+@@ -1957,3 +1981,2 @@
+             case gl::Texture::DIRTY_BIT_MAX_LOD:
+-            case gl::Texture::DIRTY_BIT_SRGB_DECODE:
+             case gl::Texture::DIRTY_BIT_BORDER_COLOR:
+@@ -1993,3 +2016,4 @@
+                                        int textureSlotIndex,
+-                                       int samplerSlotIndex)
++                                       int samplerSlotIndex,
++                                       bool texelFetchStaticUse)
+ {
+@@ -2002,2 +2026,14 @@
+ 
++    const gl::SamplerState &effectiveSampler =
++        sampler ? sampler->getSamplerState() : mState.getSamplerState();
++    // EXT_texture_sRGB_decode requires decode for every access through a sampler
++    // that is statically used by texelFetch, including ordinary texture() accesses.
++    const bool skipDecode = mNativeTextureStorage->getFormat().actualAngleFormat().isSRGB &&
++                            effectiveSampler.getSRGBDecode() == GL_SKIP_DECODE_EXT &&
++                            !texelFetchStaticUse;
++    if (skipDecode != mSamplingSkipsSRGBDecode)
++    {
++        mSwizzleStencilSamplingView.reset();
++        mSamplingSkipsSRGBDecode = skipDecode;
++    }
+     if (!mSwizzleStencilSamplingView)
+@@ -2030,3 +2066,6 @@
+ 
+-            MTLPixelFormat pixelFormat = mViewFromBaseToMaxLevel->pixelFormat();
++            MTLPixelFormat pixelFormat = skipDecode ? mViewFromBaseToMaxLevel->getNativeTexture()
++                                                          ->getLinearColorView()
++                                                          ->pixelFormat()
++                                                    : mViewFromBaseToMaxLevel->pixelFormat();
+             if (mState.isStencilMode())
+@@ -2054,2 +2093,6 @@
+                                               : mViewFromBaseToMaxLevel->getNativeTexture();
++            if (skipDecode)
++            {
++                mSwizzleStencilSamplingView = mSwizzleStencilSamplingView->getLinearColorView();
++            }
+         }
+--- a/src/libANGLE/renderer/metal/mtl_resources.mm
++++ b/src/libANGLE/renderer/metal/mtl_resources.mm
+@@ -190,4 +190,9 @@
+ 
++        // Metal forbids views of memoryless textures. sRGB write control needs
++        // a linear alias of the implicit MSAA attachment, so retain private
++        // backing for sRGB color while leaving other transient attachments alone.
++        const bool needsColorView = format.actualAngleFormat().isSRGB;
+         return MakeTexture(context, format, desc, 1, /*renderTargetOnly=*/true,
+-                           /*allowFormatView=*/false, /*memoryLess=*/true, refOut);
++                           /*allowFormatView=*/needsColorView, /*memoryLess=*/!needsColorView,
++                           refOut);
+     }  // ANGLE_MTL_OBJC_SCOPE
+@@ -911,4 +916,12 @@
+ 
++#pragma clang diagnostic push
++#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+     switch (pixelFormat())
+     {
++        case MTLPixelFormatR8Unorm_sRGB:
++            mLinearColorView = createViewWithCompatibleFormat(MTLPixelFormatR8Unorm);
++            break;
++        case MTLPixelFormatRG8Unorm_sRGB:
++            mLinearColorView = createViewWithCompatibleFormat(MTLPixelFormatRG8Unorm);
++            break;
+         case MTLPixelFormatRGBA8Unorm_sRGB:
+@@ -919,6 +932,87 @@
+             break;
++        case MTLPixelFormatBGR10_XR_sRGB:
++            mLinearColorView = createViewWithCompatibleFormat(MTLPixelFormatBGR10_XR);
++            break;
++        case MTLPixelFormatBGRA10_XR_sRGB:
++            mLinearColorView = createViewWithCompatibleFormat(MTLPixelFormatBGRA10_XR);
++            break;
++        case MTLPixelFormatBC1_RGBA_sRGB:
++            mLinearColorView = createViewWithCompatibleFormat(MTLPixelFormatBC1_RGBA);
++            break;
++        case MTLPixelFormatBC2_RGBA_sRGB:
++            mLinearColorView = createViewWithCompatibleFormat(MTLPixelFormatBC2_RGBA);
++            break;
++        case MTLPixelFormatBC3_RGBA_sRGB:
++            mLinearColorView = createViewWithCompatibleFormat(MTLPixelFormatBC3_RGBA);
++            break;
++        case MTLPixelFormatBC7_RGBAUnorm_sRGB:
++            mLinearColorView = createViewWithCompatibleFormat(MTLPixelFormatBC7_RGBAUnorm);
++            break;
++        case MTLPixelFormatPVRTC_RGB_2BPP_sRGB:
++            mLinearColorView = createViewWithCompatibleFormat(MTLPixelFormatPVRTC_RGB_2BPP);
++            break;
++        case MTLPixelFormatPVRTC_RGB_4BPP_sRGB:
++            mLinearColorView = createViewWithCompatibleFormat(MTLPixelFormatPVRTC_RGB_4BPP);
++            break;
++        case MTLPixelFormatPVRTC_RGBA_2BPP_sRGB:
++            mLinearColorView = createViewWithCompatibleFormat(MTLPixelFormatPVRTC_RGBA_2BPP);
++            break;
++        case MTLPixelFormatPVRTC_RGBA_4BPP_sRGB:
++            mLinearColorView = createViewWithCompatibleFormat(MTLPixelFormatPVRTC_RGBA_4BPP);
++            break;
++        case MTLPixelFormatEAC_RGBA8_sRGB:
++            mLinearColorView = createViewWithCompatibleFormat(MTLPixelFormatEAC_RGBA8);
++            break;
++        case MTLPixelFormatETC2_RGB8_sRGB:
++            mLinearColorView = createViewWithCompatibleFormat(MTLPixelFormatETC2_RGB8);
++            break;
++        case MTLPixelFormatETC2_RGB8A1_sRGB:
++            mLinearColorView = createViewWithCompatibleFormat(MTLPixelFormatETC2_RGB8A1);
++            break;
++        case MTLPixelFormatASTC_4x4_sRGB:
++            mLinearColorView = createViewWithCompatibleFormat(MTLPixelFormatASTC_4x4_LDR);
++            break;
++        case MTLPixelFormatASTC_5x4_sRGB:
++            mLinearColorView = createViewWithCompatibleFormat(MTLPixelFormatASTC_5x4_LDR);
++            break;
++        case MTLPixelFormatASTC_5x5_sRGB:
++            mLinearColorView = createViewWithCompatibleFormat(MTLPixelFormatASTC_5x5_LDR);
++            break;
++        case MTLPixelFormatASTC_6x5_sRGB:
++            mLinearColorView = createViewWithCompatibleFormat(MTLPixelFormatASTC_6x5_LDR);
++            break;
++        case MTLPixelFormatASTC_6x6_sRGB:
++            mLinearColorView = createViewWithCompatibleFormat(MTLPixelFormatASTC_6x6_LDR);
++            break;
++        case MTLPixelFormatASTC_8x5_sRGB:
++            mLinearColorView = createViewWithCompatibleFormat(MTLPixelFormatASTC_8x5_LDR);
++            break;
++        case MTLPixelFormatASTC_8x6_sRGB:
++            mLinearColorView = createViewWithCompatibleFormat(MTLPixelFormatASTC_8x6_LDR);
++            break;
++        case MTLPixelFormatASTC_8x8_sRGB:
++            mLinearColorView = createViewWithCompatibleFormat(MTLPixelFormatASTC_8x8_LDR);
++            break;
++        case MTLPixelFormatASTC_10x5_sRGB:
++            mLinearColorView = createViewWithCompatibleFormat(MTLPixelFormatASTC_10x5_LDR);
++            break;
++        case MTLPixelFormatASTC_10x6_sRGB:
++            mLinearColorView = createViewWithCompatibleFormat(MTLPixelFormatASTC_10x6_LDR);
++            break;
++        case MTLPixelFormatASTC_10x8_sRGB:
++            mLinearColorView = createViewWithCompatibleFormat(MTLPixelFormatASTC_10x8_LDR);
++            break;
++        case MTLPixelFormatASTC_10x10_sRGB:
++            mLinearColorView = createViewWithCompatibleFormat(MTLPixelFormatASTC_10x10_LDR);
++            break;
++        case MTLPixelFormatASTC_12x10_sRGB:
++            mLinearColorView = createViewWithCompatibleFormat(MTLPixelFormatASTC_12x10_LDR);
++            break;
++        case MTLPixelFormatASTC_12x12_sRGB:
++            mLinearColorView = createViewWithCompatibleFormat(MTLPixelFormatASTC_12x12_LDR);
++            break;
+         default:
+-            // NOTE(hqle): Not all sRGB formats are supported yet.
+             UNREACHABLE();
+     }
++#pragma clang diagnostic pop
+ 
