@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: BSL-1.0
+# SPDX-License-Identifier: MIT
 # Copyright 2026, Nick Kennedy
 """Launch the isolated constrained host with one recorded Vulkan ICD and xrizer.
 Requires native Steam running/signed in. --no-xr-runtime is a bounded headless

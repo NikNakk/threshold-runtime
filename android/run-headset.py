@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Copyright 2026 Nick Kennedy. SPDX-License-Identifier: BSL-1.0
+# Copyright 2026 Nick Kennedy. SPDX-License-Identifier: MIT
 """User-run PS VR2/Sense smoke test. --dry-run never starts a service or device."""
 import argparse
 import hashlib
@@ -13,7 +13,9 @@ import time
 import xml.etree.ElementTree as ET
 from headset_ready import wait_for_headset
 
-ROOT = Path(__file__).resolve().parent.parent
+HERE = Path(__file__).resolve().parent
+# Builds, app trees, APKs and runs live in the workspace (THRESHOLD_WORKSPACE).
+ROOT = Path(os.environ.get('THRESHOLD_WORKSPACE', Path.home() / 'Code/alyx-native')).expanduser().resolve()
 
 
 def client():

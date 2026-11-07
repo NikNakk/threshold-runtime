@@ -13,17 +13,20 @@ rendering milestone. **Open Brush 2.32.0 reaches `FirstRunIntro` offscreen**
 through Klepton and Monado, and scripted Monado controllers now create strokes
 in its `Standard` state. Controlled stereo-pixel, image-reuse and action tests
 pass. App visual correctness, physical controllers, haptics and headset
-behavior remain unvalidated. See [graphics results](../docs/quest-openxr-mvp.md)
-and [input/drawing results](../docs/quest-openxr-input.md).
+behavior remain unvalidated. See [graphics results](../docs/android/quest-openxr-mvp.md)
+and [input/drawing results](../docs/android/quest-openxr-input.md).
 
 ## Build and check
 
-From the workspace root:
+Run these from the threshold-runtime root. Builds, Klepton, app trees, APKs and
+runs still live in the alyx-native workspace, `THRESHOLD_WORKSPACE` (default
+`~/Code/alyx-native`): the scripts and Makefile read it, and example paths such
+as `workspace/quest-apps/...` and `runs/...` are relative to it.
 
 ```sh
-make -C quest-host check -j6
-python3 -m unittest discover -s quest-host/tests -p 'test_*.py'
-make -C quest-host render-fixtures -j6
+make -C android check -j6
+python3 -m unittest discover -s android/tests -p 'test_*.py'
+make -C android render-fixtures -j6
 ```
 
 Defaults use the existing `workspace/klepton-application-gaze` source,
@@ -56,9 +59,9 @@ does create a real session, device and swapchains as described below.
 ## Real Vulkan stereo fixture
 
 ```sh
-python3 quest-host/run-render.py --output runs/quest-new-array --layout array
-python3 quest-host/run-render.py --output runs/quest-new-separate --layout separate
-python3 quest-host/run-render.py --output runs/quest-new-control \
+python3 android/run-render.py --output runs/quest-new-array --layout array
+python3 android/run-render.py --output runs/quest-new-separate --layout separate
+python3 android/run-render.py --output runs/quest-new-control \
   --layout array --native-control
 ```
 
@@ -94,10 +97,10 @@ and observed identity are pinned in [openbrush-mvp.json](openbrush-mvp.json).
 Download the APK into `workspace/quest-apks/`, then:
 
 ```sh
-python3 quest-host/prepare-openbrush.py \
+python3 android/prepare-openbrush.py \
   --apk workspace/quest-apks/OpenBrush_OpenXR_2.32.0.apk \
   --output workspace/quest-apps/openbrush-mvp-new
-python3 quest-host/run-render.py --output runs/quest-openbrush-new \
+python3 android/run-render.py --output runs/quest-openbrush-new \
   --openbrush-root workspace/quest-apps/openbrush-mvp-new \
   --apk workspace/quest-apks/OpenBrush_OpenXR_2.32.0.apk --app-frames 600
 ```
@@ -121,21 +124,21 @@ video-format and unsupported binding warnings remain recorded in the results.
 `openbrush-mvp.json`). A pin whose `target` is not `openbrush` runs the generic
 `quest_host --unity-app NAME` startup probe and `check_unity_app` validation.
 That probe has no app-specific state, input or stage-reset checks. The first is
-Open Blocks 0.11.1 ([results](../docs/quest-openblocks.md)), which passes the
+Open Blocks 0.11.1 ([results](../docs/android/quest-openblocks.md)), which passes the
 600-callback offscreen startup probe after three small Klepton JNI additions
 and a JNI array-argument decoding fix.
-`run-headset.py --pin quest-host/openblocks-0.11.1.json` runs it on PS VR2. The
+`run-headset.py --pin android/openblocks-0.11.1.json` runs it on PS VR2. The
 app tree and APK are derived from the pin. `run-render.py --recenter` checks that any pinned app
 follows a user recenter offscreen. See the
-[headset notes](../docs/quest-headset-launch.md#options-hold-recenter-for-any-app-local-as-well-as-stage).
+[headset notes](../docs/android/quest-headset-launch.md#options-hold-recenter-for-any-app-local-as-well-as-stage).
 
 ## GLES stereo fixture (ANGLE over XR_KHR_metal_enable)
 
 ```sh
-quest-host/angle/build.sh
-make -C quest-host gles-fixtures check -j6
-python3 quest-host/run-render.py --graphics gles --layout separate --output runs/quest-gles-separate-new
-python3 quest-host/run-render.py --graphics gles --layout array --output runs/quest-gles-array-new
+android/angle/build.sh
+make -C android gles-fixtures check -j6
+python3 android/run-render.py --graphics gles --layout separate --output runs/quest-gles-separate-new
+python3 android/run-render.py --graphics gles --layout array --output runs/quest-gles-array-new
 ```
 
 Guests that enable `XR_KHR_opengl_es_enable` render with Klepton's GLES on
@@ -143,14 +146,14 @@ ANGLE (Metal). [`gles_metal.m`](gles_metal.m) creates the host session with
 `XR_KHR_metal_enable`, imports Monado's Metal images into ANGLE, and orders
 each release with a Metal shared event. Both layouts pass the same stereo
 pixel checks as the Vulkan fixture. See
-[GLES fixture results](../docs/quest-gles-fixture.md).
+[GLES fixture results](../docs/android/quest-gles-fixture.md).
 
 ## SourceVR (Half-Life 2) NativeActivity app
 
 ```sh
-python3 quest-host/prepare-sourcevr.py --apk workspace/quest-apks/SourceVR-0.1.28.apk \
+python3 android/prepare-sourcevr.py --apk workspace/quest-apks/SourceVR-0.1.28.apk \
   --output workspace/quest-apps/sourcevr-hl2 --content "<Steam>/steamapps/common/Half-Life 2"
-python3 quest-host/run-render.py --graphics gles --pin quest-host/sourcevr-0.1.28.json \
+python3 android/run-render.py --graphics gles --pin android/sourcevr-0.1.28.json \
   --app-root workspace/quest-apps/sourcevr-hl2 --apk workspace/quest-apks/SourceVR-0.1.28.apk \
   --app-seconds 90 --output runs/sourcevr-hl2-new
 ```
@@ -158,7 +161,7 @@ python3 quest-host/run-render.py --graphics gles --pin quest-host/sourcevr-0.1.2
 The prepare script reproduces SourceVR's Java launcher (library graph, VR
 overlays, content links, private `gameinfo.txt`, engine environment). The run
 enters `liblauncher` through Klepton's NativeActivity door. Half-Life 2 reaches
-its 3D main menu offscreen at ~60 fps. See [SourceVR results](../docs/quest-sourcevr.md).
+its 3D main menu offscreen at ~60 fps. See [SourceVR results](../docs/android/quest-sourcevr.md).
 
 ## Native loader probe
 
@@ -178,9 +181,9 @@ is not a supported host.
 ## Controller actions and drawing
 
 ```sh
-make -C quest-host input-fixtures -j6
-python3 quest-host/run-render.py --output runs/quest-input-new --remote-input
-python3 quest-host/run-render.py --output runs/quest-drawing-new \
+make -C android input-fixtures -j6
+python3 android/run-render.py --output runs/quest-input-new --remote-input
+python3 android/run-render.py --output runs/quest-drawing-new \
   --remote-input --openbrush-root workspace/quest-apps/openbrush-mvp \
   --apk workspace/quest-apks/OpenBrush_OpenXR_2.32.0.apk --app-frames 1200
 ```
@@ -202,8 +205,8 @@ This does not complete every tutorial/UI step or validate physical controllers.
 ## First user-run headset pilot
 
 ```sh
-python3 quest-host/run-headset.py --dry-run
-python3 quest-host/run-headset.py
+python3 android/run-headset.py --dry-run
+python3 android/run-headset.py
 ```
 
 Close any Alyx, GAV or other Monado session first, and connect PS VR2 and both
@@ -224,7 +227,7 @@ orientation/FOV, head motion, controller poses, trigger drawing, sticks/buttons
 and haptics. These checks remain manual; a successful process exit does not
 mark hardware acceptance.
 
-The first user runs are recorded in [the headset launch diagnosis](../docs/quest-headset-launch.md).
+The first user runs are recorded in [the headset launch diagnosis](../docs/android/quest-headset-launch.md).
 The user confirms stereo, head tracking and Sense painting with the corrected
 launcher, including the corrected Options-hold recenter behavior. See the linked
 diagnosis for its offscreen reproduction command and initial timing results.

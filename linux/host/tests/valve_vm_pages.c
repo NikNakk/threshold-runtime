@@ -1,5 +1,5 @@
 // Copyright 2026, Nick Kennedy
-// SPDX-License-Identifier: BSL-1.0
+// SPDX-License-Identifier: MIT
 // Owner-supplied tier0 platform VM exports only. No game/Steam/OpenXR entry.
 #include "klepton.h"
 #include "kl_glibc.h"

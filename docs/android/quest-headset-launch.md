@@ -31,7 +31,7 @@ for a diagnostic control.
 The repeatable offscreen acceptance command is:
 
 ```sh
-python3 quest-host/run-render.py --output runs/quest-stage-reset-new \
+python3 android/run-render.py --output runs/quest-stage-reset-new \
   --stage-reset --openbrush-root workspace/quest-apps/openbrush-mvp \
   --apk workspace/quest-apks/OpenBrush_OpenXR_2.32.0.apk --app-frames 1200
 ```
@@ -116,7 +116,7 @@ The corrected hardware path has not yet been accepted on a headset.
 Retry after closing the working test program and any other Monado session:
 
 ```sh
-python3 quest-host/run-headset.py
+python3 android/run-headset.py
 ```
 
 If display selection still fails, the launcher now reports it explicitly and

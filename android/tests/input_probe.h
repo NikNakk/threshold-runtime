@@ -1,4 +1,4 @@
-// Copyright 2026 Nick Kennedy. SPDX-License-Identifier: BSL-1.0
+// Copyright 2026 Nick Kennedy. SPDX-License-Identifier: MIT
 // Real OpenXR actions shared by the Android ELF and native-control workloads.
 extern int fflush(void *);
 #define INPUT_PROCS(X) X(StringToPath) X(PathToString) X(CreateActionSet) X(DestroyActionSet) \

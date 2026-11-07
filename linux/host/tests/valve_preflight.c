@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: BSL-1.0
+// SPDX-License-Identifier: MIT
 // Copyright 2026, Nick Kennedy
 // Mapping/relocation diagnostic only. No guest constructors or entry points.
 #include "klepton.h"

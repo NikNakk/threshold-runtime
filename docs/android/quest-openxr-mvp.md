@@ -10,7 +10,7 @@ strokes, with a matched neutral-control check. The input limitations below
 describe the original graphics milestone unless superseded by that record.
 
 The implementation and reproduction commands are in
-[quest-host](../quest-host/README.md). The working Alyx sources, launch profiles
+[quest-host](../../android/README.md). The working Alyx sources, launch profiles
 and installed Monado service were not changed. Klepton's existing dirty libc
 fix was retained. All new runtime objects are under `build/quest-mvp`; app
 assets and userdata remain outside the root source index.

@@ -17,12 +17,12 @@ SourceVR's Java launcher is not run; quest-host reproduces what it prepares.
 
 | Launcher step (from its bytecode) | Replacement |
 |---|---|
-| Bootstrap loads `sourcevr/v1/native/hl2.load` blobs straight from the APK | [`prepare-sourcevr.py`](../quest-host/prepare-sourcevr.py) extracts the 31 libraries under their real names; `liblauncher`'s `ANativeActivity_onCreate` is entered directly |
+| Bootstrap loads `sourcevr/v1/native/hl2.load` blobs straight from the APK | [`prepare-sourcevr.py`](../../android/prepare-sourcevr.py) extracts the 31 libraries under their real names; `liblauncher`'s `ANativeActivity_onCreate` is entered directly |
 | `ProfileAssetStage` stages the overlay and VR layer manifests | The same manifests are staged into `data/sourcevr_runtime_data/v1`, each blob checked against its SHA-256 |
 | Retail folders imported into `SourceVRPort/common` | Symlinks to the Mac Steam install (nothing copied, nothing modified) |
 | `SharedContentMigration.ensurePrivateGameInfo` | The depot's `gameinfo.txt` copied into `SourceVRPort/user/<game>` |
 | `AnniversaryShaderOverride` (installed `lightmappedgeneric_ps20b` dynamic combos > 0 and != 96) | The same VPK probe; adds `overlay/<game>/anniversary` to `EXTRAS_VPK_PATH`. Until 2 November this was inverted, so legacy content got the Anniversary shaders |
-| `MainActivity.setupEngineEnvironment` | `quest-env`, which [`native_app.c`](../quest-host/native_app.c) loads before boot |
+| `MainActivity.setupEngineEnvironment` | `quest-env`, which [`native_app.c`](../../android/native_app.c) loads before boot |
 
 Content used: Half-Life 2 `steam_legacy` (PatchVersion 8491853; Steam build
 12694556), the recommended `steam_legacy` branch.
@@ -30,12 +30,12 @@ Content used: Half-Life 2 `steam_legacy` (PatchVersion 8491853; Steam build
 ## quest-host changes this needed
 
 - **Direct OpenXR imports:** `libvrxr` links 49 core commands directly from
-  `libopenxr_loader.so`. [`core_trampolines.py`](../quest-host/core_trampolines.py)
+  `libopenxr_loader.so`. [`core_trampolines.py`](../../android/core_trampolines.py)
   generates one trampoline per core 1.0 command from the Khronos registry. Each
   resolves through `qxr_get_proc` for the most recent live instance, so the
   GLES adapter and space tracing still apply. The ABI fixture now proves a
   direct import reaches the host mock.
-- **Missing bionic imports:** [`libc_extra.c`](../quest-host/libc_extra.c)
+- **Missing bionic imports:** [`libc_extra.c`](../../android/libc_extra.c)
   serves 19 imports Klepton lacked, through `kl_shim_override`:
   - wide-string helpers, `lround`, `isblank`, `asctime`;
   - FORTIFY `__fread_chk`/`__readlink_chk` and `statfs64`, routed to Klepton's
@@ -51,7 +51,7 @@ Content used: Half-Life 2 `steam_legacy` (PatchVersion 8491853; Steam build
   storage and blits at release whenever the runtime images are GPU-private.
   `QXR_GLES_COPY=0` restores zero-copy for comparison.
 - **Native app mode:** `quest_host --native-app NAME ROOT --apk APK --userdata DIR`,
-  run with `run-render.py --graphics gles --pin quest-host/sourcevr-0.1.28.json`.
+  run with `run-render.py --graphics gles --pin android/sourcevr-0.1.28.json`.
   `check_native_app` reports which startup stages passed.
 - **Image capture:** `QXR_GLES_DUMP=<dir> QXR_GLES_DUMP_AT=<n,...>` writes each
   layer of a copied swapchain at those release counts. `--scale` sets Monado's
@@ -60,10 +60,10 @@ Content used: Half-Life 2 `steam_legacy` (PatchVersion 8491853; Steam build
 ## Commands
 
 ```sh
-python3 quest-host/prepare-sourcevr.py --apk workspace/quest-apks/SourceVR-0.1.28.apk \
+python3 android/prepare-sourcevr.py --apk workspace/quest-apks/SourceVR-0.1.28.apk \
   --output workspace/quest-apps/sourcevr-hl2 \
   --content "$HOME/Library/Application Support/Steam/steamapps/common/Half-Life 2"
-python3 quest-host/run-render.py --graphics gles --pin quest-host/sourcevr-0.1.28.json \
+python3 android/run-render.py --graphics gles --pin android/sourcevr-0.1.28.json \
   --app-root workspace/quest-apps/sourcevr-hl2 --apk workspace/quest-apks/SourceVR-0.1.28.apk \
   --app-seconds 90 --output runs/sourcevr-hl2-new
 ```
@@ -96,7 +96,7 @@ Regression checks after these changes all pass:
 `run-headset.py` accepts native pins (it adds `KL_GLFB`/`KL_ANGLE_DIR`):
 
 ```sh
-python3 quest-host/run-headset.py --pin quest-host/sourcevr-0.1.28.json \
+python3 android/run-headset.py --pin android/sourcevr-0.1.28.json \
   --app-root workspace/quest-apps/sourcevr-hl2 --duration 180 --scale 50
 ```
 
@@ -115,15 +115,15 @@ The two bugs and their regression checks:
   Zero-copy cannot flip, so it is a comparison option only.
 - **Wide formatting.** Klepton forwards `vswprintf`/`swscanf` raw: an AAPCS64
   `va_list` read as Darwin's `char *` prints garbage. Klepton also stubs
-  `swprintf` to an empty string. [`libc_extra.c`](../quest-host/libc_extra.c)
-  and [`wide_va.S`](../quest-host/wide_va.S) narrow the wide format for
+  `swprintf` to an empty string. [`libc_extra.c`](../../android/libc_extra.c)
+  and [`wide_va.S`](../../android/wide_va.S) narrow the wide format for
   Klepton's `kl_va_marshal` and call Darwin's wide functions. The ABI fixture
   checks `swprintf`, a guest-variadic `vswprintf` and `swscanf` (checks
   19–21); with `QXR_LIBC_EXTRAS=0` it fails at 19.
 
 ## Colour and missing-texture investigation (2 November 2026)
 
-Fixed, in [`gl_caps.c`](../quest-host/gl_caps.c):
+Fixed, in [`gl_caps.c`](../../android/gl_caps.c):
 
 - **Extensions.** Klepton reports a fixed GL extension list, so SourceVR's ToGL
   used fallbacks a Quest never takes. quest-host now intercepts the guest's
@@ -212,7 +212,7 @@ workaround, not a general detail-texture fix:
 
 ```sh
 QXR_GL_SHADER_DEBUG='vertexlit_and_unlit_generic_ps20b ps-index 30:neutral-detail' \
-  python3 quest-host/run-headset.py --pin quest-host/sourcevr-0.1.28.json \
+  python3 android/run-headset.py --pin android/sourcevr-0.1.28.json \
   --app-root workspace/quest-apps/sourcevr-hl2 --duration 180 --scale 50
 ```
 
@@ -228,7 +228,7 @@ the same release (1200) in
 `runs/sourcevr-detail-control-dump/control.png` and
 `runs/sourcevr-detail-neutral-3-dump/neutral-matched.png`: the sleeves and scene
 remain coloured in both, and only the neutral-detail run restores the hands.
-`make -C quest-host check` also passes with the new diagnostic mode.
+`make -C android check` also passes with the new diagnostic mode.
 The previous neutral run
 (`sourcevr-detail-neutral-2`) applied the patch but missed its image capture.
 Create the `QXR_GLES_DUMP` directory before launching; the writer does not
@@ -297,7 +297,7 @@ for the pinned SourceVR build: the diagnostic uses its C++ virtual interfaces.
 
 An inspectable summary is saved in
 `runs/sourcevr-shader-selection-5/hand-shader-audit.json`. The run passes all
-nine startup checks; `make -C quest-host check` passes after the probe changes.
+nine startup checks; `make -C android check` passes after the probe changes.
 The first diagnostic run's direct `IMaterialVar` layout reads were incorrect;
 the final probe uses the virtual string accessor instead. Use run 5 as the
 authoritative trace.
@@ -350,7 +350,7 @@ uploads directly on ANGLE and as an Android ELF through Klepton. It exercises
 both mip orders, padded RGB rows, a pending render pass, and a filter transition.
 Every mip is sampled, including a check that sRGB decoding is preserved. These
 controls pass without reproducing the full game's failure. Build with
-`make -C quest-host rgb-upload-fixtures`; run the guest fixture with
+`make -C android rgb-upload-fixtures`; run the guest fixture with
 `QXR_GL_RGB_UPLOAD_FIX=1 KL_GLFB=1 KL_ANGLE_DIR=...` to exercise the workaround.
 `QXR_RGB_STRESS=1` adds GPU work before each upload as an optional reduction aid.
 
@@ -365,7 +365,7 @@ experiments are archived locally in
 `runs/sourcevr-upload-investigation/gl_caps-experiments.c`; those experimental
 paths are absent from the normal host build.
 
-Final validation: `make -C quest-host check`, all 22 Python tests, the native
+Final validation: `make -C android check`, all 22 Python tests, the native
 RGB control under GPU load, and the Android RGB fixture with the workaround
 enabled pass. Both GLES stereo fixtures (array and separate-eye layouts) pass
 their 80-frame colour/orientation checks. The final SourceVR game/control/menu
@@ -396,9 +396,9 @@ ANGLE's Metal backend handles `near > far` by swapping the viewport range and
 negating `gl_Position.z`. That is right for GL's -1..1 clip depth, which ANGLE
 then remaps with `0.5 * (z + w)`. With `ZERO_TO_ONE` the remap is skipped, so
 depth stayed negative and Metal clipped every water primitive.
-[`angle/msl-zero-to-one-depth-invert.patch`](../quest-host/angle/msl-zero-to-one-depth-invert.patch)
+[`angle/msl-zero-to-one-depth-invert.patch`](../../android/angle/msl-zero-to-one-depth-invert.patch)
 adds `w` in that case (`z' = w - z`, i.e. depth `1 - z/w`).
-[`angle/build.sh`](../quest-host/angle/build.sh) applies it before building.
+[`angle/build.sh`](../../android/angle/build.sh) applies it before building.
 Offscreen, the water now renders with reflections and the crates sit in it
 (`runs/water-capture-fixed`); before: `runs/water-capture`.
 
@@ -438,7 +438,7 @@ Depth was inverted twice, putting distant water (and other draws in that
 state) in front of everything. A trace with depth clamp now reported
 (`QXR_GL_TRACE_ALL=1`, band pixel 400,332) showed the band pixel written by a
 192-index water draw over an earlier water draw, with no depth clamp.
-[`angle/metal-inverted-depth-viewport.patch`](../quest-host/angle/metal-inverted-depth-viewport.patch)
+[`angle/metal-inverted-depth-viewport.patch`](../../android/angle/metal-inverted-depth-viewport.patch)
 applies the swap in `updateViewport` as well. It is independent of clip-depth
 mode, so it also applies to -1..1 GL clipping.
 
@@ -510,7 +510,7 @@ colours. Its earlier draw trace also samples startup/loading work, so it must
 not be presented as an isolated trace of the Breen monitor.
 
 All four menu runs pass the nine startup checks, which do not validate pixel
-correctness. The host builds, `make -C quest-host check` passes, and
+correctness. The host builds, `make -C android check` passes, and
 `git diff --check` passes after the diagnostic changes. Remaining work is to
 trace the monitor/compositing passes and validate a correction that preserves
 the required encoding on linear render targets. Neither experimental bypass
@@ -518,8 +518,8 @@ should be enabled in the normal headset launch as a claimed gamma fix.
 
 ### Native ANGLE Metal sRGB controls (3 November 2026)
 
-Implemented in [`metal-srgb-controls.patch`](../quest-host/angle/metal-srgb-controls.patch),
-applied by [`angle/build.sh`](../quest-host/angle/build.sh):
+Implemented in [`metal-srgb-controls.patch`](../../android/angle/metal-srgb-controls.patch),
+applied by [`angle/build.sh`](../../android/angle/build.sh):
 
 - `GL_EXT_sRGB_write_control`: use linear aliases of sRGB framebuffer attachments
   when conversion is disabled. The render pipeline uses the alias's actual
@@ -537,7 +537,7 @@ applied by [`angle/build.sh`](../quest-host/angle/build.sh):
   unchanged. This can increase memory use for applications using implicit sRGB
   MSAA; SourceVR's tested application MSAA uses the explicit path.
 
-Klepton's [`native-controls patch`](../quest-host/klepton-native-srgb-controls.patch)
+Klepton's [`native-controls patch`](../../android/klepton-native-srgb-controls.patch)
 queries ANGLE's real capabilities. It forwards framebuffer and texture controls
 when implemented, retaining the old compatibility handling for older ANGLE
 builds. The compositor-only workaround cannot substitute for correct intermediate
@@ -580,10 +580,10 @@ applied by the build helper. Apply the Klepton patch once (skip this step if
 `git apply --reverse --check` already succeeds), then rebuild the host:
 
 ```sh
-quest-host/angle/build.sh
+android/angle/build.sh
 git -C workspace/klepton-application-gaze apply \
-  "$PWD/quest-host/klepton-native-srgb-controls.patch"
-make -C quest-host srgb-controls-fixtures check
+  "$PWD/android/klepton-native-srgb-controls.patch"
+make -C android srgb-controls-fixtures check
 DYLD_LIBRARY_PATH="$HOME/Code/chromium/src/out/angle-quest-host" \
   build/quest-mvp/srgb-controls-native
 KL_TARGET=sourcevr KL_GLFB=1 \
@@ -593,7 +593,7 @@ KL_TARGET=sourcevr KL_GLFB=1 \
   --fixture "$PWD/build/quest-mvp/srgb-controls-guest.so"
 ```
 
-The fixture in [`srgb_controls_native.c`](../quest-host/tests/srgb_controls_native.c)
+The fixture in [`srgb_controls_native.c`](../../android/tests/srgb_controls_native.c)
 checks numeric pixel values rather than visual brightness alone. Its 43 native
 pixel checks pass with Metal API validation, at both 4x4 and 2040x2040 targets.
 The Android ABI path's 40 applicable checks also pass at 2040x2040. Those include

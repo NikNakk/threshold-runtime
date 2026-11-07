@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Copyright 2026 Nick Kennedy. SPDX-License-Identifier: BSL-1.0
+# Copyright 2026 Nick Kennedy. SPDX-License-Identifier: MIT
 """Run the real Vulkan fixture in an isolated, offscreen Monado service."""
 import argparse
 import hashlib
@@ -17,7 +17,9 @@ from check_input import check_input
 from stage_reset import run_stage_reset
 from recenter_check import run_recenter
 
-ROOT = Path(__file__).resolve().parent.parent
+HERE = Path(__file__).resolve().parent
+# Builds, app trees, APKs and runs live in the workspace (THRESHOLD_WORKSPACE).
+ROOT = Path(os.environ.get('THRESHOLD_WORKSPACE', Path.home() / 'Code/alyx-native')).expanduser().resolve()
 
 
 def main():
@@ -217,7 +219,7 @@ def main():
     manifest['neutral_input'] = args.neutral_input
     manifest['input_script'] = 'mndrmt3 five-phase acknowledgement' if args.remote_input and not args.openbrush_root else \
         'right-trigger and brush motion' if args.remote_input and not args.neutral_input else 'neutral'
-    sources = sorted(p for folder in [ROOT / 'quest-host', ROOT / 'quest-host/tests']
+    sources = sorted(p for folder in [HERE, HERE / 'tests']
                      for p in folder.iterdir() if p.is_file() and
                      (p.suffix in ('.c', '.h', '.m', '.py', '.json') or p.name == 'Makefile'))
     manifest['source_sha256'] = {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in sources}

@@ -1,4 +1,4 @@
-// Copyright 2026 Nick Kennedy. SPDX-License-Identifier: BSL-1.0
+// Copyright 2026 Nick Kennedy. SPDX-License-Identifier: MIT
 // The GLES counterpart of render_guest.c, built only as an Android ARM64 ELF.
 // EGL/GLES come from Klepton (ANGLE on Metal) and OpenXR from quest-host, which
 // serves XR_KHR_opengl_es_enable over the host runtime's XR_KHR_metal_enable.

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Copyright 2026, Nick Kennedy
-# SPDX-License-Identifier: BSL-1.0
+# SPDX-License-Identifier: MIT
 """Separate observed Vulkan/OpenVR calls from function resolution and static code."""
 import argparse
 from collections import Counter

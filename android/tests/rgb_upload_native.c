@@ -1,4 +1,4 @@
-// Copyright 2026 Nick Kennedy. SPDX-License-Identifier: BSL-1.0
+// Copyright 2026 Nick Kennedy. SPDX-License-Identifier: MIT
 // Direct ANGLE/Metal control for SourceVR's RGB detail-texture upload.
 #include <EGL/egl.h>
 #include <EGL/eglext.h>

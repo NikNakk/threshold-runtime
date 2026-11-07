@@ -1,5 +1,5 @@
 #!/bin/sh
-# Copyright 2026 Nick Kennedy. SPDX-License-Identifier: BSL-1.0
+# Copyright 2026 Nick Kennedy. SPDX-License-Identifier: MIT
 # Stand-in for Xcode's 'metal' while the Metal Toolchain component is absent:
 # replays the .air an earlier Xcode compiled for the same ANGLE shader source.
 # Refuses unless the source and the replayed output have the recorded hashes.

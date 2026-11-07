@@ -1,4 +1,4 @@
-// Copyright 2026 Nick Kennedy. SPDX-License-Identifier: BSL-1.0
+// Copyright 2026 Nick Kennedy. SPDX-License-Identifier: MIT
 // Guest-callable variadic wide formatters (swprintf, swscanf). Same shape as
 // Klepton's KL_VTHUNK (runtime/libc/kl_va_thunks.S): spill x0-x7/q0-q7, build
 // an AAPCS64 va_list over them and pass its address as the argument after the

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Copyright 2026 Nick Kennedy. SPDX-License-Identifier: BSL-1.0
+# Copyright 2026 Nick Kennedy. SPDX-License-Identifier: MIT
 """Require guest progress AND Monado's exact stereo output/readback sequence."""
 import argparse
 from collections import Counter

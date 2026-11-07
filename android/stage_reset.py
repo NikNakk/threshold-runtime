@@ -1,4 +1,4 @@
-# Copyright 2026 Nick Kennedy. SPDX-License-Identifier: BSL-1.0
+# Copyright 2026 Nick Kennedy. SPDX-License-Identifier: MIT
 """Offscreen-only stage-offset injection through Monado's public control API."""
 import ctypes
 import json

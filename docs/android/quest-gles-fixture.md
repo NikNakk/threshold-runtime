@@ -25,8 +25,8 @@ It uses `GL_OVR_multiview2` when present, otherwise renders each eye separately.
 Guest side: unchanged Klepton. With `KL_GLFB=1`, Klepton's EGL is backed by
 ANGLE's Metal backend (`kl_egl.c`, `kl_glfb.c`).
 
-Host side ([`quest-host/gles_metal.m`](../quest-host/gles_metal.m), wired from
-[`bridge.c`](../quest-host/bridge.c)):
+Host side ([`android/gles_metal.m`](../../android/gles_metal.m), wired from
+[`bridge.c`](../../android/bridge.c)):
 
 - The guest sees `XR_KHR_opengl_es_enable` whenever the host runtime has
   `XR_KHR_metal_enable`. The host instance is created with the Metal extension
@@ -67,7 +67,7 @@ There was no usable ANGLE dylib on this machine:
 - Chromium links ANGLE statically, so `out/mac-webxr/libEGL.dylib` and
   `libGLESv2.dylib` are 16 KB stubs.
 
-[`quest-host/angle/build.sh`](../quest-host/angle/build.sh) builds stock
+[`android/angle/build.sh`](../../android/angle/build.sh) builds stock
 ANGLE from the Chromium checkout into `out/angle-quest-host`, with
 `use_static_angle=false` so the libraries are real and unsuffixed.
 
@@ -79,7 +79,7 @@ The `metal`/`metallib` replay scripts in that directory serve those outputs
 through ANGLE's `angle_metal_toolchain_dir` option. They refuse to run if the
 source, `.air` or `.metallib` hashes differ. The resulting embedded shader
 header is byte-identical to `mac-webxr`'s. With the toolchain installed, run
-`QXR_ANGLE_SYSTEM_METAL=1 quest-host/angle/build.sh` instead.
+`QXR_ANGLE_SYSTEM_METAL=1 android/angle/build.sh` instead.
 
 This is stock ANGLE, without Klepton's `angle-patches/klepton.patch` (which
 raises the Metal sampler limit from 16 to 32 for Unity).
@@ -87,10 +87,10 @@ raises the Metal sampler limit from 16 to 32 for Unity).
 ## Commands
 
 ```sh
-quest-host/angle/build.sh
-make -C quest-host gles-fixtures check -j6
-python3 quest-host/run-render.py --graphics gles --layout separate --output runs/quest-gles-separate-new
-python3 quest-host/run-render.py --graphics gles --layout array --output runs/quest-gles-array-new
+android/angle/build.sh
+make -C android gles-fixtures check -j6
+python3 android/run-render.py --graphics gles --layout separate --output runs/quest-gles-separate-new
+python3 android/run-render.py --graphics gles --layout array --output runs/quest-gles-array-new
 ```
 
 `--angle` selects a different ANGLE directory; the default is

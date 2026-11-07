@@ -1,5 +1,5 @@
 // Copyright 2026, Nick Kennedy
-// SPDX-License-Identifier: BSL-1.0
+// SPDX-License-Identifier: MIT
 // Host-owned reproduction of the 20 October Alyx vkCreateDevice request.
 // No guest modules, Steam, Monado, headset, game code or binary patching.
 #include <vulkan/vulkan.h>

@@ -1,5 +1,5 @@
 // Copyright 2026, Nick Kennedy
-// SPDX-License-Identifier: BSL-1.0
+// SPDX-License-Identifier: MIT
 // Load the owner's renderer, execute only its hash-checked Vulkan dispatch loaders,
 // and replay the exact fifth-run device request. No Source2Main, Steam or OpenXR.
 #define VK_NO_PROTOTYPES

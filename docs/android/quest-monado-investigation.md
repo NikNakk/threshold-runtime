@@ -5,7 +5,7 @@ Quest-to-Monado operation and headset validation remain outstanding.** Start wit
 then connect Klepton's existing OVRPlugin replacement, and treat direct VrApi
 and GLES interop as separate work packages.
 
-Implementation follow-up: [quest-host](../quest-host/README.md) now contains an
+Implementation follow-up: [quest-host](../../android/README.md) now contains an
 isolated bootstrap/dispatch adapter. Native boundary tests, Android-targeted
 ARM64 ELF fixtures and real offscreen Vulkan session/stereo-pixel/reuse tests
 pass. The public Open Brush APK reaches `FirstRunIntro` with evolving images

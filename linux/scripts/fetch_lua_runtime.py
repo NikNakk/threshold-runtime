@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: BSL-1.0
+# SPDX-License-Identifier: MIT
 # Copyright 2026, Nick Kennedy
 """Fetch selected ARM64 runtime packages into a NEW test directory.
 No installation, maintainer scripts or game modifications. HTTPS index/package

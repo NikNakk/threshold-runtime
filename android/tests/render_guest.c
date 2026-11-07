@@ -1,4 +1,4 @@
-// Copyright 2026 Nick Kennedy. SPDX-License-Identifier: BSL-1.0
+// Copyright 2026 Nick Kennedy. SPDX-License-Identifier: MIT
 // One workload built both as Android ARM64 ELF and a native control executable.
 // No Android sysroot is needed: only fixed-size Khronos types and shim imports.
 #define VK_NO_PROTOTYPES

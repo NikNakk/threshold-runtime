@@ -1,5 +1,5 @@
 // Copyright 2026, Nick Kennedy
-// SPDX-License-Identifier: BSL-1.0
+// SPDX-License-Identifier: MIT
 // Headless dependency/ABI checks. No game entry point, Steam, network or OpenXR.
 #include "klepton.h"
 #include "kl_glibc.h"

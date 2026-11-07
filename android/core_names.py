@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Copyright 2026 Nick Kennedy. SPDX-License-Identifier: BSL-1.0
+# Copyright 2026 Nick Kennedy. SPDX-License-Identifier: MIT
 """Generate core 1.0 dispatch names from the official OpenXR registry."""
 import sys
 import xml.etree.ElementTree as ET

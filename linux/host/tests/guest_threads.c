@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: BSL-1.0
+// SPDX-License-Identifier: MIT
 // Copyright 2026, Nick Kennedy
 // Executes real shim paths with owned callbacks; never loads game/ELF code.
 #include <assert.h>

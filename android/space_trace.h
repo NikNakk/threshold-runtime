@@ -1,4 +1,4 @@
-// Copyright 2026 Nick Kennedy. SPDX-License-Identifier: BSL-1.0
+// Copyright 2026 Nick Kennedy. SPDX-License-Identifier: MIT
 #ifndef QXR_SPACE_TRACE_H
 #define QXR_SPACE_TRACE_H
 #include "bridge.h"

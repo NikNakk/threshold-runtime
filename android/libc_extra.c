@@ -1,4 +1,4 @@
-// Copyright 2026 Nick Kennedy. SPDX-License-Identifier: BSL-1.0
+// Copyright 2026 Nick Kennedy. SPDX-License-Identifier: MIT
 // Bionic imports Klepton does not serve yet, supplied through kl_shim_override
 // so the Klepton sources stay unmodified. Found by QXR_IMPORT_AUDIT over the
 // SourceVR 0.1.28 graph.

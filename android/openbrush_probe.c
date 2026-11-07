@@ -1,4 +1,4 @@
-// Copyright 2026 Nick Kennedy. SPDX-License-Identifier: BSL-1.0
+// Copyright 2026 Nick Kennedy. SPDX-License-Identifier: MIT
 // Opt-in, read-only IL2CPP property inspection on Unity's existing frame thread.
 #include "klepton.h"
 #include "openbrush_probe.h"

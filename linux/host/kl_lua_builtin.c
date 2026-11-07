@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: BSL-1.0
+// SPDX-License-Identifier: MIT
 // Copyright 2026, Nick Kennedy
 // No instruction scanning, executable-page writes or allocation-size overrides.
 #include <stdio.h>

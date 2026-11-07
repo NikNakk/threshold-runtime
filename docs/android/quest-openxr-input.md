@@ -20,7 +20,7 @@ Steam Frame profile or inventing successful bindings.
 
 The existing Monado remote driver exposes a head and two Index test controllers.
 Its native binding machinery emulates the requested Touch profile. The new
-`quest-host/remote_input.py` sends the driver's `mndrmt3` packets to its existing
+`android/remote_input.py` sends the driver's `mndrmt3` packets to its existing
 loopback-only TCP endpoint. No Monado source, installed service, or production
 device behavior was changed. The runner selects the remote builder explicitly,
 uses a fresh service/socket/Mach endpoint, and cleans it up afterwards.
@@ -100,17 +100,17 @@ correct brush geometry, stereo rendering, user comfort or performance.
 ## Reproduce
 
 From the workspace root, after the pinned APK preparation described in
-[quest-host](../quest-host/README.md):
+[quest-host](../../android/README.md):
 
 ```sh
-make -C quest-host input-fixtures -j6
-python3 quest-host/run-render.py --output runs/quest-input-new --remote-input
-python3 quest-host/run-render.py --output runs/quest-input-control-new \
+make -C android input-fixtures -j6
+python3 android/run-render.py --output runs/quest-input-new --remote-input
+python3 android/run-render.py --output runs/quest-input-control-new \
   --remote-input --native-control
-python3 quest-host/run-render.py --output runs/quest-drawing-new \
+python3 android/run-render.py --output runs/quest-drawing-new \
   --remote-input --openbrush-root workspace/quest-apps/openbrush-mvp \
   --apk workspace/quest-apks/OpenBrush_OpenXR_2.32.0.apk --app-frames 1200
-python3 quest-host/run-render.py --output runs/quest-neutral-new \
+python3 android/run-render.py --output runs/quest-neutral-new \
   --remote-input --neutral-input --openbrush-root workspace/quest-apps/openbrush-mvp \
   --apk workspace/quest-apks/OpenBrush_OpenXR_2.32.0.apk --app-frames 1200
 ```

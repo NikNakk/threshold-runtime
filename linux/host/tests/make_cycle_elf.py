@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Copyright 2026, Nick Kennedy
-# SPDX-License-Identifier: BSL-1.0
+# SPDX-License-Identifier: MIT
 """Create two tiny owned AArch64 ELF libraries, with cyclic imports and ctors.
 No compiler, linker, system libraries or game inputs are needed.
 """

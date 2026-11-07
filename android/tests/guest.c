@@ -1,4 +1,4 @@
-// Copyright 2026 Nick Kennedy. SPDX-License-Identifier: BSL-1.0
+// Copyright 2026 Nick Kennedy. SPDX-License-Identifier: MIT
 // Compiled for Android ARM64; executed by Klepton in the host process.
 #include <openxr/openxr.h>
 typedef void *jobject;

@@ -1,5 +1,5 @@
 // Copyright 2026, Nick Kennedy
-// SPDX-License-Identifier: BSL-1.0
+// SPDX-License-Identifier: MIT
 #include "kl_platform_vm.h"
 #include "klepton.h"
 #include <errno.h>

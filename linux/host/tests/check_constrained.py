@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: BSL-1.0
+# SPDX-License-Identifier: MIT
 # Copyright 2026, Nick Kennedy
 """Only launches host preflight; all guest paths deliberately nonexistent."""
 import pathlib

@@ -1,5 +1,5 @@
 // Copyright 2026, Nick Kennedy
-// SPDX-License-Identifier: BSL-1.0
+// SPDX-License-Identifier: MIT
 // Exercise the real guest Pango/FreeType/HarfBuzz stack without Steam/OpenXR/GPU.
 #include "klepton.h"
 #include "kl_glibc.h"

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Copyright 2026 Nick Kennedy. SPDX-License-Identifier: BSL-1.0
+# Copyright 2026 Nick Kennedy. SPDX-License-Identifier: MIT
 """Verify a pinned APK and decode the metadata required by Klepton.
 
 Defaults to the Open Brush MVP pin; pass --pin for another pinned Unity app."""

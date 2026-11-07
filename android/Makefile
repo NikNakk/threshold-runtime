@@ -1,5 +1,7 @@
-# Copyright 2026 Nick Kennedy. SPDX-License-Identifier: BSL-1.0
-ROOT := $(abspath ..)
+# Copyright 2026 Nick Kennedy. SPDX-License-Identifier: MIT
+# Builds and the Klepton checkout live in the workspace.
+THRESHOLD_WORKSPACE ?= $(HOME)/Code/alyx-native
+ROOT := $(THRESHOLD_WORKSPACE)
 KL ?= $(ROOT)/workspace/klepton-application-gaze
 XR_SDK ?= $(HOME)/Code/OpenXR-SDK
 OUT ?= $(ROOT)/build/quest-mvp

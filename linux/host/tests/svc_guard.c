@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: BSL-1.0
+// SPDX-License-Identifier: MIT
 // Copyright 2026, Nick Kennedy
 // Small host-owned ELF files, no constructors or guest code execution.
 #include "klepton.h"

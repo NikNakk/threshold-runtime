@@ -1,5 +1,5 @@
 // Copyright 2026, Nick Kennedy
-// SPDX-License-Identifier: BSL-1.0
+// SPDX-License-Identifier: MIT
 #ifndef KL_PLATFORM_VM_H
 #define KL_PLATFORM_VM_H
 // Adapt Source platform VM reservations to host protection granularity.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Copyright 2026 Nick Kennedy. SPDX-License-Identifier: BSL-1.0
+# Copyright 2026 Nick Kennedy. SPDX-License-Identifier: MIT
 """Stage a pinned SourceVR APK as a quest-host native app tree.
 
 This reproduces what SourceVR's Java launcher does before its NativeActivity
@@ -31,7 +31,8 @@ import sys
 import zipfile
 
 HERE = Path(__file__).resolve().parent
-ROOT = HERE.parent
+# Builds, app trees, APKs and runs live in the workspace (THRESHOLD_WORKSPACE).
+ROOT = Path(os.environ.get('THRESHOLD_WORKSPACE', Path.home() / 'Code/alyx-native')).expanduser().resolve()
 # ProfileAssetStage.vrLayers, in the launcher's order.
 VR_LAYERS = {
     'hl2': ['hl2bodyhla', 'hl2bodyvr', 'hl2vr'],

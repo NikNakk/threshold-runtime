@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: BSL-1.0
+# SPDX-License-Identifier: MIT
 # Copyright 2026, Nick Kennedy
 """Build a NEW read-only-input flat library search directory for an isolated root."""
 import argparse

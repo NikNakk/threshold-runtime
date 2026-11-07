@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: BSL-1.0
+// SPDX-License-Identifier: MIT
 // Copyright 2026, Nick Kennedy
 // Real Linux socket shim and loopback TCP; no game, Steam or OpenXR required.
 #include <assert.h>

@@ -1,4 +1,4 @@
-// Copyright 2026 Nick Kennedy. SPDX-License-Identifier: BSL-1.0
+// Copyright 2026 Nick Kennedy. SPDX-License-Identifier: MIT
 // Guest XR_KHR_opengl_es_enable over host XR_KHR_metal_enable. See gles_metal.h.
 //
 // The guest's GLES is Klepton's ANGLE (Metal backend). Each runtime-owned

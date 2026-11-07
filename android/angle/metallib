@@ -1,5 +1,5 @@
 #!/bin/sh
-# Copyright 2026 Nick Kennedy. SPDX-License-Identifier: BSL-1.0
+# Copyright 2026 Nick Kennedy. SPDX-License-Identifier: MIT
 # Stand-in for Xcode's 'metallib'; see ./metal.
 set -e
 prebuilt="${QXR_ANGLE_PREBUILT:-$HOME/Code/chromium/src/out/mac-webxr/gen/angle}"

@@ -1,4 +1,4 @@
-// Copyright 2026 Nick Kennedy. SPDX-License-Identifier: BSL-1.0
+// Copyright 2026 Nick Kennedy. SPDX-License-Identifier: MIT
 #include "bridge.h"
 typedef void *jobject;
 #define XR_USE_PLATFORM_ANDROID

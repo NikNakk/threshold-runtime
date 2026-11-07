@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: BSL-1.0
+# SPDX-License-Identifier: MIT
 # Copyright 2026, Nick Kennedy
 """Create a NEW APFS copy-on-write Alyx root; never write through source links.
 No full-copy fallback or deletion of existing output. Existing game files are

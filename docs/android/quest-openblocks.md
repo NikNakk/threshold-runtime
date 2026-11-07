@@ -10,7 +10,7 @@ public generic OpenXR APK and no Meta entitlement gate. Its
 | Release | [0.11.1](https://github.com/icosa-foundation/open-blocks/releases/tag/0.11.1), source `cd138d95` |
 | APK | `OpenBlocks_OpenXR_0.11.1.apk`, 188,711,599 bytes, sha256 `ced63e5f…44c8` (matches GitHub's digest) |
 | Package / version | `foundation.icosa.openblocks` / 110010 |
-| Pin | [quest-host/openblocks-0.11.1.json](../quest-host/openblocks-0.11.1.json) |
+| Pin | [android/openblocks-0.11.1.json](../../android/openblocks-0.11.1.json) |
 
 Native libraries beyond Open Brush's set: `libdraco_unity` (mesh compression),
 `libNativeSpatial`, `libovrplatformloader` (Meta Platform SDK loader) and
@@ -19,11 +19,11 @@ Native libraries beyond Open Brush's set: `libdraco_unity` (mesh compression),
 ## Commands
 
 ```sh
-python3 quest-host/prepare-openbrush.py --pin quest-host/openblocks-0.11.1.json \
+python3 android/prepare-openbrush.py --pin android/openblocks-0.11.1.json \
   --apk workspace/quest-apks/OpenBlocks_OpenXR_0.11.1.apk \
   --output workspace/quest-apps/openblocks-0.11.1
-python3 quest-host/run-render.py --output runs/quest-openblocks-0.11.1-startup-1 \
-  --pin quest-host/openblocks-0.11.1.json --app-root workspace/quest-apps/openblocks-0.11.1 \
+python3 android/run-render.py --output runs/quest-openblocks-0.11.1-startup-1 \
+  --pin android/openblocks-0.11.1.json --app-root workspace/quest-apps/openblocks-0.11.1 \
   --apk workspace/quest-apks/OpenBlocks_OpenXR_0.11.1.apk --app-frames 600
 ```
 
@@ -96,8 +96,8 @@ calibration, never changes the installed LaunchAgent, refuses an offscreen
 fallback, and stops after `--duration` seconds or on Ctrl+C.
 
 ```sh
-python3 quest-host/run-headset.py --pin quest-host/openblocks-0.11.1.json --dry-run
-python3 quest-host/run-headset.py --pin quest-host/openblocks-0.11.1.json
+python3 android/run-headset.py --pin android/openblocks-0.11.1.json --dry-run
+python3 android/run-headset.py --pin android/openblocks-0.11.1.json
 ```
 
 Open Blocks enables Unity's Oculus Touch Controller Profile (plus the PICO 4

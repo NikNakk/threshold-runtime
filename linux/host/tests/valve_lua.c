@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: BSL-1.0
+// SPDX-License-Identifier: MIT
 // Copyright 2026, Nick Kennedy
 // Explicitly invoked, headless test of the owner's Valve Lua shared library.
 // No engine entry point, OpenVR, Steam bridge or game-specific text repair.

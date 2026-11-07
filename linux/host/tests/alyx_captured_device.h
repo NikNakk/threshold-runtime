@@ -1,5 +1,5 @@
 // Copyright 2026, Nick Kennedy
-// SPDX-License-Identifier: BSL-1.0
+// SPDX-License-Identifier: MIT
 // Exact fifth user run request, decoded from observational logs against vk.xml.
 // No game bytes or disassembly; portability and optional profile additions are not in this capture.
 #include <vulkan/vulkan.h>

@@ -1,4 +1,4 @@
-// Copyright 2026 Nick Kennedy. SPDX-License-Identifier: BSL-1.0
+// Copyright 2026 Nick Kennedy. SPDX-License-Identifier: MIT
 // Numeric ANGLE/Metal sRGB controls test, also built as an Android ABI fixture.
 #include <EGL/egl.h>
 #include <EGL/eglext.h>

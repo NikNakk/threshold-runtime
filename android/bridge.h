@@ -1,4 +1,4 @@
-// Copyright 2026 Nick Kennedy. SPDX-License-Identifier: BSL-1.0
+// Copyright 2026 Nick Kennedy. SPDX-License-Identifier: MIT
 #ifndef QUEST_XR_BRIDGE_H
 #define QUEST_XR_BRIDGE_H
 #define XR_NO_PROTOTYPES

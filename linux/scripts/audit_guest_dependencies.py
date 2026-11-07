@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Copyright 2026, Nick Kennedy
-# SPDX-License-Identifier: BSL-1.0
+# SPDX-License-Identifier: MIT
 """Audit DT_NEEDED across all prepared ELF inputs; this does not execute them.
 Uses Klepton's explicit shim list as the source for expected missing files.
 Relocation/constructor tests are still needed to establish import compatibility.

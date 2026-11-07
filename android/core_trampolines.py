@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Copyright 2026 Nick Kennedy. SPDX-License-Identifier: BSL-1.0
+# Copyright 2026 Nick Kennedy. SPDX-License-Identifier: MIT
 """Generate direct-import trampolines for OpenXR 1.0 core commands.
 
 Some guests (SourceVR's libvrxr) link core xr* functions directly from

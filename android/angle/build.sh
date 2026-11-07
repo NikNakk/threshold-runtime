@@ -1,5 +1,5 @@
 #!/bin/sh
-# Copyright 2026 Nick Kennedy. SPDX-License-Identifier: BSL-1.0
+# Copyright 2026 Nick Kennedy. SPDX-License-Identifier: MIT
 # Build patched ANGLE libEGL/libGLESv2 dylibs for quest-host GLES from the
 # existing Chromium checkout, into their own output directory, after applying
 # this directory's *.patch files to ANGLE (each skipped once already applied):

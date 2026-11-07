@@ -1,4 +1,4 @@
-// Copyright 2026 Nick Kennedy. SPDX-License-Identifier: BSL-1.0
+// Copyright 2026 Nick Kennedy. SPDX-License-Identifier: MIT
 // A NativeActivity app (SourceVR's liblauncher) through Klepton's native door.
 // The guest owns its frame loop; this turns the activity looper for a set time
 // (or until Ctrl-C) and reports. The engine environment comes from <root>/quest-env, which

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Copyright 2026, Nick Kennedy
-# SPDX-License-Identifier: BSL-1.0
+# SPDX-License-Identifier: MIT
 """Run both real wrappers with inert driver/host fixtures and binary log bytes.
 Usage: test_launch_log_bytes.py /path/to/tools/macos/run-vulkan-backend.py
 No Vulkan, Steam, OpenXR, game or hardware is loaded.
