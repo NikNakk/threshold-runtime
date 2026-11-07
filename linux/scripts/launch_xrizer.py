@@ -44,7 +44,7 @@ def positive_memory(value):
     return number
 parser.add_argument('--memory-mb',type=positive_memory,
                     help='guest RAM budget in MiB; default is host physical RAM (runtime caps overrides to host RAM)')
-parser.add_argument('--timeout',type=int,default=120)
+parser.add_argument('--timeout',type=int,default=120,help='seconds before the game is stopped; 0 for no limit')
 parser.add_argument('--dry-run',action='store_true')
 parser.add_argument('--refresh-rate',type=int,choices=[90,120],
                     help='ask Monado for this display rate at session start (XR_FB_display_refresh_rate); needs an xrizer build with XRIZER_DISPLAY_REFRESH_RATE')
@@ -52,7 +52,7 @@ parser.add_argument('--fidelity-table',type=Path,
                     help="vr_fidelity_levels_override.csv to use for this run only; the game root's own table is put back at exit")
 parser.add_argument('engine_args',nargs=argparse.REMAINDER)
 args=parser.parse_args()
-assert args.timeout>0
+assert args.timeout>=0
 for name in ['root','libs','host','xrizer','openxr_loader']:
     setattr(args,name,getattr(args,name).resolve(strict=True))
 args.output=args.output.resolve()
@@ -136,6 +136,16 @@ settings={
 # remain stripped. Include it in the manifest so a capture proves it was set.
 if os.environ.get('KL_TRACE_CONDDUMP') in ('0', '1'):
  settings['KL_TRACE_CONDDUMP']=os.environ['KL_TRACE_CONDDUMP']
+if 'KL_FAULT_WAIT' in os.environ:
+ if os.environ['KL_FAULT_WAIT'] not in ('0', '1'):
+  parser.error('KL_FAULT_WAIT must be 0 or 1')
+ settings['KL_FAULT_WAIT']=os.environ['KL_FAULT_WAIT']
+if 'KL_FAULT_PEEK' in os.environ:
+ try: fault_peek=int(os.environ['KL_FAULT_PEEK'])
+ except ValueError: parser.error('KL_FAULT_PEEK must be an integer from 16 to 512')
+ if not 16<=fault_peek<=512 or fault_peek%16:
+  parser.error('KL_FAULT_PEEK must be a multiple of 16 from 16 to 512')
+ settings['KL_FAULT_PEEK']=str(fault_peek)
 if args.refresh_rate:settings['XRIZER_DISPLAY_REFRESH_RATE']=str(args.refresh_rate)
 command=['python3',str(backend),'--driver',args.driver,'--output',str(args.output/'backend')]
 if args.icd:command+=['--icd',str(args.icd.resolve(strict=True))]
@@ -188,7 +198,7 @@ try:
  with (args.output/'launcher.log').open('w') as log:
   child=subprocess.Popen(command,cwd=args.root,env=env,stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
   try:
-   code=child.wait(timeout=args.timeout)
+   code=child.wait(timeout=args.timeout or None)
   except (subprocess.TimeoutExpired,KeyboardInterrupt) as error:
    os.killpg(child.pid,signal.SIGTERM)
    try:child.wait(timeout=5)

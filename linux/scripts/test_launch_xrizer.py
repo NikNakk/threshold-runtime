@@ -48,6 +48,18 @@ class NativeRuntimeDirectoryTest(unittest.TestCase):
                                '--memory-mb','16384']
                     run = subprocess.run(command, env=env, capture_output=True, text=True, check=True)
                     settings = json.loads(run.stdout)['environment']
+                    self.assertNotIn('KL_FAULT_WAIT',settings)
+                    self.assertNotIn('KL_FAULT_PEEK',settings)
+                    diagnostic_env={**env,'KL_FAULT_WAIT':'1','KL_FAULT_PEEK':'512'}
+                    diagnostic=subprocess.run(command,env=diagnostic_env,capture_output=True,text=True,check=True)
+                    diagnostic_settings=json.loads(diagnostic.stdout)['environment']
+                    self.assertEqual(diagnostic_settings['KL_FAULT_WAIT'],'1')
+                    self.assertEqual(diagnostic_settings['KL_FAULT_PEEK'],'512')
+                    for key,value in [('KL_FAULT_WAIT','yes'),('KL_FAULT_PEEK','15'),
+                                      ('KL_FAULT_PEEK','513'),('KL_FAULT_PEEK','17'),('KL_FAULT_PEEK','many')]:
+                        rejected=subprocess.run(command,env={**env,key:value},capture_output=True,text=True)
+                        self.assertEqual(rejected.returncode,2)
+                        self.assertFalse(output.exists())
                     self.assertEqual(settings['KL_MEM_TOTAL_MB'],'16384')
                     self.assertEqual(settings['XRIZER_API_TRACE'],'')
                     alternate=root/'optimized.dylib';alternate.write_bytes(b'inert optimized fixture')
