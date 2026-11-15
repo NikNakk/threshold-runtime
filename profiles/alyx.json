@@ -24,23 +24,68 @@
     }
   },
   "parameters": {
-    "fidelity": {"type": "int", "default": 5, "choices": [0, 1, 2, 3, 4, 5, 6], "help": "fixed fidelity level"},
-    "volume": {"type": "float", "default": null, "min": 0, "max": 1, "help": "game master volume for this run"}
+    "fidelity": {
+      "type": "int",
+      "default": 5,
+      "choices": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "help": "fixed fidelity level"
+    },
+    "volume": {
+      "type": "float",
+      "default": null,
+      "min": 0,
+      "max": 1,
+      "help": "game master volume for this run"
+    }
   },
   "linux": {
     "root": "${workspace}/workspace/alyx-native-game-root",
     "libs": "${workspace}/workspace/alyx-native-guest-libs-runtime",
     "arguments": [
-      "-vr", "-steam", "-vulkan", "-nowindow", "-console",
+      "-vr",
+      "-steam",
+      "-vulkan",
+      "-nowindow",
+      "-console",
       "-vulkan_disable_ext_dynamic_state_3",
-      "+vr_fidelity_level_spew", "1", "+map", "startup",
-      "+vr_fdm_offset", "1", "-novid", "+vr_fidelity_level_auto", "0",
-      "+vr_fidelity_level", "${param.fidelity}", "-msaa", "2", "+vr_msaa", "2",
-      "+vr_fdm", "1", "+vr_render_subsampled_depth", "1",
-      "+vr_symmetric_fov", "0"
+      "+vr_fidelity_level_spew",
+      "1",
+      "+map",
+      "startup",
+      "+vr_fdm_offset",
+      "1",
+      "-novid",
+      "+vr_fidelity_level_auto",
+      "0",
+      "+vr_fidelity_level",
+      "${param.fidelity}",
+      "-msaa",
+      "2",
+      "+vr_msaa",
+      "2",
+      "+vr_fdm",
+      "1",
+      "+vr_render_subsampled_depth",
+      "1",
+      "+vr_symmetric_fov",
+      "0"
     ],
     "optional_arguments": [
-      {"parameter": "volume", "arguments": ["+volume", "${param.volume}"]}
+      {
+        "parameter": "volume",
+        "arguments": [
+          "+volume",
+          "${param.volume}"
+        ]
+      }
     ]
   },
   "environment": {
@@ -84,7 +129,9 @@
     "KL_VK_SAMPLE_LOCATIONS_COMPAT": "1",
     "ALYX_RESULT_FILE": "${run}/engine-result.log"
   },
-  "directories": ["${run}/client-timing"],
+  "directories": [
+    "${run}/client-timing"
+  ],
   "monado": {
     "requires": {
       "VK_DRIVER_FILES": "${workspace}/build/kk-integration/src/kosmickrisp/vulkan/kosmickrisp_mesa_devenv_icd.aarch64.json",
@@ -98,16 +145,42 @@
       "KK_BATCH_TIMESTAMP_RESOLVES": "1",
       "PSVR2_SENSE_6DOF": "1"
     },
-    "mirror": ["XRT_MACOS_PRESENTER", "XRT_COMPOSITOR_COMPUTE", "XRT_MACOS_COMPOSITOR_PRIVATE_SCRATCH",
-               "XRT_MACOS_WSI_PASSTHROUGH", "XRT_MACOS_REFRESH_RATE_HZ", "PSVR2_CAMERA_STREAMS",
-               "U_PACING_APP_USE_MIN_FRAME_PERIOD"]
+    "mirror": [
+      "XRT_MACOS_PRESENTER",
+      "XRT_COMPOSITOR_COMPUTE",
+      "XRT_MACOS_COMPOSITOR_PRIVATE_SCRATCH",
+      "XRT_MACOS_WSI_PASSTHROUGH",
+      "XRT_MACOS_REFRESH_RATE_HZ",
+      "PSVR2_CAMERA_STREAMS",
+      "U_PACING_APP_USE_MIN_FRAME_PERIOD"
+    ]
   },
   "requires_processes": [
-    {"name": "steam_osx", "problem": "Steam is not running; start macOS Steam and sign in"}
+    {
+      "name": "steam_osx",
+      "problem": "Steam is not running; start macOS Steam and sign in"
+    }
   ],
   "exclusive_process": "alyx_host",
-  "restore_files": ["${linux.root}/game/hlvr/cfg/machine_convars_vr.vcfg"],
+  "restore_files": [
+    "${linux.root}/game/hlvr/cfg/machine_convars_vr.vcfg"
+  ],
   "record_session": true,
   "file_limit": 8192,
-  "after_run": ["python3", "${workspace}/tools/play_report.py", "${run}"]
+  "after_run": [
+    "python3",
+    "${runtime}/launch/run_report.py",
+    "${run}"
+  ],
+  "report_reference": {
+    "label": "31 October 29-minute session (runs/query-compat-long-20261031-162056, docs/query-compat-performance.md in alyx-native), after its first minute",
+    "game_fps": 84.13,
+    "interval_p95_ms": 17.67,
+    "interval_p99_ms": 23.17,
+    "gpu_p50_ms": 9.17,
+    "gpu_p95_ms": 13.16,
+    "gpu_over_refresh_pct": 18.8,
+    "fresh_fps": 67.2,
+    "reuse_pct": 23.9
+  }
 }

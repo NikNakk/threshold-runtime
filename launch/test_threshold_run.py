@@ -73,6 +73,7 @@ class Fixture:
         self.patches = [mock.patch.object(tr, 'MONADO', monado), mock.patch.object(tr, 'MONADO_AGENT', self.agent),
                         mock.patch.object(tr, 'MONADO_LOGS', self.dir / 'logs'),
                         mock.patch.object(tr, 'running', lambda name: False),
+                        mock.patch.object(tr, 'monado_services', lambda: []),
                         mock.patch.object(tr, 'host_memory_mb', lambda: 4096),
                         mock.patch.dict(os.environ, {'THRESHOLD_WORKSPACE': str(self.ws),
                                                      'THRESHOLD_PROFILES': str(self.profiles),

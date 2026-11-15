@@ -145,6 +145,16 @@ def monado_ipc_dir(env):
     return str(HOME / 'Library/Caches/monado')
 
 
+def monado_services():
+    """(pid, executable) for each running monado-service."""
+    found = []
+    for pid in subprocess.run(['/usr/bin/pgrep', '-x', 'monado-service'], capture_output=True, text=True).stdout.split():
+        path = subprocess.run(['/bin/ps', '-o', 'comm=', '-p', pid], capture_output=True, text=True).stdout.strip()
+        if path:
+            found.append((pid, path))
+    return found
+
+
 def check_installed_monado(profile, problems, facts):
     runtime_json = MONADO / 'share/openxr/1/openxr_monado.json'
     service = MONADO / 'bin/monado-service'
@@ -163,9 +173,8 @@ def check_installed_monado(profile, problems, facts):
         if service_env.get(key) != value:
             problems.append(f'installed service has {key}={service_env.get(key, "(unset)")}; '
                             f'{profile["title"]} needs {value}')
-    for pid in subprocess.run(['/usr/bin/pgrep', '-x', 'monado-service'], capture_output=True, text=True).stdout.split():
-        path = subprocess.run(['/bin/ps', '-o', 'comm=', '-p', pid], capture_output=True, text=True).stdout.strip()
-        if path and Path(path).resolve() != service.resolve():
+    for pid, path in monado_services():
+        if Path(path).resolve() != service.resolve():
             problems.append(f'another Monado service holds the headset: {pid} {path}')
 
 

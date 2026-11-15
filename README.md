@@ -48,6 +48,48 @@ make -C android check -j6
 
 See [linux/README.md](linux/README.md) and [android/README.md](android/README.md).
 
+## Running applications
+
+Each application is a profile, `profiles/<id>.json`, and one command runs any of them on the
+installed Monado service:
+
+```sh
+bin/threshold-run --list                       # profiles, and whether their components exist
+bin/threshold-run alyx --dry-run               # checks and launch plan; starts nothing
+bin/threshold-run sourcevr --set scale=60      # run; parameters with --set
+bin/threshold-run alyx --components previous -- +load quick   # app arguments only after --
+```
+
+A profile (schema `threshold-runtime/app-profile-1`) gives the guest type (`linux` or
+`android`), its components and alternative `component_sets`, `parameters`, `environment`,
+arguments, the installed Monado settings it needs (`monado.requires`) and copies into the app
+(`monado.mirror`), files to restore after the run, processes it needs, and whether to record
+the session. Values can use `${workspace}`, `${runtime}`, `${home}`, `${run}`,
+`${component.NAME}`, `${param.NAME}`, `${env.NAME:-default}`, `${monado.runtime_json}`,
+`${monado.ipc_dir}` and `${vulkan.loader}`.
+
+Everything from a run goes into one folder (default `<workspace>/runs/<id>-<UTC time>`):
+`game.log`, `run.json` (components with hashes, environment, command, result), the session
+recording, hard links to the service's timing traces and the service log for the run.
+`--status-file PATH` appends JSON-lines events (`started`, `stopping`, `exited` with
+`exit_code`, `signal`, `stopped_by` and `crashed`; `problems` when checks fail), which is how
+Threshold XR follows a launch. `launch/run_report.py RUN` summarises frame timing, against the
+profile's `report_reference` when it has one.
+
+Profiles: `alyx` (the same environment and arguments as alyx-native's `./play`, which now calls
+it), `sourcevr`, `openbrush` and `openblocks` (the Quest pins in `android/`; the render scale is
+set client-side with `OXR_VIEWPORT_SCALE_PERCENTAGE`). Tests:
+`python3 launch/test_threshold_run.py` and `launch/test_run_report.py`.
+
+### What still comes from alyx-native
+
+Builds, app trees, APKs, the Alyx game root and runs live in the workspace
+(`THRESHOLD_WORKSPACE`, default `~/Code/alyx-native`), so profiles point into it. Code that still
+reaches into it: `android/run-headset.py` (the older Quest headset path) starts its temporary
+Monado service with alyx-native's `kk-tests/with-matching-monado-headset.py`, and
+`android/run-render.py` uses a script from the Monado checkout in the workspace. The Quest
+profiles replace `run-headset.py` once they have run on the headset.
+
 ## Licence
 
 MIT, see [LICENSE](LICENSE). Files with their own notices keep them.
