@@ -1,0 +1,59 @@
+{
+  "schema": "threshold-runtime/app-profile-1",
+  "id": "openblocks",
+  "title": "Open Blocks",
+  "subtitle": "Open Blocks 0.11.1 OpenXR (Quest) build on KosmicKrisp",
+  "system_image": "cube",
+  "guest": "android",
+  "components": {
+    "host": "${workspace}/build/quest-mvp/quest_host",
+    "kk_icd": "${workspace}/build/kk-integration/src/kosmickrisp/vulkan/kosmickrisp_mesa_devenv_icd.aarch64.json",
+    "openxr_loader": "/usr/local/lib/libopenxr_loader.dylib"
+  },
+  "parameters": {
+    "scale": {
+      "type": "int",
+      "default": 50,
+      "min": 20,
+      "max": 100,
+      "help": "render scale percentage (OXR_VIEWPORT_SCALE_PERCENTAGE)"
+    }
+  },
+  "android": {
+    "pin": "${runtime}/android/openblocks-0.11.1.json",
+    "app_root": "${workspace}/workspace/quest-apps/openblocks-0.11.1",
+    "apk": "${workspace}/workspace/quest-apks/OpenBlocks_OpenXR_0.11.1.apk",
+    "loader": "${component.openxr_loader}",
+    "files": [
+      "${android.app_root}/lib/arm64-v8a/libmain.so"
+    ]
+  },
+  "environment": {
+    "VK_DRIVER_FILES": "${component.kk_icd}",
+    "KL_VULKAN_LIBRARY": "${vulkan.loader}",
+    "KL_VK_STRICT": "1",
+    "KL_VK_ASYNC_PIPELINES": "0",
+    "QXR_APP_FRAMES": "0",
+    "QXR_APP_SECONDS": "0",
+    "QXR_APP_INSPECT": "0",
+    "QXR_REMOTE_INPUT": "0",
+    "XRT_MACOS_CLIENT_COMPOSITOR": "0",
+    "XRT_LOG": "info",
+    "OXR_VIEWPORT_SCALE_PERCENTAGE": "${param.scale}",
+    "PSVR2_TIMING_TRACE": "1",
+    "PSVR2_TIMING_TRACE_DIR": "${run}/client-timing"
+  },
+  "directories": [
+    "${run}/client-timing"
+  ],
+  "monado": {
+    "requires": {
+      "PSVR2_SENSE_6DOF": "1",
+      "PSVR2_CAMERA_STREAMS": "1"
+    },
+    "mirror": [
+      "XRT_MACOS_REFRESH_RATE_HZ"
+    ]
+  },
+  "exclusive_process": "quest_host"
+}

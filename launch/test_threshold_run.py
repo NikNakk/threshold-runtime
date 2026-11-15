@@ -1,0 +1,266 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright 2026, Nick Kennedy
+"""Tests for threshold-run with a fake workspace, a fake installed Monado and a stub host.
+
+  python3 launch/test_threshold_run.py
+"""
+import contextlib
+import hashlib
+import importlib.util
+import io
+import json
+import os
+from pathlib import Path
+import plistlib
+import shutil
+import signal
+import subprocess
+import tempfile
+import unittest
+from unittest import mock
+
+HERE = Path(__file__).resolve().parent
+spec = importlib.util.spec_from_file_location('threshold_run', HERE / 'threshold_run.py')
+tr = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(tr)
+
+STUB = r'''#!/bin/sh
+# A host that records how it was started, then behaves as $STUB_MODE says.
+echo started > "$STUB_MARKER"
+env | LC_ALL=C sort > "$STUB_MARKER.env"
+for a in "$@"; do printf '%s\n' "$a"; done > "$STUB_MARKER.args"
+case "$STUB_MODE" in
+  segv) kill -SEGV $$ ;;
+  stubborn) trap '' TERM; sleep 30 ;;
+  sleep) sleep 30 ;;
+  fault) echo "[klepton] fault: guest died" ;;
+esac
+exit 0
+'''
+
+
+class Fixture:
+    def __init__(self):
+        self.dir = Path(tempfile.mkdtemp(prefix='threshold-run-test-'))
+        self.ws = self.dir / 'workspace'
+        (self.ws / 'runs').mkdir(parents=True)
+        self.profiles = self.dir / 'profiles'
+        self.profiles.mkdir()
+        self.host = self.dir / 'fakehost'
+        self.host.write_text(STUB)
+        self.host.chmod(0o755)
+        self.marker = self.dir / 'marker'
+        root = self.ws / 'game'
+        (root / 'cfg').mkdir(parents=True)
+        (root / 'clone-manifest.json').write_text('{}')
+        (root / 'cfg/settings.cfg').write_text('original')
+        libs = self.ws / 'libs'
+        libs.mkdir()
+        (libs / 'libraries.json').write_text('{}')
+        # Fake installed Monado: matching tags, a LaunchAgent with settings.
+        monado = self.dir / 'monado'
+        (monado / 'bin').mkdir(parents=True)
+        (monado / 'lib').mkdir()
+        (monado / 'share/openxr/1').mkdir(parents=True)
+        for f in (monado / 'bin/monado-service', monado / 'lib/libopenxr_monado.dylib'):
+            f.write_bytes(b'xx\0v25.1.0-1-gabcdef1\0yy')
+        (monado / 'share/openxr/1/openxr_monado.json').write_text(
+            json.dumps({'runtime': {'library_path': '../../../lib/libopenxr_monado.dylib'}}))
+        self.agent = self.dir / 'agent.plist'
+        self.agent.write_bytes(plistlib.dumps({'EnvironmentVariables': {
+            'XRT_MACOS_PRESENTER': 'wsi', 'PSVR2_SENSE_6DOF': '1', 'XRT_MACOS_REFRESH_RATE_HZ': '90'}}))
+        self.patches = [mock.patch.object(tr, 'MONADO', monado), mock.patch.object(tr, 'MONADO_AGENT', self.agent),
+                        mock.patch.object(tr, 'MONADO_LOGS', self.dir / 'logs'),
+                        mock.patch.object(tr, 'running', lambda name: False),
+                        mock.patch.object(tr, 'host_memory_mb', lambda: 4096),
+                        mock.patch.dict(os.environ, {'THRESHOLD_WORKSPACE': str(self.ws),
+                                                     'THRESHOLD_PROFILES': str(self.profiles),
+                                                     'STUB_MARKER': str(self.marker)})]
+        for p in self.patches:
+            p.start()
+
+    def profile(self, **overrides):
+        p = {'schema': tr.SCHEMA, 'id': 'demo', 'title': 'Demo', 'guest': 'linux',
+             'components': {'host': str(self.host)},
+             'parameters': {'level': {'type': 'int', 'default': 3, 'choices': [1, 2, 3]},
+                            'volume': {'type': 'float', 'default': None, 'min': 0, 'max': 1}},
+             'linux': {'root': '${workspace}/game', 'libs': '${workspace}/libs',
+                       'arguments': ['+level', '${param.level}'],
+                       'optional_arguments': [{'parameter': 'volume', 'arguments': ['+volume', '${param.volume}']}]},
+             'environment': {'DEMO_LIB': '${component.host}', 'DEMO_RUN': '${run}/x',
+                             'DEMO_DEFAULT': '${env.DEMO_UNSET:-fallback}', 'STUB_MODE': '${env.STUB_MODE_WANTED:-}'},
+             'monado': {'requires': {'XRT_MACOS_PRESENTER': 'wsi'}, 'mirror': ['XRT_MACOS_REFRESH_RATE_HZ']},
+             'restore_files': ['${linux.root}/cfg/settings.cfg'], 'record_session': True}
+        p.update(overrides)
+        (self.profiles / f"{p['id']}.json").write_text(json.dumps(p))
+        return p
+
+    def run(self, *argv, mode=''):
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.dict(os.environ, {'STUB_MODE_WANTED': mode}), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
+                mock.patch('sys.stdin', io.StringIO('')):
+            try:
+                code = tr.main(list(argv))
+            except SystemExit as e:
+                code = e.code
+        return code, out.getvalue(), err.getvalue()
+
+    def close(self):
+        for p in reversed(self.patches):
+            p.stop()
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+
+class ThresholdRun(unittest.TestCase):
+    def setUp(self):
+        self.f = Fixture()
+        self.f.profile()
+
+    def tearDown(self):
+        # Restore default signal handlers the runs installed.
+        for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            signal.signal(sig, signal.SIG_DFL if sig != signal.SIGINT else signal.default_int_handler)
+        self.f.close()
+
+    def test_dry_run_never_starts_the_host_wherever_it_is(self):
+        for argv in (['demo', '--dry-run'], ['--dry-run', 'demo'], ['demo', '--set', 'level=2', '--dry-run'],
+                     ['demo', '--dry-run', '--', '+map', 'x']):
+            code, out, err = self.f.run(*argv)
+            self.assertEqual(code, 0, argv)
+            self.assertFalse(self.f.marker.exists(), f'host started for {argv}')
+            self.assertIn('Checks passed', err)
+
+    def test_arguments_only_after_double_dash(self):
+        code, out, _ = self.f.run('demo', '--dry-run', '--', '--dry-run', '+map', 'x')
+        plan = json.loads(out)
+        self.assertEqual(plan['command'][-3:], ['--dry-run', '+map', 'x'])
+        code, out, _ = self.f.run('demo', '--dry-run')
+        self.assertEqual(json.loads(out)['command'][-2:], ['+level', '3'])
+
+    def test_plan_environment(self):
+        with mock.patch.dict(os.environ, {'KK_SECRET_DRIVER': 'x', 'XRT_SOMETHING': 'y', 'PATH': '/bin'}):
+            _, out, _ = self.f.run('demo', '--dry-run', '--set', 'volume=0.25', '--env', 'EXTRA=1')
+            plan = json.loads(out)
+            env = plan['environment']
+            self.assertEqual(env['DEMO_LIB'], str(self.f.host.resolve()))
+            self.assertTrue(env['DEMO_RUN'].endswith('/x'))
+            self.assertEqual(env['DEMO_DEFAULT'], 'fallback')
+            self.assertEqual(env['XRT_MACOS_REFRESH_RATE_HZ'], '90')   # mirrored from the service
+            self.assertTrue(env['XRT_SESSION_RECORD_DIR'].endswith('/session'))
+            self.assertEqual(env['EXTRA'], '1')
+            self.assertEqual(plan['command'][-4:], ['+level', '3', '+volume', '0.25'])
+            inherited = tr.inherited_environment(dict(os.environ))
+            self.assertNotIn('KK_SECRET_DRIVER', inherited)
+            self.assertNotIn('XRT_SOMETHING', inherited)
+            self.assertEqual(inherited['PATH'], '/bin')
+
+    def test_parameter_validation(self):
+        code, _, err = self.f.run('demo', '--dry-run', '--set', 'level=9')
+        self.assertEqual(code, 2)
+        self.assertIn('not one of', err)
+        code, _, err = self.f.run('demo', '--dry-run', '--set', 'nope=1')
+        self.assertEqual(code, 2)
+
+    def test_problems_stop_the_run(self):
+        self.f.profile(monado={'requires': {'XRT_MACOS_PRESENTER': 'native'}})
+        status = self.f.dir / 'status.jsonl'
+        code, _, err = self.f.run('demo', '--status-file', str(status))
+        self.assertEqual(code, 2)
+        self.assertIn('needs native', err)
+        self.assertFalse(self.f.marker.exists())
+        self.assertEqual(json.loads(status.read_text().splitlines()[-1])['event'], 'problems')
+
+    def test_normal_run(self):
+        status = self.f.dir / 'status.jsonl'
+        cfg = self.f.ws / 'game/cfg/settings.cfg'
+        out_dir = (self.f.ws / 'runs/one').resolve()
+        code, out, _ = self.f.run('demo', '--output', str(out_dir), '--status-file', str(status), '--', '+map', 'x')
+        self.assertEqual(code, 0)
+        self.assertTrue(self.f.marker.exists())
+        args = (self.f.dir / 'marker.args').read_text().split('\n')
+        self.assertEqual(args[:2], ['--run-constrained', '--libdir'])
+        self.assertIn('+map', args)
+        events = [json.loads(l)['event'] for l in status.read_text().splitlines()]
+        self.assertEqual(events, ['started', 'exited'])
+        record = json.loads((out_dir / 'run.json').read_text())
+        self.assertEqual((record['exit_code'], record['crashed']), (0, False))
+        self.assertTrue(record['files_restored'])
+        self.assertEqual(cfg.read_text(), 'original')
+        self.assertTrue((out_dir / 'config/fonts.conf').is_file())
+        self.assertTrue((out_dir / 'session').is_dir())
+        child_env = (self.f.dir / 'marker.env').read_text()
+        self.assertIn(f'VERANTYX_GUEST_HOME={out_dir}/state/guest-home', child_env)
+
+    def test_crash_by_signal(self):
+        status = self.f.dir / 'status.jsonl'
+        code, _, _ = self.f.run('demo', '--output', str(self.f.ws / 'runs/two'), '--status-file', str(status),
+                                mode='segv')
+        self.assertEqual(code, 128 + signal.SIGSEGV)
+        last = json.loads(status.read_text().splitlines()[-1])
+        self.assertEqual((last['signal'], last['crashed']), (signal.SIGSEGV, True))
+
+    def test_guest_fault_marker_is_a_crash(self):
+        code, _, _ = self.f.run('demo', '--output', str(self.f.ws / 'runs/three'), mode='fault')
+        record = json.loads((self.f.ws / 'runs/three/run.json').read_text())
+        self.assertTrue(record['crashed'])
+
+    def test_timeout_escalates_to_kill(self):
+        code, _, _ = self.f.run('demo', '--output', str(self.f.ws / 'runs/four'), '--timeout', '1', mode='stubborn')
+        self.assertEqual(code, 124)
+        record = json.loads((self.f.ws / 'runs/four/run.json').read_text())
+        self.assertEqual(record['stopped_by'], 'timeout')
+        self.assertFalse(record['crashed'])
+
+    def test_component_sets_and_overrides(self):
+        other = self.f.dir / 'otherhost'
+        shutil.copy(self.f.host, other)
+        self.f.profile(component_sets={'alt': {'host': str(other)}})
+        _, out, _ = self.f.run('demo', '--dry-run', '--components', 'alt')
+        self.assertEqual(json.loads(out)['components']['host'], str(other.resolve()))
+        code, _, err = self.f.run('demo', '--dry-run', '--components', 'missing')
+        self.assertEqual(code, 2)
+
+    def test_android_pin_is_checked(self):
+        app = self.f.ws / 'app'
+        (app / 'lib/arm64-v8a').mkdir(parents=True)
+        (app / 'AndroidManifest.xml').write_text('<manifest package="org.example.app"/>')
+        (app / 'lib/arm64-v8a/libmain.so').write_text('x')
+        apk = self.f.ws / 'app.apk'
+        apk.write_bytes(b'apk')
+        pin = self.f.dir / 'pin.json'
+        pin.write_text(json.dumps({'package': 'org.example.app', 'target': 'demoapp', 'release': '1',
+                                   'sha256': hashlib.sha256(b'apk').hexdigest()}))
+        self.f.profile(id='quest', guest='android', linux=None,
+                       android={'pin': str(pin), 'app_root': str(app), 'apk': str(apk), 'loader': '/x/loader',
+                                'files': ['${android.app_root}/lib/arm64-v8a/libmain.so']},
+                       restore_files=[], record_session=False)
+        code, out, err = self.f.run('quest', '--dry-run')
+        self.assertEqual(code, 0, err)
+        command = json.loads(out)['command']
+        self.assertEqual(command[1:6], ['--loader', '/x/loader', '--unity-app', 'demoapp', str(app)])
+        apk.write_bytes(b'other')
+        code, out, err = self.f.run('quest', '--dry-run')
+        self.assertIn('does not match its pin', err)
+
+
+class RealProfiles(unittest.TestCase):
+    def test_every_profile_expands(self):
+        with mock.patch.dict(os.environ, {'THRESHOLD_PROFILES': str(HERE.parent / 'profiles')}):
+            profiles = tr.list_profiles()
+        self.assertTrue(profiles)
+        for profile in profiles:
+            with self.subTest(profile=profile['id']), tempfile.TemporaryDirectory() as tmp, \
+                    mock.patch.object(tr, 'running', lambda name: True), \
+                    mock.patch.object(tr, 'check_installed_monado', lambda p, problems, facts: None):
+                with mock.patch.dict(os.environ, {'THRESHOLD_PROFILES': str(HERE.parent / 'profiles')}):
+                    p = tr.load_profile(profile['id'])
+                    plan = tr.build_plan(p, Path(tmp) / 'run', {}, None, {}, {}, [], dict(os.environ))
+                self.assertTrue(plan['command'])
+                self.assertNotIn('${', json.dumps(plan['environment']))
+                self.assertNotIn('${', json.dumps(plan['command']))
+
+
+if __name__ == '__main__':
+    unittest.main()

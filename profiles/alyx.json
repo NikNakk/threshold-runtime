@@ -1,0 +1,113 @@
+{
+  "schema": "threshold-runtime/app-profile-1",
+  "id": "alyx",
+  "title": "Half-Life: Alyx",
+  "subtitle": "Native Linux ARM64 build on KosmicKrisp, application-directed gaze FDM",
+  "system_image": "visionpro",
+  "guest": "linux",
+  "openxr_application_name": "alyx_host",
+  "components": {
+    "host": "${workspace}/build/host-threshold-692340b/alyx_host",
+    "xrizer": "${workspace}/build/xrizer-macos-native-4e58bd3/release/libxrizer.dylib",
+    "kk_icd": "${workspace}/build/kk-integration/src/kosmickrisp/vulkan/kosmickrisp_mesa_devenv_icd.aarch64.json",
+    "openxr_loader": "${home}/Code/OpenXR-SDK/build/macos/src/loader/Release/libopenxr_loader.dylib"
+  },
+  "component_sets": {
+    "previous": {
+      "host": "${workspace}/build/host-query-compat-20261031/alyx_host",
+      "xrizer": "${workspace}/build/xrizer-integration-gaze/release/libxrizer.dylib"
+    },
+    "rebased": {
+      "host": "${workspace}/build/host-threshold-692340b-klepton-da9e31f/alyx_host",
+      "xrizer": "${workspace}/build/xrizer-macos-native-714306c/release/libxrizer.dylib",
+      "kk_icd": "${workspace}/build/kk-integration-20261115/src/kosmickrisp/vulkan/kosmickrisp_mesa_devenv_icd.aarch64.json"
+    }
+  },
+  "parameters": {
+    "fidelity": {"type": "int", "default": 5, "choices": [0, 1, 2, 3, 4, 5, 6], "help": "fixed fidelity level"},
+    "volume": {"type": "float", "default": null, "min": 0, "max": 1, "help": "game master volume for this run"}
+  },
+  "linux": {
+    "root": "${workspace}/workspace/alyx-native-game-root",
+    "libs": "${workspace}/workspace/alyx-native-guest-libs-runtime",
+    "arguments": [
+      "-vr", "-steam", "-vulkan", "-nowindow", "-console",
+      "-vulkan_disable_ext_dynamic_state_3",
+      "+vr_fidelity_level_spew", "1", "+map", "startup",
+      "+vr_fdm_offset", "1", "-novid", "+vr_fidelity_level_auto", "0",
+      "+vr_fidelity_level", "${param.fidelity}", "-msaa", "2", "+vr_msaa", "2",
+      "+vr_fdm", "1", "+vr_render_subsampled_depth", "1",
+      "+vr_symmetric_fov", "0"
+    ],
+    "optional_arguments": [
+      {"parameter": "volume", "arguments": ["+volume", "${param.volume}"]}
+    ]
+  },
+  "environment": {
+    "VK_DRIVER_FILES": "${component.kk_icd}",
+    "XRIZER_VULKAN_LIBRARY": "${vulkan.loader}",
+    "KL_VULKAN_LIBRARY": "${vulkan.loader}",
+    "MESA_KK_EXPERIMENTAL": "fdm,fdm_rate,tile_resolve,ms_input_fetch,stitch_passes,ds_resolve,async_pipelines",
+    "KK_NATIVE_BLEND": "1",
+    "KK_NATIVE_MSAA_ALPHA": "1",
+    "KK_FDM_DISCARD_DEPTH": "1",
+    "KK_FDM_OFFSET_PROBE": "1",
+    "KK_FDM_OFFSET_DEFER": "1",
+    "KK_GPU_QUEUE_PRIORITY": "-1",
+    "KK_WSI_DIRECT_ALPHA_ONE": "0",
+    "KK_WSI_DEFER_ENCODING": "0",
+    "KK_BATCH_TIMESTAMP_RESOLVES": "0",
+    "KK_QUEUE_TIMING": "0",
+    "OXR_DEBUG_FORCE_TIMELINE_SEMAPHORES": "1",
+    "XRT_MACOS_CLIENT_COMPOSITOR": "0",
+    "XRT_MACOS_CLIENT_GPU_HUNG_MS": "${env.XRT_MACOS_CLIENT_GPU_HUNG_MS:-30000}",
+    "XRT_COMPOSITOR_PREFERRED_IMAGE_COUNT": "3",
+    "XRT_MACOS_GPU_QUEUE_PRIORITY": "-1",
+    "XRT_MACOS_GPU_PASS_TIMING": "0",
+    "XRT_COMPOSITOR_FORCE_DEBUG_IMAGE": "0",
+    "SIMULATED_DESKTOP": "0",
+    "PSVR2_TIMING_TRACE": "1",
+    "PSVR2_TIMING_TRACE_DIR": "${run}/client-timing",
+    "XRIZER_VRCLIENT": "${component.xrizer}",
+    "XRIZER_OPENXR_LOADER": "${component.openxr_loader}",
+    "XRIZER_FDM_GAZE": "1",
+    "XRIZER_FDM_GAZE_MODE": "application",
+    "XRIZER_MACOS_TIMELINE_HANDOFF": "1",
+    "XRIZER_VULKAN_GPU_TIMING": "1",
+    "XRIZER_GPU_TIMING_TRACE": "${run}/xrizer-gpu.csv",
+    "XRIZER_API_TRACE": "${run}/xrizer-api.csv",
+    "XRIZER_FOVEATION_TRACE": "0",
+    "VERANTYX_REQUIRE_STEAM": "1",
+    "KL_VK_FOVEATION_TRACE": "1",
+    "KL_VK_FOVEATION_OBSERVE": "0",
+    "KL_VK_TIMELINE_COMPAT": "1",
+    "KL_VK_SAMPLE_LOCATIONS_COMPAT": "1",
+    "ALYX_RESULT_FILE": "${run}/engine-result.log"
+  },
+  "directories": ["${run}/client-timing"],
+  "monado": {
+    "requires": {
+      "VK_DRIVER_FILES": "${workspace}/build/kk-integration/src/kosmickrisp/vulkan/kosmickrisp_mesa_devenv_icd.aarch64.json",
+      "XRT_MACOS_PRESENTER": "wsi",
+      "XRT_COMPOSITOR_COMPUTE": "0",
+      "XRT_MACOS_COMPOSITOR_PRIVATE_SCRATCH": "1",
+      "XRT_MACOS_WSI_PASSTHROUGH": "0",
+      "XRT_MACOS_GFX_GPU_TIMESTAMPS": "1",
+      "KK_WSI_DIRECT_ALPHA_ONE": "1",
+      "KK_WSI_DEFER_ENCODING": "1",
+      "KK_BATCH_TIMESTAMP_RESOLVES": "1",
+      "PSVR2_SENSE_6DOF": "1"
+    },
+    "mirror": ["XRT_MACOS_PRESENTER", "XRT_COMPOSITOR_COMPUTE", "XRT_MACOS_COMPOSITOR_PRIVATE_SCRATCH",
+               "XRT_MACOS_WSI_PASSTHROUGH", "XRT_MACOS_REFRESH_RATE_HZ", "PSVR2_CAMERA_STREAMS",
+               "U_PACING_APP_USE_MIN_FRAME_PERIOD"]
+  },
+  "requires_processes": [
+    {"name": "steam_osx", "problem": "Steam is not running; start macOS Steam and sign in"}
+  ],
+  "exclusive_process": "alyx_host",
+  "restore_files": ["${linux.root}/game/hlvr/cfg/machine_convars_vr.vcfg"],
+  "record_session": true,
+  "file_limit": 8192,
+  "after_run": ["python3", "${workspace}/tools/play_report.py", "${run}"]
+}

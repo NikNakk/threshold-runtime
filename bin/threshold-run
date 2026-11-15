@@ -1,0 +1,3 @@
+#!/bin/sh
+# Start a guest application from its profile; see launch/threshold_run.py or --help.
+exec python3 "$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)/launch/threshold_run.py" "$@"
