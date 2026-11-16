@@ -93,3 +93,18 @@ profiles replace `run-headset.py` once they have run on the headset.
 ## Licence
 
 MIT, see [LICENSE](LICENSE). Files with their own notices keep them.
+
+## Managed dependency stacks
+
+Threshold XR can export `threshold-xr/launch-stack-1` and select it through
+`THRESHOLD_LAUNCH_STACK`, or pass `--stack /path/to/file.json` to threshold-run.
+`--list --json` and launches use the same managed xrizer/KosmicKrisp/loader paths;
+hosts, ANGLE and game data remain the profile's adopted local components. Explicit
+`--component` overrides remain available for developer runs. The selected stack's
+identity and provenance are included in the run report alongside actual file hashes.
+
+The service is discovered from its LaunchAgent. Selected clients must embed the stack's
+Monado build tag and match the installed service; selecting a stack does not restart,
+install or activate a service. A missing or corrupt selected configuration is an error,
+not a fallback to workspace dependencies. Steam Play's native Alyx route can use this
+same `--stack`/profile contract and stop/status behavior.

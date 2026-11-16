@@ -263,5 +263,56 @@ class RealProfiles(unittest.TestCase):
                 self.assertNotIn('${', json.dumps(plan['command']))
 
 
+class ManagedStack(unittest.TestCase):
+    def setUp(self):
+        self.f = Fixture()
+        self.old = self.f.dir / 'old-xrizer'
+        self.managed = self.f.dir / 'managed-xrizer'
+        self.managed.write_text('selected release')
+        self.f.profile(components={'host': str(self.f.host), 'xrizer': str(self.old)})
+        self.stack = self.f.dir / 'stack.json'
+        self.selection = {'schema': 'threshold-xr/launch-stack-1', 'id': 'test-stack',
+                          'monado_build_tag': 'v25.1.0-1-gabcdef1',
+                          'native': {'components': {'xrizer': str(self.managed)},
+                                     'runtime_json': str(tr.MONADO / 'share/openxr/1/openxr_monado.json')},
+                          'provenance': [{'component': 'xrizer', 'commit': 'a' * 40}]}
+        self.stack.write_text(json.dumps(self.selection))
+
+    def tearDown(self):
+        self.f.close()
+
+    def test_listing_and_dry_run_use_same_selected_component(self):
+        code, out, err = self.f.run('--stack', str(self.stack), '--list', '--json')
+        self.assertEqual(code, 0, err)
+        self.assertEqual(json.loads(out)[0]['components']['xrizer']['path'], str(self.managed.resolve()))
+        code, out, err = self.f.run('demo', '--stack', str(self.stack), '--dry-run')
+        self.assertEqual(code, 0, err)
+        plan = json.loads(out)
+        self.assertEqual(plan['components']['xrizer'], str(self.managed.resolve()))
+        self.assertEqual(plan['components']['host'], str(self.f.host.resolve()))
+        self.assertEqual(plan['launch_stack']['id'], 'test-stack')
+        self.assertFalse(plan['problems'], plan['problems'])
+
+    def test_mismatched_service_blocks_launch_without_starting_host(self):
+        self.selection['monado_build_tag'] = 'v25.1.0-2-g1234567'
+        self.stack.write_text(json.dumps(self.selection))
+        code, out, err = self.f.run('demo', '--stack', str(self.stack))
+        self.assertEqual(code, 2)
+        self.assertIn('activate a matching service', err)
+        self.assertFalse(self.f.marker.exists())
+
+    def test_missing_selected_file_does_not_fall_back_to_workspace(self):
+        self.managed.unlink()
+        code, out, err = self.f.run('--stack', str(self.stack), '--list', '--json')
+        self.assertEqual(code, 2)
+        self.assertIn('Missing or invalid managed', err)
+
+    def test_corrupt_stack_is_reported(self):
+        self.stack.write_text('{')
+        code, out, err = self.f.run('demo', '--stack', str(self.stack))
+        self.assertEqual(code, 2)
+        self.assertIn('Cannot read launch stack', err)
+
+
 if __name__ == '__main__':
     unittest.main()

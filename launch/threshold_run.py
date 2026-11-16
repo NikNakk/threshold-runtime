@@ -35,6 +35,10 @@ import threading
 import time
 import xml.etree.ElementTree as ET
 
+# Also supports the direct-file import used by the regression suite.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from managed_stack import load_stack, native_selection
+
 RUNTIME = Path(__file__).resolve().parents[1]
 HOME = Path.home()
 SCHEMA = 'threshold-runtime/app-profile-1'
@@ -156,8 +160,16 @@ def monado_services():
 
 
 def check_installed_monado(profile, problems, facts):
-    runtime_json = MONADO / 'share/openxr/1/openxr_monado.json'
-    service = MONADO / 'bin/monado-service'
+    prefix = MONADO
+    try:
+        agent = plistlib.loads(MONADO_AGENT.read_bytes())
+        executable = agent.get('Program') or next(iter(agent.get('ProgramArguments', [])), None)
+        if executable:
+            prefix = Path(executable).resolve().parent.parent
+    except (OSError, ValueError, plistlib.InvalidFileException):
+        pass
+    runtime_json = prefix / 'share/openxr/1/openxr_monado.json'
+    service = prefix / 'bin/monado-service'
     if not (runtime_json.is_file() and service.is_file() and MONADO_AGENT.is_file()):
         problems.append(f'no installed Monado service in {MONADO} ({MONADO_AGENT.name})')
         return
@@ -312,6 +324,11 @@ GUESTS = {'linux': LinuxGuest, 'android': AndroidGuest}
 def build_plan(profile, out, params, component_set, component_overrides, extra_env, extra_args, base_env,
                record_session=True):
     guest = GUESTS[profile['guest']]
+    try:
+        selected = load_stack(environment=base_env)
+        managed, native = native_selection(selected)
+    except ValueError as error:
+        raise ProfileError(str(error)) from error
     problems, facts = [], {}
     scope = {'workspace': workspace(), 'runtime': RUNTIME, 'home': HOME, 'run': out, 'env': base_env,
              'monado.ipc_dir': monado_ipc_dir(base_env),
@@ -324,7 +341,12 @@ def build_plan(profile, out, params, component_set, component_overrides, extra_e
         if component_set not in sets:
             raise ProfileError(f'{profile["id"]} has no component set {component_set!r} (has: {", ".join(sets) or "none"})')
         raw.update(sets[component_set])
+    raw.update({k: v for k, v in managed.items() if k in raw})
     raw.update(component_overrides)
+    if native:
+        scope['monado.runtime_json'] = native['runtime_json']
+        if managed.get('vulkan_loader'):
+            scope['vulkan.loader'] = managed['vulkan_loader']
     components = {k: Path(expand(v, scope)).expanduser().resolve() for k, v in raw.items()}
     scope.update({f'component.{k}': v for k, v in components.items()})
     # Parameters: defaults, then --set values.
@@ -354,12 +376,25 @@ def build_plan(profile, out, params, component_set, component_overrides, extra_e
     # Monado: always the installed service.
     profile['_monado_requires'] = expand(profile.get('monado', {}).get('requires', {}), scope)
     check_installed_monado(profile, problems, facts)
+    if selected:
+        expected = selected['monado_build_tag']
+        runtime_json = Path(native['runtime_json'])
+        try:
+            library = (runtime_json.parent / json.loads(runtime_json.read_text())['runtime']['library_path']).resolve()
+            tag = embedded_tag(library)
+        except (OSError, ValueError, KeyError) as error:
+            problems.append(f'cannot inspect selected Monado client: {error}')
+            tag = None
+        if facts.get('service_tag') != expected or tag != expected:
+            problems.append(f'selected stack requires Monado {expected}; installed service is {facts.get("service_tag")} and selected client is {tag}; activate a matching service before launching')
     service_env = facts.get('service_env', {})
     # Environment: guest basics, Monado client settings, the profile's, then --env.
     env = guest.environment(out, scope)
     env.update({'XR_RUNTIME_JSON': str(scope['monado.runtime_json'])})
     env.update({k: service_env[k] for k in profile.get('monado', {}).get('mirror', []) if k in service_env})
     env.update({k: str(v) for k, v in expand(profile.get('environment', {}), scope).items()})
+    if native:
+        env['XR_RUNTIME_JSON'] = native['runtime_json']
     record = profile.get('record_session', False) and record_session
     if record:
         env['XRT_SESSION_RECORD_DIR'] = str(out / 'session')
@@ -387,6 +422,7 @@ def build_plan(profile, out, params, component_set, component_overrides, extra_e
     return {
         'profile': profile['id'], 'profile_path': profile['_path'], 'title': profile['title'], 'guest': profile['guest'],
         'output': str(out), 'components': {k: str(v) for k, v in components.items()}, 'component_set': component_set,
+        'launch_stack': ({k: v for k, v in selected.items() if k not in ('native', 'steam_play')} if selected else None),
         'parameters': values, 'monado_service': {k: facts.get(k) for k in ('service_tag', 'runtime')},
         'environment': env, 'command': command, 'cwd': cwd, 'record_session': bool(record),
         'restore_files': [str(p) for p in expand(profile.get('restore_files', []), scope)],
@@ -541,14 +577,20 @@ def run(plan, guest_name, timeout, status, quiet=False):
 
 def describe_profile(profile):
     scope_env = dict(os.environ)
+    try:
+        selected = load_stack(environment=scope_env)
+        managed, _ = native_selection(selected)
+    except ValueError as error:
+        raise ProfileError(str(error)) from error
     entry = {'id': profile['id'], 'title': profile['title'], 'subtitle': profile.get('subtitle'),
              'guest': profile['guest'], 'openxr_application_name': profile.get('openxr_application_name'),
              'system_image': profile.get('system_image'), 'path': profile['_path'],
              'component_sets': sorted(profile.get('component_sets', {})), 'components': {}}
     scope = {'workspace': workspace(), 'runtime': RUNTIME, 'home': HOME, 'env': scope_env}
     for name, raw in profile['components'].items():
+        raw = managed.get(name, raw)
         try:
-            path = Path(expand(raw, scope)).expanduser()
+            path = Path(expand(raw, scope)).expanduser().resolve()
             entry['components'][name] = {'path': str(path), 'exists': path.exists()}
         except ProfileError as error:
             entry['components'][name] = {'path': raw, 'exists': False, 'error': str(error)}
@@ -559,6 +601,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(prog='threshold-run', description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('profile', nargs='?', help='profile id (profiles/<id>.json) or a .json path')
+    parser.add_argument('--stack', type=Path, help='Threshold XR launch-stack JSON (also THRESHOLD_LAUNCH_STACK)')
     parser.add_argument('--list', action='store_true', help='list profiles')
     parser.add_argument('--json', action='store_true', help='with --list or --dry-run: JSON output')
     parser.add_argument('--output', type=Path, help='new run folder (default <workspace>/runs/<id>-<UTC time>)')
@@ -577,6 +620,8 @@ def main(argv=None):
     argv = argv[:argv.index('--')] if '--' in argv else argv
     a = parser.parse_args(argv)
     try:
+        if a.stack:
+            os.environ['THRESHOLD_LAUNCH_STACK'] = str(a.stack.expanduser().resolve())
         if a.list:
             entries = [describe_profile(p) for p in list_profiles()]
             if a.json:
