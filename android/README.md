@@ -283,17 +283,18 @@ The public Android OpenXR APK is now staged locally; no dedicated Quest-store
 APK or Oculus legacy path was run. Hardware validation remains user-run under
 the Monado checkout's instructions.
 
-## Preparing a local APK
+## Importing a local APK
 
-For an ARM64 Unity OpenXR APK, the standalone pin helper can also decode the
-app tree and emit a headset dry-run command:
+Provide a local APK to Threshold XR's **Import Quest APK…** tool or use the runtime's
+shared `tools/quest_import.py` interface. Acquisition is separate: this runtime does
+not sign in to stores, collect account tokens, list store libraries or download
+store-owned APKs. Users supply APK files obtained separately; runtime compatibility
+and the rights to use each app remain separate questions.
 
-```sh
-python3 tools/quest_pin.py --apk workspace/quest-apks/APP.apk \
-  --output workspace/quest-pins/my-app.json \
-  --app-root workspace/quest-apps/my-app --target my-app
-```
+Inspection reports the package, version, architecture, engine and XR dependencies.
+The Unity OpenXR adapter prepares supported ARM64 Unity builds; SourceVR's adapter
+also asks for the campaign and installed retail content folders. Unsupported APKs
+receive a specific explanation. Preparation does not establish headset compatibility.
 
-It computes APK identity and reads package/version metadata; renderer and
-headset compatibility remain unverified.
-Use `run-headset.py --apk PATH` when the original APK is in another directory.
+See [APK inspection and preparation](../docs/android/apk-preparation.md) for CLI
+examples, dependency setup and the legacy standalone pin helper.

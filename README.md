@@ -90,6 +90,63 @@ Monado service with alyx-native's `kk-tests/with-matching-monado-headset.py`, an
 `android/run-render.py` uses a script from the Monado checkout in the workspace. The Quest
 profiles replace `run-headset.py` once they have run on the headset.
 
+## Quest APK import and preparation
+
+`android/tools/quest_import.py` is the shared import boundary for the desktop UI and
+command-line callers. APK acquisition is external: the runtime accepts local files and
+does not include store sign-in, account-token handling, library enumeration or store
+download clients. See [local APK preparation](docs/android/apk-preparation.md). It inspects APK identity, ARM64/other ABI evidence, engine and
+XR libraries without apktool or Java. Preparing a supported APK requires Python 3,
+Java (for apktool) and apktool (`brew install apktool` on macOS).
+
+```sh
+python3 android/tools/quest_import.py --inspect --apk /path/to/app.apk
+# Use the SHA-256 returned by inspection. Output must be a new folder.
+python3 android/tools/quest_import.py --apk /path/to/app.apk \
+  --output /path/to/prepared-app --id my-quest-app --expected-sha256 <inspection-sha256>
+# SourceVR additionally needs the campaign and its installed retail content:
+python3 android/tools/quest_import.py --apk /path/to/SourceVR-0.1.28.apk \
+  --output /path/to/prepared-sourcevr --id sourcevr-hl2-local \
+  --expected-sha256 <inspection-sha256> --game hl2 --content "/path/to/Half-Life 2"
+```
+
+The ordered adapters currently cover ARM64 Unity OpenXR and the hash-pinned SourceVR
+0.1.28 release. SourceVR uses its existing native preparer; `--game` selects `hl2`,
+`lostcoast`, `ep1`, `ep2` or `portal`. Portal also needs `--portal-content /path/to/Portal`.
+Content is linked rather than copied; missing retail folders or `gameinfo.txt` fail
+preparation. SourceVR's apktool cache stays inside the import output. Other SourceVR
+releases are detected but require an updated adapter/pin. Unreal, other native apps,
+non-OpenXR Unity and unknown APKs are inspected with an unsupported explanation;
+engine detection never asserts runtime compatibility.
+
+The JSON contracts are versioned independently:
+
+- `threshold-runtime/apk-inspection-1`: identity, SHA-256, engine evidence, selected
+  adapter, support problems, warnings, dependencies and game/content requirements.
+- Existing pins: identity of the exact APK bytes and provenance, retained unchanged
+  for known releases. Local Unity pins remain locally computed identities.
+- `threshold-runtime/apk-preparation-1`: adapter, input identity, campaign/content
+  locations and output paths; saved as `preparation.json` beside `inspection.json`,
+  `pin.json`, the managed APK and decoded `app/` tree.
+- Existing `threshold-runtime/app-profile-1`: runnable configuration, written to
+  `profile.json`. Profiles refer to the preparation receipt but remain compatible
+  with the existing runner. The caller publishes this file into its profile catalog
+  only after the whole operation succeeds.
+
+`--components-json /path/to/components.json` accepts a string-to-path dictionary to
+adopt installed host, OpenXR loader, graphics and ANGLE components. Otherwise the
+usual workspace defaults apply. Missing components are reported by the runner's
+normal checks; preparation can succeed before launch dependencies are installed.
+Preparation refuses to replace an existing output folder and removes its new
+output on failure. It rechecks the copied APK against the inspected SHA-256.
+It never launches the guest or sets headset validation to true.
+
+Add engine adapters to `ADAPTERS` in `quest_import.py`. Keep package-specific
+exceptions ahead of general engines, and reuse existing preparers rather than
+moving staging rules into the desktop app. The old `quest_pin.py`,
+`prepare-openbrush.py` and `prepare-sourcevr.py` entry points remain supported.
+Tests: `python3 -m unittest discover -s android/tools -p 'test_quest*.py'`.
+
 ## Licence
 
 MIT, see [LICENSE](LICENSE). Files with their own notices keep them.

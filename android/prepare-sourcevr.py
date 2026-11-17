@@ -147,6 +147,7 @@ def main():
                              '"~/Library/Application Support/Steam/steamapps/common/Half-Life 2")')
     parser.add_argument('--portal-content', type=Path, help='Steam Portal folder (holds portal/)')
     parser.add_argument('--pin', type=Path, default=HERE / 'sourcevr-0.1.28.json')
+    parser.add_argument('--framework', type=Path, help='apktool framework cache (default: workspace cache)')
     args = parser.parse_args()
     pin = json.loads(args.pin.read_text())
     output = args.output.resolve()
@@ -160,7 +161,7 @@ def main():
         parser.error(f"APK must match the pinned {pin['asset']} release.")
     output.mkdir(parents=True)
     # Klepton identifies the app from a text manifest and apktool.yml.
-    framework = ROOT / 'workspace/quest-apktool-framework'
+    framework = args.framework or ROOT / 'workspace/quest-apktool-framework'
     subprocess.run(['apktool', 'd', '-s', '-f', '--no-assets', '-p', str(framework), '-o', str(output / 'decoded'),
                     str(args.apk)], check=True, stdout=subprocess.DEVNULL)
     for name in ('AndroidManifest.xml', 'apktool.yml'):
