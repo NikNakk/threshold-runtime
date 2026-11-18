@@ -253,7 +253,7 @@ class LinuxGuest:
                  '--', *arguments], section['root'])
 
     @staticmethod
-    def prepare(out):
+    def prepare(out, plan):
         for name in ('state/guest-home', 'state/openvr', 'cache/fontconfig', 'config'):
             (out / name).mkdir(parents=True, exist_ok=True)
         fonts = ET.Element('fontconfig')  # system fonts, cache inside the run
@@ -281,8 +281,20 @@ class AndroidGuest:
             problems.append(f'{app} is not {pin["package"]}')
         if not apk.is_file():
             problems.append(f'APK not found: {apk}')
-        elif section.get('verify_apk', True) and hashlib.sha256(apk.read_bytes()).hexdigest() != pin['sha256']:
+        elif section.get('verify_apk', True) and sha256(apk) != pin['sha256']:
             problems.append(f'{apk.name} does not match its pin ({pin["release"]})')
+        if 'obb' in section:
+            obb = section['obb']
+            if not isinstance(obb, dict) or not isinstance(obb.get('path'), str):
+                raise ProfileError('android.obb needs a path and its import receipt metadata')
+            path = Path(obb['path'])
+            expected = f'main.{pin.get("version_code")}.{pin["package"]}.obb'
+            if not path.is_absolute() or path.name != expected:
+                problems.append(f'Expected an absolute path to {expected}')
+            elif not path.is_file():
+                problems.append(f'OBB not found: {path}')
+            elif path.stat().st_size != obb.get('bytes') or sha256(path) != obb.get('sha256'):
+                problems.append(f'{path.name} does not match its import receipt')
         for path in section.get('files', []):
             if not Path(path).exists():
                 problems.append(f'missing: {path}')
@@ -301,8 +313,14 @@ class AndroidGuest:
                 str(Path(components['host']).parent))
 
     @staticmethod
-    def prepare(out):
-        (out / 'userdata').mkdir(parents=True, exist_ok=True)
+    def prepare(out, plan):
+        userdata = out / 'userdata'
+        userdata.mkdir(parents=True, exist_ok=True)
+        if 'obb' in plan:
+            source = Path(plan['obb']['path'])
+            directory = userdata / 'obb'
+            directory.mkdir()
+            (directory / source.name).symlink_to(source)
 
 
 GUESTS = {'linux': LinuxGuest, 'android': AndroidGuest}
@@ -393,6 +411,7 @@ def build_plan(profile, out, params, component_set, component_overrides, extra_e
         'directories': [str(p) for p in expand(profile.get('directories', []), scope)],
         'after_run': expand(profile.get('after_run'), scope) if profile.get('after_run') else None,
         'file_limit': profile.get('file_limit'), 'problems': problems,
+        **({'obb': section['obb']} if profile['guest'] == 'android' and 'obb' in section else {}),
     }
 
 
@@ -401,7 +420,11 @@ def inherited_environment(base_env):
 
 
 def sha256(path):
-    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    digest = hashlib.sha256()
+    with Path(path).open('rb') as file:
+        for block in iter(lambda: file.read(1024 * 1024), b''):
+            digest.update(block)
+    return digest.hexdigest()
 
 
 def raise_file_limit(minimum):
@@ -427,7 +450,7 @@ def run(plan, guest_name, timeout, status, quiet=False):
     say = (lambda *a: None) if quiet else (lambda *a: print(*a, flush=True))
     out = Path(plan['output'])
     out.mkdir()
-    GUESTS[guest_name].prepare(out)
+    GUESTS[guest_name].prepare(out, plan)
     for path in plan['directories']:
         Path(path).mkdir(parents=True, exist_ok=True)
     if plan['record_session']:

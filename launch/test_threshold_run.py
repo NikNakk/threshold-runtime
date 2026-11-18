@@ -245,6 +245,33 @@ class ThresholdRun(unittest.TestCase):
         code, out, err = self.f.run('quest', '--dry-run')
         self.assertIn('does not match its pin', err)
 
+    def test_android_run_stages_obb_and_checks_its_receipt(self):
+        fixture = self.f
+        apk = fixture.dir / 'app.apk'
+        apk.write_bytes(b'apk')
+        (fixture.dir / 'AndroidManifest.xml').write_text('<manifest package="org.example.app"/>')
+        pin = fixture.dir / 'pin.json'
+        pin.write_text(json.dumps({'package': 'org.example.app', 'target': 'demoapp', 'release': '1',
+                                   'version_code': 42, 'sha256': tr.sha256(apk)}))
+        obb = fixture.dir / 'main.42.org.example.app.obb'
+        obb.write_bytes(b'assets')
+        fixture.profile(id='quest', guest='android', linux=None, restore_files=[], record_session=False,
+                        android={'pin': str(pin), 'app_root': str(fixture.dir), 'apk': str(apk), 'loader': '/x/loader',
+                                 'obb': {'path': str(obb), 'bytes': 6, 'sha256': tr.sha256(obb)}})
+        run = fixture.ws / 'runs' / 'paired'
+        code, _, err = fixture.run('quest', '--output', str(run), '--dry-run')
+        self.assertEqual(code, 0, err)
+        self.assertFalse(run.exists())
+        code, _, err = fixture.run('quest', '--output', str(run))
+        self.assertEqual(code, 0, err)
+        staged = run / 'userdata' / 'obb' / obb.name
+        self.assertEqual(staged.read_bytes(), b'assets')
+        self.assertEqual(staged.resolve(), obb.resolve())
+        obb.write_bytes(b'edited')
+        code, _, err = fixture.run('quest', '--output', str(fixture.ws / 'runs' / 'modified'))
+        self.assertEqual(code, 2, err)
+        self.assertIn('does not match its import receipt', err)
+
 
 class RealProfiles(unittest.TestCase):
     def test_every_profile_expands(self):

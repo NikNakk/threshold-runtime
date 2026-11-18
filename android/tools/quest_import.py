@@ -123,10 +123,31 @@ class SourceVR:
 
 # Ordered by specificity: app exceptions take precedence over engine defaults.
 ADAPTERS = (SourceVR, UnityOpenXR)
+OBB_GUID = 'assets/unity_obb_guid'
 
 
-def inspect(apk):
-    apk = Path(apk).expanduser().resolve()
+def read_obb_guid(archive, entry):
+    if archive.getinfo(entry).file_size > 128:
+        raise ValueError('Invalid Unity expansion GUID.')
+    guid = archive.read(entry).strip()
+    if not guid:
+        raise ValueError('Empty Unity expansion GUID.')
+    return guid
+
+
+def check_obb(apk, obb):
+    with zipfile.ZipFile(apk) as apk_archive, zipfile.ZipFile(obb) as obb_archive:
+        apk_guid = read_obb_guid(apk_archive, OBB_GUID)
+        for entry in ('unity_obb_guid', OBB_GUID):
+            if entry in obb_archive.namelist():
+                if read_obb_guid(obb_archive, entry) != apk_guid:
+                    raise ValueError('The OBB Unity GUID does not match the APK.')
+                return
+    raise ValueError('The OBB does not contain a Unity expansion GUID.')
+
+
+def inspect(apk, obb=None, *, companion_dir=None):
+    apk = Path(apk).expanduser().absolute()
     with zipfile.ZipFile(apk) as archive:
         info, names = apk_inspection.metadata(archive)
     digest = quest_pin.sha256(apk)
@@ -139,13 +160,34 @@ def inspect(apk):
                   'Unity' if any(name.endswith('/libunity.so') for name in names) else
                   'Android NativeActivity' if any(name.endswith('NativeActivity') for name in info['activities']) else 'Unknown')
         problems = [f'No preparation adapter is available for {engine}. This APK needs runtime support before import. Use Add Application for an externally prepared launcher.']
-    requirements = adapter.requirements(info) if adapter and not problems else []
     warnings = ['Preparation does not establish headset compatibility.']
+    expansion = None
+    if adapter is UnityOpenXR and OBB_GUID in names:
+        package, version = info['package'], info['version_code']
+        if not re.fullmatch(r'[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)+', package) or not re.fullmatch(r'[0-9]+', version):
+            problems.append('The APK needs a valid package and version code to identify its OBB.')
+        else:
+            name = f'main.{int(version)}.{package}.obb'
+            source = Path(obb).expanduser() if obb else (companion_dir or apk.parent) / name
+            expansion = {'name': name}
+            if not source.is_file():
+                problems.append(f'Matching OBB required: {name}. Place it beside the APK or pass --obb.')
+            elif source.name != name:
+                problems.append(f'Expected the matching OBB filename {name}.')
+            else:
+                try:
+                    check_obb(apk, source)
+                    expansion.update(path=str(source.resolve()), bytes=source.stat().st_size)
+                except (OSError, ValueError, zipfile.BadZipFile) as error:
+                    problems.append(f'Invalid Unity OBB: {error}')
+    elif obb:
+        problems.append('This APK does not declare a supported Unity expansion.')
+    requirements = adapter.requirements(info) if adapter and not problems else []
     if info['meta_platform_sdk_present']:
         warnings.append('Meta Platform SDK detected; entitlement or platform services may require additional runtime support.')
     return dict(schema='threshold-runtime/apk-inspection-1', **info, sha256=digest, bytes=apk.stat().st_size,
                 engine=engine, adapter=adapter.id if adapter else None, supported=adapter is not None and not problems,
-                problems=problems, warnings=warnings, games=requirements,
+                problems=problems, warnings=warnings, games=requirements, obb=expansion,
                 dependencies=[{'name': 'apktool', 'available': bool(shutil.which('apktool'))}])
 
 
@@ -166,13 +208,14 @@ def profile_for(info, apk, pin, tree, identifier, options, components):
             'subtitle': f"Imported {info['engine']} APK · compatibility unverified", 'guest': 'android', 'system_image': 'cube',
             'components': dependencies,
             'parameters': {'scale': {'type': 'int', 'default': 50, 'min': 20, 'max': 100, 'help': 'Render scale percentage'}},
-            'android': {'pin': str(pin), 'app_root': str(tree), 'apk': str(apk), 'loader': '${component.openxr_loader}', 'files': options['files']},
+            'android': {'pin': str(pin), 'app_root': str(tree), 'apk': str(apk), 'loader': '${component.openxr_loader}', 'files': options['files'],
+                        **({'obb': options['obb']} if 'obb' in options else {})},
             'environment': environment, 'exclusive_process': 'quest_host',
             'preparation': {'schema': 'threshold-runtime/apk-preparation-1', 'adapter': info['adapter'], 'receipt': str(pin.parent / 'preparation.json')},
             'monado': {'requires': {'PSVR2_SENSE_6DOF': '1', 'PSVR2_CAMERA_STREAMS': '1'}, 'mirror': ['XRT_MACOS_REFRESH_RATE_HZ']}}
 
 
-def prepare(apk, output, identifier, expected_sha256, game=None, content=None, portal_content=None, components=None):
+def prepare(apk, output, identifier, expected_sha256, game=None, content=None, portal_content=None, components=None, *, obb=None):
     if not re.fullmatch(r'[a-z][a-z0-9-]{0,79}', identifier):
         raise ValueError('Profile ID must use lowercase letters, digits and hyphens, starting with a letter (at most 80 characters).')
     output = Path(output).expanduser().absolute()
@@ -180,8 +223,9 @@ def prepare(apk, output, identifier, expected_sha256, game=None, content=None, p
     output.mkdir(parents=True, exist_ok=False)
     try:
         copied = output / 'application.apk'
-        shutil.copyfile(Path(apk).expanduser(), copied)
-        info = inspect(copied)
+        apk = Path(apk).expanduser().absolute()
+        shutil.copyfile(apk, copied)
+        info = inspect(copied, obb, companion_dir=apk.parent)
         if info['sha256'] != expected_sha256:
             raise ValueError('The APK changed since inspection. Select it again before importing.')
         if not info['supported']:
@@ -191,6 +235,12 @@ def prepare(apk, output, identifier, expected_sha256, game=None, content=None, p
         adapter = next(candidate for candidate in ADAPTERS if candidate.id == info['adapter'])
         pin, tree = output / 'pin.json', output / 'app'
         options = adapter.prepare(copied, pin, tree, game, content, portal_content)
+        expansion = info['obb']
+        if expansion:
+            managed = output / expansion['name']
+            shutil.copyfile(expansion['path'], managed)
+            check_obb(copied, managed)
+            options['obb'] = {'path': str(managed), 'bytes': managed.stat().st_size, 'sha256': quest_pin.sha256(managed)}
         profile = profile_for(info, copied, pin, tree, identifier, options, components or {})
         result = {'schema': 'threshold-runtime/apk-preparation-1', 'adapter': info['adapter'], 'sha256': info['sha256'],
                   'package': info['package'], 'game': game,
@@ -198,7 +248,7 @@ def prepare(apk, output, identifier, expected_sha256, game=None, content=None, p
                   'portal_content': str(Path(portal_content).expanduser().resolve()) if portal_content else None,
                   'profile': str(output / 'profile.json'),
                   'pin': str(pin), 'app_root': str(tree), 'headset_validated': False,
-                  'warnings': info['warnings']}
+                  'warnings': info['warnings'], 'obb': options.get('obb')}
         (output / 'inspection.json').write_text(json.dumps(info, indent=2) + '\n')
         (output / 'preparation.json').write_text(json.dumps(result, indent=2) + '\n')
         (output / 'profile.json').write_text(json.dumps(profile, indent=2) + '\n')
@@ -212,6 +262,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--inspect', action='store_true')
     parser.add_argument('--apk', type=Path, required=True)
+    parser.add_argument('--obb', type=Path, help='Matching Unity main OBB if it is not beside the APK')
     parser.add_argument('--output', type=Path)
     parser.add_argument('--id')
     parser.add_argument('--expected-sha256')
@@ -222,14 +273,14 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         if args.inspect:
-            result = inspect(args.apk)
+            result = inspect(args.apk, args.obb)
         else:
             if not args.output or not args.id or not args.expected_sha256:
                 parser.error('preparation requires --output, --id and --expected-sha256')
             components = json.loads(args.components_json.read_text()) if args.components_json else {}
             if not isinstance(components, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in components.items()):
                 raise ValueError('Components must be a JSON object of string paths.')
-            result = prepare(args.apk, args.output, args.id, args.expected_sha256, args.game, args.content, args.portal_content, components)
+            result = prepare(args.apk, args.output, args.id, args.expected_sha256, args.game, args.content, args.portal_content, components, obb=args.obb)
         print(json.dumps(result, indent=2))
     except (OSError, ValueError, KeyError, IndexError, struct.error, ET.ParseError, zipfile.BadZipFile, subprocess.CalledProcessError) as error:
         parser.exit(1, f'error: {error}\n')

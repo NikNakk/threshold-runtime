@@ -53,6 +53,31 @@ class QuestImportTests(unittest.TestCase):
         self.assertEqual(info['abis'], ['arm64-v8a'])
         self.assertEqual(info['dependencies'], [{'name': 'apktool', 'available': False}])
 
+    def test_unity_expansion_requires_a_matching_obb(self):
+        self.apk_file()
+        with zipfile.ZipFile(self.apk, 'a') as archive:
+            archive.writestr(importer.OBB_GUID, 'fixture')
+        info = importer.inspect(self.apk)
+        self.assertFalse(info['supported'])
+        self.assertIn('Matching OBB required', info['problems'][0])
+
+        obb = self.root / info['obb']['name']
+        with zipfile.ZipFile(obb, 'w') as archive:
+            archive.writestr('unity_obb_guid', 'other-build')
+        self.assertIn('does not match the APK', importer.inspect(self.apk)['problems'][0])
+
+        with zipfile.ZipFile(obb, 'w') as archive:
+            archive.writestr('unity_obb_guid', 'fixture')
+        self.assertTrue(importer.inspect(self.apk)['supported'])
+        with patch.object(importer.shutil, 'which', return_value='/apktool'), patch.object(quest_pin.subprocess, 'run', side_effect=self.decode):
+            receipt = importer.prepare(self.apk, self.output, 'example', info['sha256'])
+        managed = self.output / obb.name
+        self.assertEqual(managed.read_bytes(), obb.read_bytes())
+        self.assertEqual(receipt['obb']['sha256'], quest_pin.sha256(obb))
+        profile = json.loads(Path(receipt['profile']).read_text())
+        self.assertEqual(profile['android']['obb'], receipt['obb'])
+        self.assertEqual(profile['android']['obb']['path'], str(managed))
+
     def test_unity_preparation_preserves_pin_and_writes_receipt_and_profile(self):
         digest = self.apk_file()
         with patch.object(importer.shutil, 'which', return_value='/apktool'), patch.object(quest_pin.subprocess, 'run', side_effect=self.decode):

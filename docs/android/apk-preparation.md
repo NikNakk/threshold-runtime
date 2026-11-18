@@ -25,6 +25,16 @@ runtime. On macOS, install apktool using `brew install apktool` after installing
 [Homebrew](https://brew.sh/). Output directories must be new; failed preparation
 removes its output and does not publish a profile.
 
+For Unity APKs that declare an expansion, keep the matching
+`main.<version-code>.<package>.obb` beside the APK and select the APK as usual.
+Threshold XR and the CLI both discover that file automatically. On the command
+line, use `--obb /path/to/main.<version-code>.<package>.obb` if the files are
+in separate directories. The importer checks the filename and Unity build
+GUID, then copies the OBB into the managed app and records its checksum.
+The launcher checks the managed copy against that receipt and links it into
+the run's `userdata/obb` directory. Import a fresh pair to update a previously
+imported APK that did not include its expansion.
+
 For SourceVR, add `--game hl2 --content "/path/to/Half-Life 2"` (or select `lostcoast`,
 `ep1`, `ep2` or `portal`). Portal also needs `--portal-content "/path/to/Portal"`.
 The adapter supports the hash-pinned SourceVR 0.1.28 APK. Keep retail folders
