@@ -37,6 +37,12 @@ def source_preparer():
     return module
 
 
+# Klepton's GLES path: EGL backed by ANGLE on Metal.
+ANGLE_DEFAULT = '${home}/Code/chromium/src/out/angle-quest-host'
+ANGLE_FILES = ('${component.angle}/libEGL.dylib', '${component.angle}/libGLESv2.dylib')
+ANGLE_ENVIRONMENT = {'KL_GLFB': '1', 'KL_ANGLE_DIR': '${component.angle}', 'KL_GLFB_SIZE': '64x64'}
+
+
 class UnityOpenXR:
     id, engine = 'unity-openxr', 'Unity'
 
@@ -56,7 +62,10 @@ class UnityOpenXR:
     @staticmethod
     def prepare(apk, pin, tree, game, content, portal_content):
         quest_pin.create(apk, pin, tree)
-        return {'files': ['${android.app_root}/lib/arm64-v8a/libmain.so'], 'environment': {}}
+        # Unity picks GLES or Vulkan at runtime, so the APK can't say which it needs. Back EGL with ANGLE in every case;
+        # it only takes effect when the guest uses EGL, and without it GLES titles fail xrGetOpenGLESGraphicsRequirementsKHR.
+        return {'component_defaults': {'angle': ANGLE_DEFAULT},
+                'files': ['${android.app_root}/lib/arm64-v8a/libmain.so', *ANGLE_FILES], 'environment': dict(ANGLE_ENVIRONMENT)}
 
 
 class SourceVR:
@@ -107,10 +116,9 @@ class SourceVR:
         if stage['content_missing'] or not stage['private_gameinfo']:
             raise ValueError('SourceVR content is incomplete: gameinfo.txt and all required retail folders must be present.')
         return {'title': f'{GAME_TITLES[game]} (SourceVR)',
-                'component_defaults': {'angle': '${home}/Code/chromium/src/out/angle-quest-host'},
-                'files': ['${android.app_root}/lib/arm64-v8a/liblauncher.so', '${android.app_root}/quest-env',
-                          '${component.angle}/libEGL.dylib', '${component.angle}/libGLESv2.dylib'],
-                'environment': {'KL_GLFB': '1', 'KL_ANGLE_DIR': '${component.angle}', 'KL_GLFB_SIZE': '64x64'}}
+                'component_defaults': {'angle': ANGLE_DEFAULT},
+                'files': ['${android.app_root}/lib/arm64-v8a/liblauncher.so', '${android.app_root}/quest-env', *ANGLE_FILES],
+                'environment': dict(ANGLE_ENVIRONMENT)}
 
 
 # Ordered by specificity: app exceptions take precedence over engine defaults.

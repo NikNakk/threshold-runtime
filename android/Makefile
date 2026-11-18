@@ -111,6 +111,18 @@ $(OUT)/input-native: tests/render_guest.c tests/input_probe.h Makefile
 .PHONY: gles-fixtures
 gles-fixtures: $(OUT)/render-gles-guest.so $(OUT)/quest_host
 
+# Mesa Zink over KosmicKrisp: does it reach the GLES 3.1 features ANGLE lacks?
+# Build Mesa with zink/build.sh first; run with zink/probe.sh.
+MESA_SRC ?= $(HOME)/Code/alyx-native/workspace/kk-zink
+ZINK_OUT ?= $(HOME)/Code/alyx-native/build/zink-gles-arm64
+.PHONY: zink-probe
+zink-probe: $(OUT)/zink-gles-probe
+
+$(OUT)/zink-gles-probe: tests/zink_gles_probe.c Makefile
+	@mkdir -p $(OUT)
+	$(CC) -arch arm64 -O1 -Wall -Wextra -Werror -I$(MESA_SRC)/include $< \
+	 -L$(ZINK_OUT)/src/egl -L$(ZINK_OUT)/src/mesa/glapi/es2api -lEGL -lGLESv2 -o $@
+
 # The same RGB texture test directly on ANGLE and through the Android ABI.
 ANGLE_SRC ?= $(HOME)/Code/chromium/src/third_party/angle
 ANGLE_LIB ?= $(HOME)/Code/chromium/src/out/angle-quest-host

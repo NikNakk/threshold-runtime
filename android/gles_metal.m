@@ -280,6 +280,9 @@ static XrResult XRAPI_CALL create_session(XrInstance instance, const XrSessionCr
         if (n->type == XR_TYPE_GRAPHICS_BINDING_OPENGL_ES_ANDROID_KHR) return XR_ERROR_VALIDATION_FAILURE;
     const XrGraphicsBindingOpenGLESAndroidKHR *gles =
         first && first->type == XR_TYPE_GRAPHICS_BINDING_OPENGL_ES_ANDROID_KHR ? (const void *)first : NULL;
+    // Unity's OpenXR plugin can bind a NULL EGLConfig. Nothing here uses the config (images are imported into the
+    // current ANGLE context), so only the display and context are required.
+    if (gles && !gles->config) say("%s", "xrCreateSession: binding has no EGLConfig; continuing without it");
     pthread_mutex_lock(&lock);
     struct session *s = free_session();
     if (!s) { pthread_mutex_unlock(&lock); return XR_ERROR_LIMIT_REACHED; }
@@ -289,7 +292,7 @@ static XrResult XRAPI_CALL create_session(XrInstance instance, const XrSessionCr
     XrGraphicsBindingMetalKHR metal = {.type = XR_TYPE_GRAPHICS_BINDING_METAL_KHR};
     if (XR_SUCCEEDED(result) && gles) {
         id<MTLDevice> device = nil;
-        if (!gles->display || !gles->config || !gles->context) result = XR_ERROR_GRAPHICS_DEVICE_INVALID;
+        if (!gles->display || !gles->context) result = XR_ERROR_GRAPHICS_DEVICE_INVALID;
         if (XR_SUCCEEDED(result)) result = runtime_device(instance, info->systemId, &device);
         if (XR_SUCCEEDED(result)) {
             s->queue = [device newCommandQueue];
@@ -481,6 +484,10 @@ static XrResult build_images(struct chain *c, const XrSwapchainImageMetalKHR *me
         if (gl.GetError()) { say("%s", "guest texture storage failed"); result = XR_ERROR_RUNTIME_FAILURE; }
     }
     if (XR_SUCCEEDED(result) && c->copied) gl.GenFramebuffers(2, c->fbo);
+    if (getenv("QXR_GLES_NAMES"))
+        for (uint32_t i = 0; i < c->count; i++)
+            printf("gles-metal: chain %td image %u guest texture %u (ctx %p, thread %p)\n", c - chains, i, c->guest[i],
+                   gl.GetCurrentContext(), (void *)pthread_self());
     gl.BindTexture(GL_TEXTURE_2D, (uint32_t)old2d);
     gl.BindTexture(GL_TEXTURE_2D_ARRAY, (uint32_t)oldarray);
     if (XR_SUCCEEDED(result) && c->layers > 1)
