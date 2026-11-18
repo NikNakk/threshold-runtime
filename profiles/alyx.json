@@ -7,9 +7,9 @@
   "guest": "linux",
   "openxr_application_name": "alyx_host",
   "components": {
-    "host": "${workspace}/build/host-threshold-692340b/alyx_host",
+    "host": "${workspace}/build/host-threshold-692340b-klepton-da9e31f/alyx_host",
     "xrizer": "${workspace}/build/xrizer-macos-native-4e58bd3/release/libxrizer.dylib",
-    "kk_icd": "${workspace}/build/kk-integration/src/kosmickrisp/vulkan/kosmickrisp_mesa_devenv_icd.aarch64.json",
+    "kk_icd": "${workspace}/build/kk-integration-20261115/src/kosmickrisp/vulkan/kosmickrisp_mesa_devenv_icd.aarch64.json",
     "openxr_loader": "${home}/Code/OpenXR-SDK/build/macos/src/loader/Release/libopenxr_loader.dylib"
   },
   "component_sets": {
@@ -21,6 +21,10 @@
       "host": "${workspace}/build/host-threshold-692340b-klepton-da9e31f/alyx_host",
       "xrizer": "${workspace}/build/xrizer-macos-native-714306c/release/libxrizer.dylib",
       "kk_icd": "${workspace}/build/kk-integration-20261115/src/kosmickrisp/vulkan/kosmickrisp_mesa_devenv_icd.aarch64.json"
+    },
+    "legacy": {
+      "host": "${workspace}/build/host-threshold-692340b/alyx_host",
+      "kk_icd": "${workspace}/build/kk-integration/src/kosmickrisp/vulkan/kosmickrisp_mesa_devenv_icd.aarch64.json"
     }
   },
   "parameters": {

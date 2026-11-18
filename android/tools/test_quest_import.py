@@ -90,8 +90,9 @@ class QuestImportTests(unittest.TestCase):
         self.assertEqual(profile['android']['apk'], str(self.output / 'application.apk'))
         self.assertEqual(profile['preparation']['adapter'], 'unity-openxr')
         self.assertEqual(profile['environment']['KL_GLFB'], '1')
-        self.assertEqual(profile['environment']['KL_ANGLE_DIR'], '${component.angle}')
-        self.assertIn('${component.angle}/libGLESv2.dylib', profile['android']['files'])
+        self.assertEqual(profile['environment']['KL_GLFB_BACKEND'], 'zink')
+        self.assertEqual(profile['environment']['KL_ZINK_DIR'], '${component.zink}')
+        self.assertIn('${component.zink}/src/mesa/glapi/es2api/libGLESv2.dylib', profile['android']['files'])
         self.assertFalse(receipt['headset_validated'])
         self.assertFalse(pin['headset_validated'])
         self.assertEqual(json.loads((self.output / 'preparation.json').read_text()), receipt)
@@ -122,7 +123,7 @@ class QuestImportTests(unittest.TestCase):
                 importer.prepare(self.apk, self.output, 'source-test', digest, game='portal', content=self.root)
         self.assertFalse(self.output.exists())
 
-    def test_sourcevr_profile_uses_native_door_and_angle(self):
+    def test_sourcevr_profile_uses_native_door_and_zink(self):
         pin, digest = self.source_pin()
         content, portal = self.root / 'retail', self.root / 'portal-retail'
         for parent, name in [(content, 'hl2'), (content, 'platform'), (portal, 'portal')]:
@@ -136,7 +137,8 @@ class QuestImportTests(unittest.TestCase):
             receipt = importer.prepare(self.apk, self.output, 'source-test', digest, game='portal', content=content, portal_content=portal)
         profile = json.loads(Path(receipt['profile']).read_text())
         self.assertEqual(profile['title'], 'Portal (SourceVR)')
-        self.assertEqual(profile['environment']['KL_ANGLE_DIR'], '${component.angle}')
+        self.assertEqual(profile['environment']['KL_GLFB_BACKEND'], 'zink')
+        self.assertEqual(profile['environment']['KL_ZINK_DIR'], '${component.zink}')
         self.assertIn('${android.app_root}/quest-env', profile['android']['files'])
         self.assertEqual(json.loads(Path(receipt['pin']).read_text()), json.loads(pin.read_text()))
 

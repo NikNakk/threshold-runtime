@@ -32,23 +32,22 @@ typedef unsigned EGLenum;
 // Klepton's ANGLE display device (kl_glfb.c). Initializes ANGLE when needed.
 extern void *kl_glfb_mtl_device(void) __attribute__((weak_import));
 // KL_GLFB_BACKEND=zink: Klepton runs Mesa Zink over KosmicKrisp instead of ANGLE.
-// Runtime images are then not imported into GL (Mesa has no EGL import of an
-// MTLTexture); the bridge owns GL "slice" textures, exports their MTLTextures
-// (eglExportMetalTextureMESA, kk-zink fork) and Metal-blits them into the runtime
-// images at release. See threshold-runtime docs/android/zink-gles-backend.md.
+// Runtime images are imported into GL by default. The copy fallback exports
+// slice MTLTextures and Metal-blits them into the runtime images at release.
+// See threshold-runtime docs/android/zink-gles-backend.md.
 extern int kl_glfb_backend_is_zink(void) __attribute__((weak_import));
 static int zink(void) { return kl_glfb_backend_is_zink && kl_glfb_backend_is_zink(); }
-// QXR_ZINK_ZERO_COPY=1: import the runtime images into Zink instead
+// Import the runtime images into Zink by default (QXR_ZINK_ZERO_COPY=0 opts out)
 // (EGL_METAL_TEXTURE_ANGLE, which the kk-zink fork's EGL accepts), as on ANGLE.
 // The guest still renders into its own texture and one GL blit flips it into the
 // runtime image; that blit can go once the runtime offers
 // XR_FB_composition_layer_image_layout's vertical flip.
 static int zink_zero_copy(void) {
     static int on = -1;
-    if (on < 0) { const char *v = getenv("QXR_ZINK_ZERO_COPY"); on = v && v[0] == '1'; }
+    if (on < 0) { const char *v = getenv("QXR_ZINK_ZERO_COPY"); on = !v || !v[0] || v[0] == '1'; }
     return zink() && on;
 }
-// The default Zink route: exported slices, then a Metal blit into the runtime image.
+// The opt-out Zink route: exported slices, then a Metal blit into the runtime image.
 static int zink_exported(void) { return zink() && !zink_zero_copy(); }
 // With zero-copy and the host's XR_FB_composition_layer_image_layout, a 2D
 // swapchain needs no copy at all: the guest renders straight into the imported

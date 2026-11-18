@@ -290,5 +290,105 @@ class RealProfiles(unittest.TestCase):
                 self.assertNotIn('${', json.dumps(plan['command']))
 
 
+class ManagedStack(unittest.TestCase):
+    def setUp(self):
+        self.f = Fixture()
+        self.old = self.f.dir / 'old-xrizer'
+        self.managed = self.f.dir / 'managed-xrizer'
+        self.managed.write_text('selected release')
+        self.f.profile(components={'host': str(self.f.host), 'xrizer': str(self.old)})
+        self.stack = self.f.dir / 'stack.json'
+        self.selection = {'schema': 'threshold-xr/launch-stack-1', 'id': 'test-stack',
+                          'monado_build_tag': 'v25.1.0-1-gabcdef1',
+                          'native': {'components': {'xrizer': str(self.managed)},
+                                     'runtime_json': str(tr.MONADO / 'share/openxr/1/openxr_monado.json')},
+                          'provenance': [{'component': 'xrizer', 'commit': 'a' * 40}]}
+        self.stack.write_text(json.dumps(self.selection))
+
+    def tearDown(self):
+        self.f.close()
+
+    def test_listing_and_dry_run_use_same_selected_component(self):
+        code, out, err = self.f.run('--stack', str(self.stack), '--list', '--json')
+        self.assertEqual(code, 0, err)
+        self.assertEqual(json.loads(out)[0]['components']['xrizer']['path'], str(self.managed.resolve()))
+        code, out, err = self.f.run('demo', '--stack', str(self.stack), '--dry-run')
+        self.assertEqual(code, 0, err)
+        plan = json.loads(out)
+        self.assertEqual(plan['components']['xrizer'], str(self.managed.resolve()))
+        self.assertEqual(plan['components']['host'], str(self.f.host.resolve()))
+        self.assertEqual(plan['launch_stack']['id'], 'test-stack')
+        self.assertFalse(plan['problems'], plan['problems'])
+
+    def test_mismatched_service_blocks_launch_without_starting_host(self):
+        self.selection['monado_build_tag'] = 'v25.1.0-2-g1234567'
+        self.stack.write_text(json.dumps(self.selection))
+        code, out, err = self.f.run('demo', '--stack', str(self.stack))
+        self.assertEqual(code, 2)
+        self.assertIn('activate a matching service', err)
+        self.assertFalse(self.f.marker.exists())
+
+    def test_relocated_service_client_is_used_without_a_stack(self):
+        relocated = self.f.dir / 'relocated-monado'
+        shutil.copytree(tr.MONADO, relocated)
+        agent = plistlib.loads(self.f.agent.read_bytes())
+        agent['ProgramArguments'] = [str(relocated / 'bin/monado-service')]
+        self.f.agent.write_bytes(plistlib.dumps(agent))
+        shutil.rmtree(tr.MONADO)
+        self.f.profile(environment={'CLIENT_MANIFEST': '${monado.runtime_json}'})
+        code, out, err = self.f.run('demo', '--dry-run')
+        self.assertEqual(code, 0, err)
+        plan = json.loads(out)
+        manifest = str(relocated.resolve() / 'share/openxr/1/openxr_monado.json')
+        self.assertEqual(plan['environment']['XR_RUNTIME_JSON'], manifest)
+        self.assertEqual(plan['environment']['CLIENT_MANIFEST'], manifest)
+        self.assertFalse(plan['problems'], plan['problems'])
+
+    def test_run_report_hashes_the_selected_client(self):
+        library = self.f.dir / 'selected-client.dylib'
+        library.write_bytes(b'selected client\0v25.1.0-1-gabcdef1\0')
+        manifest = self.f.dir / 'selected-client.json'
+        manifest.write_text(json.dumps({'runtime': {'library_path': library.name}}))
+        self.selection['native']['runtime_json'] = str(manifest)
+        self.stack.write_text(json.dumps(self.selection))
+        output = self.f.ws / 'runs' / 'selected-client'
+        code, _, err = self.f.run('demo', '--stack', str(self.stack), '--output', str(output))
+        self.assertEqual(code, 0, err)
+        report = json.loads((output / 'run.json').read_text())
+        self.assertEqual(report['environment']['XR_RUNTIME_JSON'], str(manifest))
+        self.assertEqual(report['monado_service']['runtime'], str(library.resolve()))
+        self.assertEqual(report['monado_service']['runtime_sha256'], tr.sha256(library))
+
+    def test_profile_client_overrides_stack_client_only_with_matching_service(self):
+        library = self.f.dir / 'profile-client.dylib'
+        library.write_bytes(b'xx\0v25.1.0-1-gabcdef1\0yy')
+        manifest = self.f.dir / 'profile-client.json'
+        manifest.write_text(json.dumps({'runtime': {'library_path': library.name}}))
+        self.f.profile(monado={'client_runtime': str(manifest)})
+        code, out, err = self.f.run('demo', '--stack', str(self.stack), '--dry-run')
+        self.assertEqual(code, 0, err)
+        plan = json.loads(out)
+        self.assertEqual(plan['environment']['XR_RUNTIME_JSON'], str(manifest.resolve()))
+        self.assertEqual(plan['monado_service']['runtime'], str(library.resolve()))
+        self.assertFalse(plan['problems'], plan['problems'])
+        library.write_bytes(b'xx\0v25.1.0-2-g1234567\0yy')
+        code, _, err = self.f.run('demo', '--stack', str(self.stack))
+        self.assertEqual(code, 2)
+        self.assertIn('profile Monado client', err)
+        self.assertFalse(self.f.marker.exists())
+
+    def test_missing_selected_file_does_not_fall_back_to_workspace(self):
+        self.managed.unlink()
+        code, out, err = self.f.run('--stack', str(self.stack), '--list', '--json')
+        self.assertEqual(code, 2)
+        self.assertIn('Missing or invalid managed', err)
+
+    def test_corrupt_stack_is_reported(self):
+        self.stack.write_text('{')
+        code, out, err = self.f.run('demo', '--stack', str(self.stack))
+        self.assertEqual(code, 2)
+        self.assertIn('Cannot read launch stack', err)
+
+
 if __name__ == '__main__':
     unittest.main()

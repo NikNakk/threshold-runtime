@@ -1,21 +1,22 @@
 # Zink on KosmicKrisp as Klepton's GLES backend — scope
 
 Status, 2026-11-18: phases 1–3 working. VRFS and SourceVR (HL2) render on Zink
-and their frames reach the swapchain; not yet confirmed in the headset.
+and their frames reach the swapchain. The user confirmed a successful VRFS run
+with Zink, `QXR_ZINK_ZERO_COPY=1` and the `monado-clean-fblayout` client.
 
 ## Testing in the headset
 
-Each command runs until the app quits. The `--env` pair selects Zink; leave it
-off for ANGLE.
+Each command runs until the app quits. VRFS now saves the successful Zink,
+zero-copy and compositor-flip client settings in its profile, so Threshold XR
+can launch it directly. Zink is now the default GLES backend for Android
+launches and new imports; SourceVR also uses it without overrides.
 
 ```sh
-# VRFS: black on ANGLE; on Zink it should show "Choose position"
-bin/threshold-run quest-30176fea-5938-4268-b393-c54300d6c138 \
-    --env KL_GLFB_BACKEND=zink --env KL_ZINK_DIR=$HOME/Code/alyx-native/build/zink-gles-arm64
+# VRFS: the saved profile selects Zink and the matching compositor-flip client
+bin/threshold-run quest-30176fea-5938-4268-b393-c54300d6c138
 
-# SourceVR (Half-Life 2): works on ANGLE; on Zink it should look the same
-bin/threshold-run sourcevr \
-    --env KL_GLFB_BACKEND=zink --env KL_ZINK_DIR=$HOME/Code/alyx-native/build/zink-gles-arm64
+# SourceVR (Half-Life 2): uses Zink by default
+bin/threshold-run sourcevr
 ```
 
 What to look at:
@@ -25,15 +26,17 @@ What to look at:
 - **SourceVR**: compare with an ANGLE run. The ANGLE patches in `android/angle/`
   fixed reverse-Z water (water vanishing, or distant water drawn in front of
   near geometry) and sRGB; check water and overall brightness in a level.
-- **Both**: smoothness. Zink adds GLSL→SPIR-V→MSL translation and a `glFinish`
-  plus a copy per eye each frame.
+- **Both**: smoothness. Zink adds GLSL→SPIR-V→MSL translation. The default
+  import route orders frames with a Metal shared event.
 
-**Zero-copy (`--env QXR_ZINK_ZERO_COPY=1`, optional):** Monado's images are
+**Zero-copy (the default for Zink):** Monado's images are
 imported into Zink instead of copied into, and frames are ordered on the GPU by
 a Metal shared event instead of `glFinish`. Worth trying on both apps, with and
-without, for smoothness; if anything looks wrong with it on, try without.
+without, for smoothness; use `--env QXR_ZINK_ZERO_COPY=0` for the export/copy
+fallback. To compare with ANGLE, pass `--env KL_GLFB_BACKEND=angle` and
+`--env KL_ANGLE_DIR=$HOME/Code/chromium/src/out/angle-quest-host`.
 
-**No copy at all (also add
+**No copy at all (already configured for VRFS; for SourceVR also add
 `--env XR_RUNTIME_JSON=$HOME/Code/alyx-native/build/monado-clean-fblayout/openxr_monado-dev.json`):**
 a Monado client with `XR_FB_composition_layer_image_layout` on, so 2D swapchains
 are flipped by the compositor instead of copied. Check first of all that the
@@ -115,7 +118,7 @@ the layer carries over. The ANGLE-specific parts:
   → `EGL_PLATFORM_SURFACELESS_MESA`, explicit ES 3.x context attributes, and
   the Mesa environment (`MESA_LOADER_DRIVER_OVERRIDE`, `MESA_GLES_VERSION_OVERRIDE`,
   `LIBGL_DRIVERS_PATH`, `VK_DRIVER_FILES`). Select with something like
-  `KL_GLFB_BACKEND=zink`, keeping ANGLE as the default.
+  `KL_GLFB_BACKEND=zink`, now the default for Threshold XR Android launches.
 - **IOSurface pbuffers** (`EGL_IOSURFACE_ANGLE`, used for the window/present
   surface and video frames): Mesa has no equivalent. Replace with an FBO over a
   texture imported from (or exported as) a Metal texture — see §2.
@@ -192,8 +195,8 @@ Either way, check that KK's `MTLDevice` is Monado's (the existing
    matching ANGLE.
 4. **Present/video surfaces.** Replace the IOSurface pbuffer uses (window
    mirror, `kl_cvmtl` video). *Medium; not needed for VRFS's headset image.*
-5. **Zero-copy (route B) and sync.** Behind `QXR_ZINK_ZERO_COPY=1`; the default
-   is still route A. Mesa (fork): `EGL_METAL_TEXTURE_ANGLE` image import, the
+5. **Zero-copy (route B) and sync.** The default Zink route;
+   `QXR_ZINK_ZERO_COPY=0` selects route A. Mesa (fork): `EGL_METAL_TEXTURE_ANGLE` image import, the
    same target and slice attribute as ANGLE, so `gles_metal.m`'s ANGLE import
    path runs unchanged (Zink `resource_from_handle` for
    `WINSYS_HANDLE_TYPE_METAL_TEXTURE` → `VkImportMetalTextureInfoEXT`, through a

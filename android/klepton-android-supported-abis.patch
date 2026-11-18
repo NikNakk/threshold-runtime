@@ -1,0 +1,23 @@
+--- a/runtime/kl_jni.c
++++ b/runtime/kl_jni.c
+@@ -1612,6 +1612,12 @@
+ 
+ 
+ 
++static klj_val klj_build_supported_abis(void) {
++    void *array = klj_new_array('L', KLJ_CLASS_STRING, 1);
++    ((void **)klj_arr(array)->data)[0] = kl_jni_new_string("arm64-v8a");
++    return (klj_val){.l = array};
++}
++
+ static const klj_field g_fields[] = {
+     // Audio. The PROPERTY_* values are the real Android key strings, so the
+     // getProperty implementation can match on them rather than on our own names.
+@@ -1824,6 +1830,7 @@
+     KLJ_FSTR("android/os/Build$VERSION", "INCREMENTAL", "SQ3A.220605.009.A1"),
+     KLJ_FSTR("android/os/Build$VERSION", "CODENAME",    "REL"),
+     KLJ_FSTR("android/os/Build", "MANUFACTURER", "Oculus"),
++    KLJ_FFN("android/os/Build", "SUPPORTED_ABIS", "[Ljava/lang/String;", klj_build_supported_abis),
+     KLJ_FSTR("android/os/Build", "BRAND",        "oculus"),
+     KLJ_FSTR("android/os/Build", "MODEL",        "Quest 2"),
+     // The device codename, and it is "hollywood" rather than the "delmar" this

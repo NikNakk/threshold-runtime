@@ -1,0 +1,65 @@
+--- a/runtime/jni/kl_jni_android.c
++++ b/runtime/jni/kl_jni_android.c
+@@ -16,6 +16,7 @@
+ #include <unistd.h>
+ #include <dirent.h>
+ #include <sys/stat.h>
++#include <sys/statvfs.h>
+ #include "klepton.h"
+ #include "kl_jni.h"
+ #include "kl_fault.h"
+@@ -886,8 +887,40 @@
+ static klj_val klj_generic_init(void *env, void *clazz, const klj_val *a, int n) {
+     (void)env; (void)a; (void)n;
+     return (klj_val){.l = kl_jni_new_object(klj_class_name(clazz))};
++}
++
++static klj_val klj_StatFs_init(void *env, void *clazz, const klj_val *a, int n) {
++    (void)env;
++    const char *path = n ? klj_str(a[0].l) : NULL;
++    char buffer[1024];
++    struct statvfs *stats = calloc(1, sizeof(*stats));
++    if (!stats) return (klj_val){0};
++    if (!path || statvfs(kl_guest_path(path, buffer, sizeof(buffer)), stats) != 0) {
++        memset(stats, 0, sizeof(*stats));
++        KLJ_LOG("StatFs could not read storage statistics");
++    }
++    klj_object *obj = klj_new_object_data(klj_class_name(clazz), stats);
++    obj->destroy = free;
++    return (klj_val){.l = obj};
++}
++
++static klj_val klj_StatFs_getAvailableBlocksLong(void *env, void *self, const klj_val *a, int n) {
++    (void)env; (void)a; (void)n;
++    struct statvfs *stats = ((klj_object *)self)->data;
++    return (klj_val){.j = stats->f_bavail};
+ }
+ 
++static klj_val klj_StatFs_getBlockSizeLong(void *env, void *self, const klj_val *a, int n) {
++    (void)env; (void)a; (void)n;
++    struct statvfs *stats = ((klj_object *)self)->data;
++    return (klj_val){.j = stats->f_frsize};
++}
++
++static klj_val klj_BacktraceAndroidDiagnostic_init(void *env, void *clazz, const klj_val *a, int n) {
++    KLJ_LOG("Backtrace Android crash reporting unavailable; the host frame watchdog remains active");
++    return klj_generic_init(env, clazz, a, n);
++}
++
+ // Unity's JNIBridge builds a java.lang.reflect.Proxy implementing the given
+ // interfaces, backed by a native pointer; when Android later calls a method on
+ // it, JNIBridge.invoke(ptr, Class, Method, Object[]) forwards into native code.
+@@ -1535,6 +1568,13 @@
+ }
+ 
+ const klj_binding klj_bind_android[] = {
++    {"android/os/StatFs", "<init>", "(Ljava/lang/String;)V", klj_StatFs_init},
++    {"android/os/StatFs", "getAvailableBlocksLong", "()J", klj_StatFs_getAvailableBlocksLong},
++    {"android/os/StatFs", "getBlockSizeLong", "()J", klj_StatFs_getBlockSizeLong},
++    {"backtraceio/unity/BacktraceANRWatchdog", "<init>",
++     "(Ljava/lang/String;Ljava/lang/String;I)V", klj_BacktraceAndroidDiagnostic_init},
++    {"backtraceio/unity/BacktraceAndroidBackgroundUnhandledExceptionHandler", "<init>",
++     "(Ljava/lang/String;Ljava/lang/String;)V", klj_BacktraceAndroidDiagnostic_init},
+     {"java/util/HashMap", "<init>", "()V", klj_HashMap_init},
+     {"java/util/HashMap", "put",
+      "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;", klj_HashMap_put},

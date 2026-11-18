@@ -1,0 +1,52 @@
+--- a/runtime/kl_jni.c
++++ b/runtime/kl_jni.c
+@@ -621,22 +621,31 @@
+     {NULL, NULL},
+ };
+ 
+-static kl_jint klj_IsInstanceOf(void *env, void *obj, void *clazz) {
+-    (void)env;
+-    if (!obj) return 1;                       // null is an instance of everything
+-    klj_object *o = klj_as_object(obj);
+-    if (!o) return 0;
+-    const char *want = klj_class_name(clazz);
+-    if (strcmp(want, "java/lang/Object") == 0) return 1;
+-
+-    for (const char *cur = o->cls; cur; ) {
+-        if (strcmp(cur, want) == 0) return 1;
++static uint8_t klj_class_assignable(const char *from, const char *to) {
++    if (strcmp(to, "java/lang/Object") == 0) return 1;
++    for (const char *cur = from; cur; ) {
++        if (strcmp(cur, to) == 0) return 1;
+         const char *next = NULL;
+         for (int i = 0; g_supers[i].cls; i++)
+             if (strcmp(g_supers[i].cls, cur) == 0) { next = g_supers[i].super; break; }
+         cur = next;
+     }
+     return 0;
++}
++
++static uint8_t klj_IsAssignableFrom(void *env, void *from, void *to) {
++    (void)env;
++    klj_object *source = klj_as_object(from), *target = klj_as_object(to);
++    if (!source || !target || strcmp(source->cls, KLJ_CLASS_CLASS) ||
++        strcmp(target->cls, KLJ_CLASS_CLASS)) return 0;
++    return klj_class_assignable(klj_class_name(from), klj_class_name(to));
++}
++
++static kl_jint klj_IsInstanceOf(void *env, void *obj, void *clazz) {
++    (void)env;
++    if (!obj) return 1;                       // null is an instance of everything
++    klj_object *o = klj_as_object(obj);
++    return o && klj_class_assignable(o->cls, klj_class_name(clazz));
+ }
+ 
+ // Strings. A jstring never crosses into real Java, so we are free to define the
+@@ -2142,6 +2151,7 @@
+     ENV(DeleteLocalRef,       klj_DeleteLocalRef);
+     ENV(DeleteWeakGlobalRef,  klj_ref_release);
+     ENV(IsSameObject,         klj_IsSameObject);
++    ENV(IsAssignableFrom,     klj_IsAssignableFrom);
+     ENV(IsInstanceOf,         klj_IsInstanceOf);
+     ENV(NewString,            klj_NewString);
+     ENV(GetStringChars,       klj_GetStringChars);

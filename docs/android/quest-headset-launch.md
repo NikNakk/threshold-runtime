@@ -9,6 +9,22 @@ startup. The user subsequently confirmed stereo, head tracking and Sense
 painting work. Haptics and a matched performance comparison remain unvalidated.
 The runtime configuration was left unchanged.
 
+## Open Brush on the installed KosmicKrisp service
+
+The previously confirmed headset pilot used the MoltenVK path. On the
+installed KosmicKrisp stack, Open Brush requests RGBA8 sRGB swapchains.
+Monado's legacy IPC path explicitly allocates surfaces only for BGRA8.
+The RGBA request fell back to exporting the IOSurface from an ordinary
+driver image. The export returned null, and the failed swapchain reply
+omitted the ID array the client was waiting to read.
+
+Open Brush now selects a matched Monado client that allocates private
+RGBA IOSurfaces and sends their Mach ports over the existing XPC path.
+The Vulkan client wraps the same storage. A headset run verified private
+IOSurface publication for both swapchains, session focus and repeated
+projection submissions. The server-side error-reply patch is separate
+and belongs in the next service build.
+
 ## Options-hold stage reset
 
 The user reported no visible recenter on a long right Options hold. The same

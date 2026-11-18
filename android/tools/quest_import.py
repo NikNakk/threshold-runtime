@@ -37,10 +37,12 @@ def source_preparer():
     return module
 
 
-# Klepton's GLES path: EGL backed by ANGLE on Metal.
-ANGLE_DEFAULT = '${home}/Code/chromium/src/out/angle-quest-host'
-ANGLE_FILES = ('${component.angle}/libEGL.dylib', '${component.angle}/libGLESv2.dylib')
-ANGLE_ENVIRONMENT = {'KL_GLFB': '1', 'KL_ANGLE_DIR': '${component.angle}', 'KL_GLFB_SIZE': '64x64'}
+# Klepton's default GLES path: Mesa Zink over KosmicKrisp.
+ZINK_DEFAULT = '${workspace}/build/zink-gles-arm64'
+ZINK_FILES = ('${component.zink}/src/egl/libEGL.dylib', '${component.zink}/src/mesa/glapi/es2api/libGLESv2.dylib',
+              '${component.zink}/src/gallium/targets/dri/libgallium-27.0.0-devel.dylib')
+ZINK_ENVIRONMENT = {'KL_GLFB': '1', 'KL_GLFB_BACKEND': 'zink',
+                    'KL_ZINK_DIR': '${component.zink}', 'KL_GLFB_SIZE': '64x64'}
 
 
 class UnityOpenXR:
@@ -62,10 +64,10 @@ class UnityOpenXR:
     @staticmethod
     def prepare(apk, pin, tree, game, content, portal_content):
         quest_pin.create(apk, pin, tree)
-        # Unity picks GLES or Vulkan at runtime, so the APK can't say which it needs. Back EGL with ANGLE in every case;
+        # Unity picks GLES or Vulkan at runtime, so the APK can't say which it needs. Back EGL with Zink in every case;
         # it only takes effect when the guest uses EGL, and without it GLES titles fail xrGetOpenGLESGraphicsRequirementsKHR.
-        return {'component_defaults': {'angle': ANGLE_DEFAULT},
-                'files': ['${android.app_root}/lib/arm64-v8a/libmain.so', *ANGLE_FILES], 'environment': dict(ANGLE_ENVIRONMENT)}
+        return {'component_defaults': {'zink': ZINK_DEFAULT},
+                'files': ['${android.app_root}/lib/arm64-v8a/libmain.so', *ZINK_FILES], 'environment': dict(ZINK_ENVIRONMENT)}
 
 
 class SourceVR:
@@ -116,9 +118,9 @@ class SourceVR:
         if stage['content_missing'] or not stage['private_gameinfo']:
             raise ValueError('SourceVR content is incomplete: gameinfo.txt and all required retail folders must be present.')
         return {'title': f'{GAME_TITLES[game]} (SourceVR)',
-                'component_defaults': {'angle': ANGLE_DEFAULT},
-                'files': ['${android.app_root}/lib/arm64-v8a/liblauncher.so', '${android.app_root}/quest-env', *ANGLE_FILES],
-                'environment': dict(ANGLE_ENVIRONMENT)}
+                'component_defaults': {'zink': ZINK_DEFAULT},
+                'files': ['${android.app_root}/lib/arm64-v8a/liblauncher.so', '${android.app_root}/quest-env', *ZINK_FILES],
+                'environment': dict(ZINK_ENVIRONMENT)}
 
 
 # Ordered by specificity: app exceptions take precedence over engine defaults.
@@ -193,7 +195,7 @@ def inspect(apk, obb=None, *, companion_dir=None):
 
 def profile_for(info, apk, pin, tree, identifier, options, components):
     dependencies = {'host': '${workspace}/build/quest-mvp/quest_host',
-                    'kk_icd': '${workspace}/build/kk-integration/src/kosmickrisp/vulkan/kosmickrisp_mesa_devenv_icd.aarch64.json',
+                    'kk_icd': '${workspace}/build/kk-integration-20261115/src/kosmickrisp/vulkan/kosmickrisp_mesa_devenv_icd.aarch64.json',
                     'openxr_loader': '/usr/local/lib/libopenxr_loader.dylib'}
     dependencies.update(options.get('component_defaults', {}))
     dependencies.update(components)

@@ -2,14 +2,14 @@
   "schema": "threshold-runtime/app-profile-1",
   "id": "sourcevr",
   "title": "Half-Life 2 (SourceVR)",
-  "subtitle": "SourceVR 0.1.28 Quest build, GLES on ANGLE (Metal)",
+  "subtitle": "SourceVR 0.1.28 Quest build, GLES on Zink (KosmicKrisp)",
   "system_image": "gamecontroller",
   "guest": "android",
   "components": {
     "host": "${workspace}/build/quest-mvp/quest_host",
-    "kk_icd": "${workspace}/build/kk-integration/src/kosmickrisp/vulkan/kosmickrisp_mesa_devenv_icd.aarch64.json",
+    "kk_icd": "${workspace}/build/kk-integration-20261115/src/kosmickrisp/vulkan/kosmickrisp_mesa_devenv_icd.aarch64.json",
     "openxr_loader": "/usr/local/lib/libopenxr_loader.dylib",
-    "angle": "${home}/Code/chromium/src/out/angle-quest-host"
+    "zink": "${workspace}/build/zink-gles-arm64"
   },
   "parameters": {
     "scale": {
@@ -28,8 +28,9 @@
     "files": [
       "${android.app_root}/lib/arm64-v8a/liblauncher.so",
       "${android.app_root}/quest-env",
-      "${component.angle}/libEGL.dylib",
-      "${component.angle}/libGLESv2.dylib"
+      "${component.zink}/src/egl/libEGL.dylib",
+      "${component.zink}/src/mesa/glapi/es2api/libGLESv2.dylib",
+      "${component.zink}/src/gallium/targets/dri/libgallium-27.0.0-devel.dylib"
     ]
   },
   "environment": {
@@ -47,8 +48,9 @@
     "PSVR2_TIMING_TRACE": "1",
     "PSVR2_TIMING_TRACE_DIR": "${run}/client-timing",
     "KL_GLFB": "1",
-    "KL_ANGLE_DIR": "${component.angle}",
-    "KL_GLFB_SIZE": "64x64"
+    "KL_GLFB_SIZE": "64x64",
+    "KL_GLFB_BACKEND": "zink",
+    "KL_ZINK_DIR": "${component.zink}"
   },
   "directories": [
     "${run}/client-timing"

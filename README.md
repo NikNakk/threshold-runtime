@@ -150,3 +150,31 @@ Tests: `python3 -m unittest discover -s android/tools -p 'test_quest*.py'`.
 ## Licence
 
 MIT, see [LICENSE](LICENSE). Files with their own notices keep them.
+
+## Managed dependency stacks
+
+Threshold XR can export `threshold-xr/launch-stack-1` and select it through
+`THRESHOLD_LAUNCH_STACK`, or pass `--stack /path/to/file.json` to threshold-run.
+`--list --json` and launches use the same managed xrizer/KosmicKrisp/loader paths;
+hosts, ANGLE and game data remain the profile's adopted local components. Explicit
+`--component` overrides remain available for developer runs. The selected stack's
+identity and provenance are included in the run report alongside actual file hashes.
+
+The service is discovered from its LaunchAgent. Selected clients must embed the stack's
+Monado build tag and match the installed service; selecting a stack does not restart,
+install or activate a service. A missing or corrupt selected configuration is an error,
+not a fallback to workspace dependencies. Steam Play's native Alyx route can use this
+same `--stack`/profile contract and stop/status behavior.
+
+The local application defaults use `build/kk-integration-20261115` for KosmicKrisp,
+`build/host-threshold-692340b-klepton-da9e31f/alyx_host` for Alyx's Klepton host,
+and `build/quest-mvp/quest_host` for the patched Quest host. Threshold XR reads
+these paths through `threshold-run --list --json`; new Quest imports adopt the
+same defaults. Alyx's former host/driver pair remains available with
+`--components legacy`. The installed Monado service keeps its own driver path.
+
+Android launches and newly imported GLES apps default to Mesa Zink over
+KosmicKrisp, with zero-copy runtime-image import. VRFS also selects the matching
+`monado-clean-fblayout` client for compositor flips. Use
+`--env QXR_ZINK_ZERO_COPY=0` for the copy fallback, or
+`--env KL_GLFB_BACKEND=angle --env KL_ANGLE_DIR=/path/to/angle` for ANGLE.

@@ -7,7 +7,7 @@
   "guest": "android",
   "components": {
     "host": "${workspace}/build/quest-mvp/quest_host",
-    "kk_icd": "${workspace}/build/kk-integration/src/kosmickrisp/vulkan/kosmickrisp_mesa_devenv_icd.aarch64.json",
+    "kk_icd": "${workspace}/build/kk-integration-20261115/src/kosmickrisp/vulkan/kosmickrisp_mesa_devenv_icd.aarch64.json",
     "openxr_loader": "/usr/local/lib/libopenxr_loader.dylib"
   },
   "parameters": {

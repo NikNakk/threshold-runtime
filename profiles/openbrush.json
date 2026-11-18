@@ -7,8 +7,9 @@
   "guest": "android",
   "components": {
     "host": "${workspace}/build/quest-mvp/quest_host",
-    "kk_icd": "${workspace}/build/kk-integration/src/kosmickrisp/vulkan/kosmickrisp_mesa_devenv_icd.aarch64.json",
-    "openxr_loader": "/usr/local/lib/libopenxr_loader.dylib"
+    "kk_icd": "${workspace}/build/kk-integration-20261115/src/kosmickrisp/vulkan/kosmickrisp_mesa_devenv_icd.aarch64.json",
+    "openxr_loader": "/usr/local/lib/libopenxr_loader.dylib",
+    "monado_client_manifest": "${workspace}/build/quest-compat-v25.1.0-2701/openxr_monado.json"
   },
   "parameters": {
     "scale": {
@@ -38,6 +39,7 @@
     "QXR_APP_INSPECT": "0",
     "QXR_REMOTE_INPUT": "0",
     "XRT_MACOS_CLIENT_COMPOSITOR": "0",
+    "XRT_MACOS_VK_CLIENT_METAL_COLOR": "1",
     "XRT_LOG": "info",
     "OXR_VIEWPORT_SCALE_PERCENTAGE": "${param.scale}",
     "PSVR2_TIMING_TRACE": "1",
@@ -47,6 +49,7 @@
     "${run}/client-timing"
   ],
   "monado": {
+    "client_runtime": "${component.monado_client_manifest}",
     "requires": {
       "PSVR2_SENSE_6DOF": "1",
       "PSVR2_CAMERA_STREAMS": "1"

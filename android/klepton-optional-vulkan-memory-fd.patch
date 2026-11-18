@@ -1,0 +1,21 @@
+--- a/runtime/gfx/kl_vulkan.c
++++ b/runtime/gfx/kl_vulkan.c
+@@ -1039,6 +1039,18 @@
+     if (r == VK_SUCCESS) r = enumerate(phys, NULL, &count, props);
+     if (r == VK_SUCCESS && !portability && ext_supported(props, count, "VK_KHR_portability_subset"))
+         names[n++] = "VK_KHR_portability_subset";
++    if (r == VK_SUCCESS && kl_env_on("KL_VK_OPTIONAL_EXTERNAL_MEMORY_FD", 0) &&
++        !ext_supported(props, count, "VK_KHR_external_memory_fd")) {
++        uint32_t kept = 0;
++        for (uint32_t i = 0; i < n; i++) {
++            if (strcmp(names[i], "VK_KHR_external_memory_fd") == 0) {
++                VKI("omitting unsupported VK_KHR_external_memory_fd; FD recording unavailable\n");
++                continue;
++            }
++            names[kept++] = names[i];
++        }
++        n = kept;
++    }
+     VkDeviceCreateInfo copy = *ci;
+     VkPhysicalDeviceExtendedDynamicStateFeaturesEXT extra1;
+     VkPhysicalDeviceExtendedDynamicState3FeaturesEXT extra;
