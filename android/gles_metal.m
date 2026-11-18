@@ -31,6 +31,31 @@ typedef unsigned EGLenum;
 
 // Klepton's ANGLE display device (kl_glfb.c). Initializes ANGLE when needed.
 extern void *kl_glfb_mtl_device(void) __attribute__((weak_import));
+// KL_GLFB_BACKEND=zink: Klepton runs Mesa Zink over KosmicKrisp instead of ANGLE.
+// Runtime images are then not imported into GL (Mesa has no EGL import of an
+// MTLTexture); the bridge owns GL "slice" textures, exports their MTLTextures
+// (eglExportMetalTextureMESA, kk-zink fork) and Metal-blits them into the runtime
+// images at release. See threshold-runtime docs/android/zink-gles-backend.md.
+extern int kl_glfb_backend_is_zink(void) __attribute__((weak_import));
+static int zink(void) { return kl_glfb_backend_is_zink && kl_glfb_backend_is_zink(); }
+// QXR_ZINK_ZERO_COPY=1: import the runtime images into Zink instead
+// (EGL_METAL_TEXTURE_ANGLE, which the kk-zink fork's EGL accepts), as on ANGLE.
+// The guest still renders into its own texture and one GL blit flips it into the
+// runtime image; that blit can go once the runtime offers
+// XR_FB_composition_layer_image_layout's vertical flip.
+static int zink_zero_copy(void) {
+    static int on = -1;
+    if (on < 0) { const char *v = getenv("QXR_ZINK_ZERO_COPY"); on = v && v[0] == '1'; }
+    return zink() && on;
+}
+// The default Zink route: exported slices, then a Metal blit into the runtime image.
+static int zink_exported(void) { return zink() && !zink_zero_copy(); }
+// With zero-copy and the host's XR_FB_composition_layer_image_layout, a 2D
+// swapchain needs no copy at all: the guest renders straight into the imported
+// runtime image and its layers carry the vertical-flip bit (see end_frame).
+static int host_flip;
+void qgm_host_image_layout(int enabled) { host_flip = enabled; }
+struct mesa_metal_texture { void *mtl_texture; uint32_t width, height, levels, samples; };
 
 enum { MAX_SESSIONS = 8, MAX_CHAINS = 64, MAX_IMAGES = 8, MAX_LAYERS = 2 };
 
@@ -96,6 +121,10 @@ static struct {
     void (*ReadPixels)(int, int, int, int, unsigned, unsigned, void *);
     void (*Flush)(void);
     unsigned (*GetError)(void);
+    // Under Zink only (the ANGLE-only entries above may then be NULL).
+    void (*Finish)(void);
+    int (*ExportMetalTextureMESA)(void *, void *, unsigned, struct mesa_metal_texture *);
+    int (*SignalMetalSharedEventMESA)(void *, void *, void *, uint64_t);
 } gl;
 static int gl_ready;
 
@@ -113,6 +142,7 @@ struct session {
     PFN_xrEnumerateSwapchainImages images;
     PFN_xrAcquireSwapchainImage acquire;
     PFN_xrReleaseSwapchainImage release;
+    PFN_xrEndFrame end_frame;
 };
 
 struct chain {
@@ -123,6 +153,9 @@ struct chain {
     // blits it into the runtime images (arrays, or GPU-private runtime images
     // that ANGLE cannot read back for glReadPixels).
     int copied;
+    // direct: no copy; the guest's texture is the imported runtime image, stored
+    // upside down for the compositor, so its layers are flagged to flip.
+    int direct;
     uint32_t width, height, layers, count;
     unsigned gl_format;
     uint32_t guest[MAX_IMAGES];
@@ -132,6 +165,9 @@ struct chain {
     uint32_t fifo[MAX_IMAGES];
     unsigned head, queued;
     unsigned releases;
+    // Zink: each slice's exported MTLTexture, and the runtime image it is blitted to.
+    id<MTLTexture> exported[MAX_IMAGES][MAX_LAYERS];
+    id<MTLTexture> runtime[MAX_IMAGES];
 };
 
 static PFN_xrGetInstanceProcAddr host_get_proc;
@@ -154,14 +190,32 @@ static void say(const char *fmt, const char *detail) {
 static int load_gl(void) {
     if (gl_ready) return gl_ready > 0;
     gl_ready = -1;
-    if (!kl_glfb_mtl_device || !kl_glfb_mtl_device()) { say("%s", "Klepton ANGLE is not running (set KL_GLFB=1 and KL_ANGLE_DIR)"); return 0; }
-    const char *dir = getenv("KL_ANGLE_DIR");
+    if (!kl_glfb_mtl_device || !kl_glfb_mtl_device()) {
+        say("%s", zink() ? "Klepton's Zink backend has no Metal device (KL_ZINK_DIR, and a Mesa with eglExportMetalTextureMESA)"
+                         : "Klepton ANGLE is not running (set KL_GLFB=1 and KL_ANGLE_DIR)");
+        return 0;
+    }
+    const char *dir = getenv(zink() ? "KL_ZINK_DIR" : "KL_ANGLE_DIR");
     char path[1024];
+    void *egl = NULL, *gles = NULL;
+    if (zink()) {   // a Mesa build tree, or an install with both side by side
+        snprintf(path, sizeof path, "%s/src/egl/libEGL.dylib", dir);
+        if (!(egl = dlopen(path, RTLD_NOW | RTLD_LOCAL | RTLD_NOLOAD))) {
+            snprintf(path, sizeof path, "%s/libEGL.dylib", dir);
+            egl = dlopen(path, RTLD_NOW | RTLD_LOCAL | RTLD_NOLOAD);
+        }
+        snprintf(path, sizeof path, "%s/src/mesa/glapi/es2api/libGLESv2.dylib", dir);
+        if (!(gles = dlopen(path, RTLD_NOW | RTLD_LOCAL | RTLD_NOLOAD))) {
+            snprintf(path, sizeof path, "%s/libGLESv2.dylib", dir);
+            gles = dlopen(path, RTLD_NOW | RTLD_LOCAL | RTLD_NOLOAD);
+        }
+    } else {
     snprintf(path, sizeof path, "%s/libEGL.dylib", dir ? dir : "vendor/out/Debug");
-    void *egl = dlopen(path, RTLD_NOW | RTLD_LOCAL | RTLD_NOLOAD);
+    egl = dlopen(path, RTLD_NOW | RTLD_LOCAL | RTLD_NOLOAD);
     snprintf(path, sizeof path, "%s/libGLESv2.dylib", dir ? dir : "vendor/out/Debug");
-    void *gles = dlopen(path, RTLD_NOW | RTLD_LOCAL | RTLD_NOLOAD);
-    if (!egl || !gles) { say("%s", "Klepton's ANGLE libraries are not the loaded ones"); return 0; }
+    gles = dlopen(path, RTLD_NOW | RTLD_LOCAL | RTLD_NOLOAD);
+    }
+    if (!egl || !gles) { say("%s", "Klepton's GLES libraries are not the loaded ones"); return 0; }
     void *(*get_proc)(const char *) = dlsym(egl, "eglGetProcAddress");
 #define E(n) *(void **)&gl.n = dlsym(egl, "egl" #n)
 #define G(n) *(void **)&gl.n = dlsym(gles, "gl" #n)
@@ -170,13 +224,25 @@ static int load_gl(void) {
     G(GenTextures); G(DeleteTextures); G(BindTexture); G(TexStorage2D); G(TexStorage3D); G(GenFramebuffers);
     G(DeleteFramebuffers); G(BindFramebuffer); G(FramebufferTexture2D); G(FramebufferTextureLayer);
     G(CheckFramebufferStatus); G(BlitFramebuffer); G(GetIntegerv); G(GetBooleanv); G(IsEnabled);
-    G(Enable); G(Disable); G(ColorMask); G(ReadPixels); G(Flush); G(GetError);
+    G(Enable); G(Disable); G(ColorMask); G(ReadPixels); G(Flush); G(GetError); G(Finish);
 #undef E
 #undef G
     if (get_proc) *(void **)&gl.EGLImageTargetTexture2DOES = get_proc("glEGLImageTargetTexture2DOES");
+    if (get_proc && !gl.CreateImageKHR) *(void **)&gl.CreateImageKHR = get_proc("eglCreateImageKHR");
+    if (get_proc && !gl.DestroyImageKHR) *(void **)&gl.DestroyImageKHR = get_proc("eglDestroyImageKHR");
+    if (get_proc && zink()) *(void **)&gl.ExportMetalTextureMESA = get_proc("eglExportMetalTextureMESA");
+    if (get_proc && zink()) *(void **)&gl.SignalMetalSharedEventMESA = get_proc("eglSignalMetalSharedEventMESA");
     void **fn = (void **)&gl;
-    for (size_t i = 0; i < sizeof gl / sizeof *fn; i++)
-        if (!fn[i]) { say("%s", "ANGLE lacks a required EGL/GLES entry point"); return 0; }
+    void **angle_only[] = {(void **)&gl.CreateImageKHR, (void **)&gl.DestroyImageKHR, (void **)&gl.CreateSync,
+                           (void **)&gl.DestroySync, (void **)&gl.EGLImageTargetTexture2DOES};
+    for (size_t i = 0; i < sizeof gl / sizeof *fn; i++) {
+        int optional = ((void **)&gl.ExportMetalTextureMESA == &fn[i] && !zink()) ||
+                       (void **)&gl.SignalMetalSharedEventMESA == &fn[i];   // falls back to glFinish
+        // Under Zink the sync entries are never used, and the image entries only by zero-copy.
+        for (size_t k = 0; zink() && k < sizeof angle_only / sizeof *angle_only; k++)
+            optional |= angle_only[k] == &fn[i] && (k == 2 || k == 3 || !zink_zero_copy());   // 2, 3: syncs
+        if (!fn[i] && !optional) { say("%s", "the GLES library lacks a required EGL/GLES entry point"); return 0; }
+    }
     gl_ready = 1;
     return 1;
 }
@@ -238,7 +304,8 @@ static XrResult runtime_device(XrInstance instance, XrSystemId system, id<MTLDev
     id<MTLDevice> runtime = (id<MTLDevice>)metal.metalDevice;
     id<MTLDevice> angle = (id<MTLDevice>)kl_glfb_mtl_device();
     if (!runtime || runtime.registryID != angle.registryID) {
-        say("%s", "the runtime's Metal device is not ANGLE's device");
+        say("%s", zink() ? "the runtime's Metal device is not KosmicKrisp's device"
+                         : "the runtime's Metal device is not ANGLE's device");
         return XR_ERROR_GRAPHICS_DEVICE_INVALID;
     }
     *out = angle;
@@ -265,7 +332,8 @@ static XrResult resolve_session_procs(XrInstance instance, struct session *s) {
         XR_FAILED(r = host_proc(instance, "xrDestroySwapchain", &s->destroy_chain)) ||
         XR_FAILED(r = host_proc(instance, "xrEnumerateSwapchainImages", &s->images)) ||
         XR_FAILED(r = host_proc(instance, "xrAcquireSwapchainImage", &s->acquire)) ||
-        XR_FAILED(r = host_proc(instance, "xrReleaseSwapchainImage", &s->release)))
+        XR_FAILED(r = host_proc(instance, "xrReleaseSwapchainImage", &s->release)) ||
+        XR_FAILED(r = host_proc(instance, "xrEndFrame", &s->end_frame)))
         return r;
     return XR_SUCCESS;
 }
@@ -307,7 +375,8 @@ static XrResult XRAPI_CALL create_session(XrInstance instance, const XrSessionCr
     if (XR_SUCCEEDED(result)) {
         s->handle = *out;
         s->gles = gles != NULL;
-        if (gles) say("%s", "session uses XR_KHR_metal_enable on ANGLE's MTLDevice");
+        if (gles) say("%s", zink() ? "session uses XR_KHR_metal_enable on KosmicKrisp's MTLDevice (Zink)"
+                                   : "session uses XR_KHR_metal_enable on ANGLE's MTLDevice");
     } else {
         [s->queue release];
         [s->event release];
@@ -334,6 +403,11 @@ static void drop_images(struct chain *c, int delete_gl) {
         if (c->fbo[0]) gl.DeleteFramebuffers(2, c->fbo);
     } else if (any) {
         say("%s", "swapchain images dropped without a current GL context; their GL names leak");
+    }
+    for (uint32_t i = 0; i < MAX_IMAGES; i++) {
+        [c->runtime[i] release];   // exported textures are borrowed from Zink
+        c->runtime[i] = nil;
+        for (uint32_t l = 0; l < MAX_LAYERS; l++) c->exported[i][l] = nil;
     }
     memset(c->guest, 0, sizeof c->guest);
     memset(c->slice, 0, sizeof c->slice);
@@ -457,12 +531,37 @@ static XrResult build_images(struct chain *c, const XrSwapchainImageMetalKHR *me
     const char *force = getenv("QXR_GLES_COPY");
     // QXR_GLES_COPY=1 always copies; =0 keeps zero-copy imports even when the
     // runtime images are GPU-private (guest readbacks of them then fail).
-    c->copied = c->layers > 1 || (force && force[0] == '1') || (gpu_private && !(force && force[0] == '0'));
+    c->copied = zink() || c->layers > 1 || (force && force[0] == '1') || (gpu_private && !(force && force[0] == '0'));
+    // Zero-copy with a compositor flip: the guest gets the imported image itself.
+    c->direct = zink_zero_copy() && host_flip && c->layers == 1;
+    if (c->direct) c->copied = 0;
     int old2d = saved_bind(GL_TEXTURE_BINDING_2D), oldarray = saved_bind(GL_TEXTURE_BINDING_2D_ARRAY);
     while (gl.GetError()) {}
     XrResult result = XR_SUCCESS;
     for (uint32_t i = 0; i < c->count && XR_SUCCEEDED(result); i++) {
-        for (uint32_t l = 0; l < c->layers && XR_SUCCEEDED(result); l++) {
+        if (zink_exported()) {
+            // One 2D slice per layer, owned by the bridge and sized and formatted
+            // like the runtime image; each slice's MTLTexture is blitted into that
+            // layer of the runtime image at release (the Metal export is 2D-only,
+            // so array swapchains get a slice per layer rather than an array).
+            c->runtime[i] = [(id<MTLTexture>)metal[i].texture retain];
+            for (uint32_t l = 0; l < c->layers && XR_SUCCEEDED(result); l++) {
+                gl.GenTextures(1, &c->slice[i][l]);
+                gl.BindTexture(GL_TEXTURE_2D, c->slice[i][l]);
+                gl.TexStorage2D(GL_TEXTURE_2D, 1, c->gl_format, (int)c->width, (int)c->height);
+                struct mesa_metal_texture m = {0};
+                if (gl.GetError() || gl.ExportMetalTextureMESA(display, gl.GetCurrentContext(), c->slice[i][l], &m) ||
+                    !m.mtl_texture) {
+                    say("%s", "eglExportMetalTextureMESA failed for a swapchain slice");
+                    result = XR_ERROR_RUNTIME_FAILURE;
+                } else if ((c->exported[i][l] = (id<MTLTexture>)m.mtl_texture).pixelFormat != c->runtime[i].pixelFormat) {
+                    say("%s", "exported slice and runtime image have different Metal pixel formats");
+                    result = XR_ERROR_RUNTIME_FAILURE;
+                }
+            }
+            if (XR_FAILED(result)) break;
+        }
+        for (uint32_t l = 0; !zink_exported() && l < c->layers && XR_SUCCEEDED(result); l++) {
             const int32_t attrs[] = {EGL_METAL_TEXTURE_ARRAY_SLICE_ANGLE, (int32_t)l, EGL_NONE};
             c->image[i][l] = gl.CreateImageKHR(display, NULL, EGL_METAL_TEXTURE_ANGLE, metal[i].texture, attrs);
             if (!c->image[i][l]) { say("%s", "eglCreateImageKHR(EGL_METAL_TEXTURE_ANGLE) failed"); result = XR_ERROR_RUNTIME_FAILURE; break; }
@@ -483,15 +582,27 @@ static XrResult build_images(struct chain *c, const XrSwapchainImageMetalKHR *me
         }
         if (gl.GetError()) { say("%s", "guest texture storage failed"); result = XR_ERROR_RUNTIME_FAILURE; }
     }
-    if (XR_SUCCEEDED(result) && c->copied) gl.GenFramebuffers(2, c->fbo);
+    if (XR_SUCCEEDED(result) && (c->copied || c->direct)) gl.GenFramebuffers(2, c->fbo);   // direct: for the dump
     if (getenv("QXR_GLES_NAMES"))
         for (uint32_t i = 0; i < c->count; i++)
             printf("gles-metal: chain %td image %u guest texture %u (ctx %p, thread %p)\n", c - chains, i, c->guest[i],
                    gl.GetCurrentContext(), (void *)pthread_self());
     gl.BindTexture(GL_TEXTURE_2D, (uint32_t)old2d);
     gl.BindTexture(GL_TEXTURE_2D_ARRAY, (uint32_t)oldarray);
-    if (XR_SUCCEEDED(result) && c->layers > 1)
+    if (XR_SUCCEEDED(result) && c->direct)
+        say("%s", "Zink direct swapchain: the guest renders into the imported runtime image; its layers flip "
+                  "in the compositor (XR_FB_composition_layer_image_layout)");
+    else if (XR_SUCCEEDED(result) && zink_zero_copy())
+        say("%s", "Zink zero-copy swapchain: runtime images imported; guest texture -> GL blit (flip) into them "
+                  "per release");
+    else if (XR_SUCCEEDED(result) && c->layers > 1 && zink())
+        say("%s", "Zink array swapchain: guest GL_TEXTURE_2D_ARRAY -> GL blit (flip) per layer -> exported slices -> "
+                  "Metal blit into each runtime layer, per release");
+    else if (XR_SUCCEEDED(result) && c->layers > 1)
         say("%s", "array swapchain: guest GL_TEXTURE_2D_ARRAY, one GPU layer copy per release");
+    else if (XR_SUCCEEDED(result) && zink())
+        say("%s", "Zink swapchain: guest texture -> GL blit (flip) -> exported slice -> Metal blit into the "
+                  "runtime image, per release");
     else if (XR_SUCCEEDED(result) && c->copied)
         say("%s", "copied swapchain: runtime images are GPU-private, so the guest gets readable storage "
                   "and one GPU copy per release");
@@ -657,10 +768,43 @@ static XrResult XRAPI_CALL release_image(XrSwapchain handle, const XrSwapchainIm
     if (XR_SUCCEEDED(result)) {
         uint32_t index = c->fifo[c->head];
         c->releases++;
-        if (c->copied) dump_layers(c, index);
+        if (c->copied || c->direct) dump_layers(c, index);   // direct: the imported image itself
         if (c->copied && !copy_layers(c, index)) result = XR_ERROR_RUNTIME_FAILURE;
     }
-    if (XR_SUCCEEDED(result)) {
+    if (XR_SUCCEEDED(result) && zink_zero_copy()) {
+        // KosmicKrisp runs Zink's work on its own MTLCommandQueue. Have it set the
+        // session's shared event once this frame has run, and make the application
+        // queue (ahead of the runtime's release) wait for that, as the ANGLE path
+        // does; glFinish only if this Mesa cannot.
+        uint64_t value = s->value + 1;
+        if (gl.SignalMetalSharedEventMESA &&
+            !gl.SignalMetalSharedEventMESA(display, gl.GetCurrentContext(), (void *)s->event, value)) {
+            s->value = value;
+            id<MTLCommandBuffer> wait = [s->queue commandBuffer];
+            [wait encodeWaitForEvent:s->event value:value];
+            [wait commit];
+            if (!said_ordering++)
+                say("%s", "release ordered by a Metal shared event Zink signals (zero-copy); no glFinish");
+        } else {
+            gl.Finish();
+            if (!said_ordering++) say("%s", "release ordered by glFinish (zero-copy)");
+        }
+    } else if (XR_SUCCEEDED(result) && zink()) {
+        // KosmicKrisp runs Zink's work on its own MTLCommandQueue, so finish GL
+        // before the blit reads the slice; the blit is on the application queue the
+        // session was created with, ahead of the runtime's release.
+        uint32_t index = c->fifo[c->head];
+        gl.Finish();
+        id<MTLCommandBuffer> cb = [s->queue commandBuffer];
+        id<MTLBlitCommandEncoder> blit = [cb blitCommandEncoder];
+        for (uint32_t l = 0; l < c->layers; l++)
+            [blit copyFromTexture:c->exported[index][l] sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0, 0, 0)
+                       sourceSize:MTLSizeMake(c->width, c->height, 1) toTexture:c->runtime[index] destinationSlice:l
+                 destinationLevel:0 destinationOrigin:MTLOriginMake(0, 0, 0)];
+        [blit endEncoding];
+        [cb commit];
+        if (!said_ordering++) say("%s", "release ordered by glFinish, then a Metal blit on the application queue");
+    } else if (XR_SUCCEEDED(result)) {
         uint64_t value = s->value + 1;
         const intptr_t attrs[] = {
             EGL_SYNC_METAL_SHARED_EVENT_OBJECT_ANGLE, (intptr_t)s->event,
@@ -688,6 +832,57 @@ static XrResult XRAPI_CALL release_image(XrSwapchain handle, const XrSwapchainIm
     return result;
 }
 
+static int direct_chain(XrSwapchain handle) {
+    struct chain *c = find_chain(handle);
+    return c && c->gles && c->direct;
+}
+
+// Add XR_COMPOSITION_LAYER_IMAGE_LAYOUT_VERTICAL_FLIP_BIT_FB to every projection or
+// quad layer drawn from a direct swapchain, on copies of the guest's structures.
+enum { MAX_END_LAYERS = 16 };
+static XrResult XRAPI_CALL end_frame(XrSession handle, const XrFrameEndInfo *info) {
+    pthread_mutex_lock(&lock);
+    struct session *s = find_session(handle);
+    PFN_xrEndFrame host = s ? s->end_frame : NULL;
+    if (!host) { pthread_mutex_unlock(&lock); return XR_ERROR_HANDLE_INVALID; }
+    if (!info || !host_flip || info->layerCount > MAX_END_LAYERS) {
+        pthread_mutex_unlock(&lock);
+        return host(handle, info);
+    }
+    static XrCompositionLayerProjection proj[MAX_END_LAYERS];
+    static XrCompositionLayerQuad quad[MAX_END_LAYERS];
+    static XrCompositionLayerImageLayoutFB flip[MAX_END_LAYERS];
+    const XrCompositionLayerBaseHeader *layers[MAX_END_LAYERS];
+    int changed = 0;
+    for (uint32_t i = 0; i < info->layerCount; i++) {
+        const XrCompositionLayerBaseHeader *l = info->layers[i];
+        layers[i] = l;
+        int flips = 0;
+        if (l && l->type == XR_TYPE_COMPOSITION_LAYER_PROJECTION) {
+            const XrCompositionLayerProjection *p = (const void *)l;
+            flips = p->viewCount && p->views && direct_chain(p->views[0].subImage.swapchain);
+            if (flips) { proj[i] = *p; layers[i] = (const void *)&proj[i]; }
+        } else if (l && l->type == XR_TYPE_COMPOSITION_LAYER_QUAD) {
+            const XrCompositionLayerQuad *q = (const void *)l;
+            flips = direct_chain(q->subImage.swapchain);
+            if (flips) { quad[i] = *q; layers[i] = (const void *)&quad[i]; }
+        }
+        if (flips) {
+            flip[i] = (XrCompositionLayerImageLayoutFB){.type = XR_TYPE_COMPOSITION_LAYER_IMAGE_LAYOUT_FB,
+                                                        .next = (void *)l->next,
+                                                        .flags = XR_COMPOSITION_LAYER_IMAGE_LAYOUT_VERTICAL_FLIP_BIT_FB};
+            ((XrCompositionLayerBaseHeader *)layers[i])->next = &flip[i];
+            changed = 1;
+        }
+    }
+    XrFrameEndInfo native = *info;
+    if (changed) native.layers = layers;
+    // Held across the call: the static copies are shared by every session.
+    XrResult result = host(handle, &native);
+    pthread_mutex_unlock(&lock);
+    return result;
+}
+
 PFN_xrVoidFunction qgm_proc(const char *name) {
     static const struct { const char *name; PFN_xrVoidFunction fn; } table[] = {
         {"xrGetOpenGLESGraphicsRequirementsKHR", (PFN_xrVoidFunction)requirements},
@@ -699,6 +894,7 @@ PFN_xrVoidFunction qgm_proc(const char *name) {
         {"xrEnumerateSwapchainImages", (PFN_xrVoidFunction)enumerate_images},
         {"xrAcquireSwapchainImage", (PFN_xrVoidFunction)acquire_image},
         {"xrReleaseSwapchainImage", (PFN_xrVoidFunction)release_image},
+        {"xrEndFrame", (PFN_xrVoidFunction)end_frame},
     };
     for (size_t i = 0; name && i < sizeof table / sizeof *table; i++)
         if (!strcmp(name, table[i].name)) return table[i].fn;

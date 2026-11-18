@@ -13,4 +13,7 @@ void qgm_init(PFN_xrGetInstanceProcAddr host);
 // The adapter's replacement for a function on a GLES-enabled instance, or NULL
 // when the host function should be used unchanged.
 PFN_xrVoidFunction qgm_proc(const char *name);
+// Whether the host instance has XR_FB_composition_layer_image_layout enabled, so
+// layers can carry a vertical flip instead of the bridge copying to flip.
+void qgm_host_image_layout(int enabled);
 #endif

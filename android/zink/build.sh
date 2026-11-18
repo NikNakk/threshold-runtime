@@ -26,8 +26,12 @@ grep -q 'disp->Options.ForceSoftware || disp->Options.Zink' "$src/src/egl/driver
 meson="${MESON:-$(command -v meson)}"
 ninja="${NINJA:-$(command -v ninja)}"
 export PATH="$bison:$pybin:$PATH"
-options='-Dplatforms=macos -Dgallium-drivers=zink -Dvulkan-drivers= -Degl=enabled -Dgles1=disabled
-         -Dgles2=enabled -Dopengl=true -Dglx=disabled -Dgbm=disabled -Dllvm=disabled -Dbuildtype=release'
+# Zink dlopens @rpath/libvulkan.1.dylib, which resolves against libgallium's own
+# rpaths; give it the Vulkan loader's directory so a host process needs no DYLD_*.
+vkdir="${QXR_VULKAN_LIB_DIR:-/opt/homebrew/lib}"
+options="-Dplatforms=macos -Dgallium-drivers=zink -Dvulkan-drivers= -Degl=enabled -Dgles1=disabled
+         -Dgles2=enabled -Dopengl=true -Dglx=disabled -Dgbm=disabled -Dllvm=disabled -Dbuildtype=release
+         -Dc_link_args=-Wl,-rpath,$vkdir -Dcpp_link_args=-Wl,-rpath,$vkdir"
 if [ -f "$out/build.ninja" ]; then
     # shellcheck disable=SC2086
     "$meson" configure "$out" $options

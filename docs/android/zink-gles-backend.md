@@ -1,7 +1,47 @@
 # Zink on KosmicKrisp as Klepton's GLES backend — scope
 
-Status: phase 1 done, 2026-11-18 (Mesa builds and passes the probe). Nothing is wired
-into Klepton yet.
+Status, 2026-11-18: phases 1–3 working. VRFS and SourceVR (HL2) render on Zink
+and their frames reach the swapchain; not yet confirmed in the headset.
+
+## Testing in the headset
+
+Each command runs until the app quits. The `--env` pair selects Zink; leave it
+off for ANGLE.
+
+```sh
+# VRFS: black on ANGLE; on Zink it should show "Choose position"
+bin/threshold-run quest-30176fea-5938-4268-b393-c54300d6c138 \
+    --env KL_GLFB_BACKEND=zink --env KL_ZINK_DIR=$HOME/Code/alyx-native/build/zink-gles-arm64
+
+# SourceVR (Half-Life 2): works on ANGLE; on Zink it should look the same
+bin/threshold-run sourcevr \
+    --env KL_GLFB_BACKEND=zink --env KL_ZINK_DIR=$HOME/Code/alyx-native/build/zink-gles-arm64
+```
+
+What to look at:
+
+- **VRFS**: an image at all; then whether the menus respond and what is missing
+  (Unity's texture-unit errors may drop some effects, see Risks).
+- **SourceVR**: compare with an ANGLE run. The ANGLE patches in `android/angle/`
+  fixed reverse-Z water (water vanishing, or distant water drawn in front of
+  near geometry) and sRGB; check water and overall brightness in a level.
+- **Both**: smoothness. Zink adds GLSL→SPIR-V→MSL translation and a `glFinish`
+  plus a copy per eye each frame.
+
+**Zero-copy (`--env QXR_ZINK_ZERO_COPY=1`, optional):** Monado's images are
+imported into Zink instead of copied into, and frames are ordered on the GPU by
+a Metal shared event instead of `glFinish`. Worth trying on both apps, with and
+without, for smoothness; if anything looks wrong with it on, try without.
+
+**No copy at all (also add
+`--env XR_RUNTIME_JSON=$HOME/Code/alyx-native/build/monado-clean-fblayout/openxr_monado-dev.json`):**
+a Monado client with `XR_FB_composition_layer_image_layout` on, so 2D swapchains
+are flipped by the compositor instead of copied. Check first of all that the
+picture is the right way up.
+
+To capture what reaches the swapchain without the headset, add
+`--env QXR_GLES_DUMP=<dir> --env QXR_GLES_DUMP_AT=200,800,1600`; it writes each
+eye as a PPM at those release counts.
 
 ## Why
 
@@ -126,16 +166,70 @@ Either way, check that KK's `MTLDevice` is Monado's (the existing
    `zink/build.sh`, `make zink-probe` and `zink/probe.sh` added; the probe passes
    from that build. Not yet a launch-stack component — that comes with phase 2,
    when Klepton needs it at run time.
-2. **Klepton backend switch, offscreen.** `KL_GLFB_BACKEND=zink`: display,
-   context, capability forwarding; ANGLE-only paths gated off. Done when a GLES
-   guest renders (e.g. the GLES fixture in `quest-gles-fixture.md`) and its
-   frames can be read back. *Medium — the bulk of the work.*
-3. **XR hand-off, route A.** Export entry point in Mesa, Metal blit in
-   `gles_metal.m`. Done when VRFS shows an image in the headset. *Small–medium.*
+2. **Klepton backend switch.** ✅ `KL_GLFB_BACKEND=zink` + `KL_ZINK_DIR` in
+   `kl_glfb.c`: Mesa's libraries, the Mesa environment (overridable), a
+   surfaceless display and an ES 3.2 context at every creation site. Queries
+   (`glGetString*`, `glGet*v`) go to Mesa, and a thread with no current context
+   briefly binds a shared query context, since Unity reads them before making
+   one current. The ES 3.0 base-vertex workarounds go straight to the core calls.
+   The GLSL rewrite (`klfb_rewrite_glsl`: `#version 3xx es` → `300 es`, dropping
+   `binding =` and uniform `location =`) is skipped under Zink: it existed for
+   ANGLE's ES 3.0, and under Zink it turned Unity's ES 3.1 GPU-skinning compute
+   shaders into invalid 3.0 ones, so skinned meshes (VRFS's balls) were not
+   drawn. Without it VRFS has no shader compile failures, no skinning errors and
+   no "Invalid texture unit" errors (the stripped bindings were behind those).
+   Still ANGLE-only and not yet reviewed under Zink: the IOSurface "flat"
+   surface (skipped), the program-interface translation, and the rest of the
+   ANGLE workarounds.
+3. **XR hand-off, route A.** ✅ Mesa: `eglExportMetalTextureMESA` (fork),
+   mirroring the WGL export. `kl_glfb_mtl_device()` reports KosmicKrisp's device
+   from an exported texture. `gles_metal.m` under Zink owns 2D GL slices, exports
+   their MTLTextures, and at release does the usual flipping GL blit into the
+   slice, `glFinish`, then a Metal blit into the runtime image on the session's
+   queue. Array swapchains (SourceVR's multiview stereo) get one exported 2D slice
+   per layer, each blitted into its layer. VRFS's swapchain shows its "Choose
+   position" screen; SourceVR's shows the HL2 menu scene in correct stereo,
+   matching ANGLE.
 4. **Present/video surfaces.** Replace the IOSurface pbuffer uses (window
    mirror, `kl_cvmtl` video). *Medium; not needed for VRFS's headset image.*
-5. **Zero-copy (route B) and sync.** Import handle + shared-event or semaphore
-   ordering instead of `glFinish`. *Medium; performance only.*
+5. **Zero-copy (route B) and sync.** Behind `QXR_ZINK_ZERO_COPY=1`; the default
+   is still route A. Mesa (fork): `EGL_METAL_TEXTURE_ANGLE` image import, the
+   same target and slice attribute as ANGLE, so `gles_metal.m`'s ANGLE import
+   path runs unchanged (Zink `resource_from_handle` for
+   `WINSYS_HANDLE_TYPE_METAL_TEXTURE` → `VkImportMetalTextureInfoEXT`, through a
+   one-slice 2D-array view, which is how KosmicKrisp lays out Zink's colour
+   images); and `eglSignalMetalSharedEventMESA`, a timeline semaphore over an
+   `MTLSharedEvent` signalled after the frame (a new gallium
+   `create_fence_metal_shared_event` + `fence_server_signal`). `gles_metal.m`
+   then imports the runtime images, keeps one GL blit to flip, and replaces
+   `glFinish` with the event wait the ANGLE path uses. The probe covers both
+   (2D and array-slice import, read back on Metal, one of them ordered by the
+   event). VRFS and SourceVR run with it.
+
+   **What's left of the copy:** the flipping GL blit. Monado has the standard
+   way to flip instead (`XR_FB_composition_layer_image_layout`, already handled
+   in `oxr_session_frame_end.c`), but it is off in this build
+   (`XRT_FEATURE_OPENXR_LAYER_FB_IMAGE_LAYOUT`, CMake default OFF). With it on,
+   the guest could render straight into the imported image and the bridge would
+   chain the vertical-flip bit onto those layers. That path is now in place:
+   `bridge.c` enables the extension on the host when it is offered and the app
+   uses GLES, and with `QXR_ZINK_ZERO_COPY=1` a 2D swapchain becomes "direct"
+   (no copy; `gles_metal.m`'s `end_frame` adds `XrCompositionLayerImageLayoutFB`
+   to its projection and quad layers). Array swapchains keep the one blit, since
+   the import yields 2D textures. The compositor applies `flip_y` in
+   `comp_render_gfx.c` and `comp_render_cs.c`.
+
+   Monado only exposes the extension in its OpenXR client library, so no service
+   change is needed: a client built from the installed commit
+   (`macos-upstream-clean`, `v25.1.0-2715-g0a78d70db`) with the option on pairs
+   with the installed service. One is built (not installed) in
+   `~/Code/alyx-native/build/monado-clean-fblayout`, from `build/arm64`'s options
+   plus `-DXRT_FEATURE_OPENXR_LAYER_FB_IMAGE_LAYOUT=ON`
+   (`cmake --build … --target openxr_monado`). Use it for one run with
+   `--env XR_RUNTIME_JSON=$HOME/Code/alyx-native/build/monado-clean-fblayout/openxr_monado-dev.json`.
+   VRFS then runs fully direct (no copy); SourceVR's stereo array keeps one blit
+   and its 2D swapchains go direct. Whether the picture is the right way up is
+   only visible in the headset.
 
 ## Risks
 
@@ -149,5 +243,8 @@ Either way, check that KK's `MTLDevice` is Monado's (the existing
   loader), to verify.
 - **Klepton's ANGLE workarounds** were built against ANGLE's behaviour. Some
   will be wrong under Zink and need to be found one at a time.
+- **Unity's texture-unit cap (ANGLE).** On ANGLE, VRFS logs "Invalid texture
+  unit" for sampler units 39–48; Klepton's cap poke skips it because it misreads
+  the Unity version. Gone under Zink once the GLSL rewrite was turned off there.
 - **Upstreaming.** The surfaceless fix is upstreamable; the export entry point
   and the GLES override defaults are fork-specific.

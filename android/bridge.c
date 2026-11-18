@@ -23,6 +23,7 @@ static PFN_xrCreateInstance host_create;
 static unsigned host_vulkan;
 static uint32_t host_versions[2];
 static int host_metal;
+static int host_image_layout;   // XR_FB_composition_layer_image_layout, for GLES flips
 static pthread_mutex_t instances_lock = PTHREAD_MUTEX_INITIALIZER;
 static struct { XrInstance handle; unsigned vulkan; PFN_xrDestroyInstance destroy; } instances[MAX_INSTANCES];
 
@@ -71,6 +72,8 @@ int qxr_init(PFN_xrGetInstanceProcAddr host) {
                 }
         for (uint32_t i = 0; i < count; i++)
             if (!strcmp(props[i].extensionName, "XR_KHR_metal_enable")) host_metal = 1;
+        for (uint32_t i = 0; i < count; i++)
+            if (!strcmp(props[i].extensionName, "XR_FB_composition_layer_image_layout")) host_image_layout = 1;
     }
     free(props);
     if (XR_FAILED(result)) return -1;
@@ -142,7 +145,7 @@ static XrResult XRAPI_CALL create(const XrInstanceCreateInfo *info, XrInstance *
         XR_VERSION_MINOR(info->applicationInfo.apiVersion) != 0) return XR_ERROR_API_VERSION_UNSUPPORTED;
     if (info->enabledApiLayerCount) return XR_ERROR_API_LAYER_NOT_PRESENT;
     if (info->enabledExtensionCount > 4) return XR_ERROR_EXTENSION_NOT_PRESENT;
-    const char *forwarded[3];
+    const char *forwarded[4];
     uint32_t n = 0;
     unsigned enabled = 0;
     int wants_android = 0;
@@ -169,6 +172,9 @@ static XrResult XRAPI_CALL create(const XrInstanceCreateInfo *info, XrInstance *
                     android->next || !android->applicationVM || !android->applicationActivity))
         return XR_ERROR_VALIDATION_FAILURE;
     if (wants_android && !android) return XR_ERROR_VALIDATION_FAILURE;
+    // GLES layers can then flip in the compositor instead of by a copy (gles_metal.m).
+    int image_layout = (enabled & GLES) && host_image_layout;
+    if (image_layout) forwarded[n++] = "XR_FB_composition_layer_image_layout";
     XrInstanceCreateInfo native = *info;
     native.next = NULL;
     native.enabledExtensionCount = n;
@@ -184,6 +190,7 @@ static XrResult XRAPI_CALL create(const XrInstanceCreateInfo *info, XrInstance *
             instances[slot].vulkan = enabled;
             instances[slot].destroy = (PFN_xrDestroyInstance)destroy_fn;
             set_direct_instance(*instance);
+            if (enabled & GLES) qgm_host_image_layout(image_layout);
         } else {
             // A host without the core destroy entry point is unusable. No
             // further objects can be created through this unregistered handle.

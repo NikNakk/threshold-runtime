@@ -59,7 +59,7 @@ $(OUT)/mock-runtime.dylib: tests/mock_runtime.c bridge.h
 # Klepton (and its ANGLE) is absent here; the adapter checks for it at runtime.
 $(OUT)/bridge-test: tests/bridge_test.c tests/mock_runtime.c bridge.h space_trace.c space_trace.h $(OUT)/bridge.o $(OUT)/gles_metal.o
 	$(CC) $(CFLAGS) tests/bridge_test.c tests/mock_runtime.c space_trace.c $(OUT)/bridge.o $(OUT)/gles_metal.o \
-	 -framework Metal -framework Foundation -Wl,-U,_kl_glfb_mtl_device -o $@
+	 -framework Metal -framework Foundation -Wl,-U,_kl_glfb_mtl_device -Wl,-U,_kl_glfb_backend_is_zink -o $@
 
 # Freestanding Android ABI fixture: no NDK/sysroot/Bionic dependency required.
 # This tests real ELF relocation/calls, not Android framework or Vulkan support.
@@ -120,8 +120,8 @@ zink-probe: $(OUT)/zink-gles-probe
 
 $(OUT)/zink-gles-probe: tests/zink_gles_probe.c Makefile
 	@mkdir -p $(OUT)
-	$(CC) -arch arm64 -O1 -Wall -Wextra -Werror -I$(MESA_SRC)/include $< \
-	 -L$(ZINK_OUT)/src/egl -L$(ZINK_OUT)/src/mesa/glapi/es2api -lEGL -lGLESv2 -o $@
+	$(CC) -arch arm64 -O1 -Wall -Wextra -Werror -x objective-c -I$(MESA_SRC)/include $< \
+	 -L$(ZINK_OUT)/src/egl -L$(ZINK_OUT)/src/mesa/glapi/es2api -lEGL -lGLESv2 -framework Metal -framework Foundation -o $@
 
 # The same RGB texture test directly on ANGLE and through the Android ABI.
 ANGLE_SRC ?= $(HOME)/Code/chromium/src/third_party/angle
