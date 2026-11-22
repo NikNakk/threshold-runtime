@@ -1,0 +1,36 @@
+{
+  "schema": "threshold-runtime/foveation-integration-1",
+  "shared_library": {
+    "schema": "threshold-runtime/foveation-dependency-1",
+    "repository": "https://github.com/NikNakk/threshold-foveation.git",
+    "tag": "v0.1.0",
+    "version": "0.1.0",
+    "commit": "4e023306b6cc0e9a6bfc96c3beeda694b3dac59f",
+    "abi": 1
+  },
+  "monado": {
+    "repository": "https://github.com/NikNakk/monado.git",
+    "maintained_base": "1f468301e2c26045541ddcb51ce0a9d3b55d3f68",
+    "lookup_commit": "62064b4c6088cd78e842cd841f3a77a2bbc23834",
+    "pull_request": "https://github.com/NikNakk/monado/pull/10",
+    "full_stack_base": "0a78d70db4346f4e32cbd61c60f92ff450b7f853",
+    "full_stack_commit": "f2b8c873324372064a4271778b122eb5d77c5e03",
+    "full_stack_tree": "d01f6a583f901d31d04f4f24562581cb05e8bb35",
+    "patch": "android/zink/patches/monado-foveation-maintained.patch",
+    "lookup_tree": "73b60277db4f0aef61d87baf7da27a5a6a96083b",
+    "full_stack_requires_local_prerequisite": true
+  },
+  "dxmt": {
+    "base": "fcaae6d53d0aaad6bc4dc0e6604511d200cac6e2",
+    "local_integration_commit": "3f03b52234acd605ab0209bcd96be06d4307046d",
+    "patches": [
+      "foveation/patches/dxmt-shared-map-helpers.patch",
+      "foveation/patches/dxmt-monado-scene-sizes.patch"
+    ]
+  },
+  "wine_xr": {
+    "base": "30bb848f29b9d822b9635a077db744efb5db2c20",
+    "local_integration_commit": "d59b7615b87c0167e5f701b09d1a8c5475b5ba14",
+    "patch": "foveation/patches/wine-xr-monado-map-provider.patch"
+  }
+}

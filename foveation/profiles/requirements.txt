@@ -1,0 +1,4 @@
+# Copyright 2026 Nick Kennedy. SPDX-License-Identifier: MIT
+# Python 3.12 tested.
+numpy==2.5.5
+matplotlib==3.11.2

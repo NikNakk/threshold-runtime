@@ -1,0 +1,1060 @@
+{
+  "method": "Density from finite differences of actual Metal coordinate decoding; full projection rectangle, no lens visibility mask. Budgets are pixel counts, not GPU time.",
+  "device": "Apple M5",
+  "ideal_radial_sigma_degrees": 27.177636848929183,
+  "rows": [
+    {
+      "profile": "smoothstep",
+      "layout": "separate-eye",
+      "sigma_degrees": 0,
+      "fb_blend": 1,
+      "physical_width": 1640,
+      "physical_height": 1728,
+      "physical_budget": 0.35438175270108047,
+      "covered_budget": 0.35438190290764743,
+      "descriptor_budget": 0.33131499340781007,
+      "match_target": 0.35438175270108047,
+      "rings": [
+        {
+          "degrees": [
+            0,
+            5
+          ],
+          "mean_area_density": 1.0,
+          "p10_area_density": 1.0,
+          "p90_area_density": 1.0,
+          "mean_axis_anisotropy": 1.0
+        },
+        {
+          "degrees": [
+            5,
+            10
+          ],
+          "mean_area_density": 1.0,
+          "p10_area_density": 1.0,
+          "p90_area_density": 1.0,
+          "mean_axis_anisotropy": 1.0
+        },
+        {
+          "degrees": [
+            10,
+            20
+          ],
+          "mean_area_density": 1.0,
+          "p10_area_density": 1.0,
+          "p90_area_density": 1.0,
+          "mean_axis_anisotropy": 1.0
+        },
+        {
+          "degrees": [
+            20,
+            30
+          ],
+          "mean_area_density": 0.9159184732679111,
+          "p10_area_density": 0.7441789215686274,
+          "p90_area_density": 1.0,
+          "mean_axis_anisotropy": 1.1107481171634992
+        },
+        {
+          "degrees": [
+            30,
+            40
+          ],
+          "mean_area_density": 0.4760463863368056,
+          "p10_area_density": 0.3047640931372549,
+          "p90_area_density": 0.72936360286302,
+          "mean_axis_anisotropy": 2.222853026694197
+        },
+        {
+          "degrees": [
+            40,
+            50
+          ],
+          "mean_area_density": 0.25498059845513804,
+          "p10_area_density": 0.11474115506119983,
+          "p90_area_density": 0.3047823295985061,
+          "mean_axis_anisotropy": 2.6176298659806903
+        },
+        {
+          "degrees": [
+            50,
+            65
+          ],
+          "mean_area_density": 0.17782879365407864,
+          "p10_area_density": 0.0928772814778106,
+          "p90_area_density": 0.3047628348214286,
+          "mean_axis_anisotropy": 1.8714215511164625
+        }
+      ],
+      "thin_annuli": [
+        {
+          "degrees": 5,
+          "mean_density": 1.0,
+          "azimuth_cv": 0.0
+        },
+        {
+          "degrees": 15,
+          "mean_density": 1.0,
+          "azimuth_cv": 0.0
+        },
+        {
+          "degrees": 25,
+          "mean_density": 0.9585582313613542,
+          "azimuth_cv": 0.045454329905799125
+        },
+        {
+          "degrees": 35,
+          "mean_density": 0.4797691117396708,
+          "azimuth_cv": 0.2535836169581697
+        },
+        {
+          "degrees": 45,
+          "mean_density": 0.2561763370548953,
+          "azimuth_cv": 0.34864976126816255
+        },
+        {
+          "degrees": 55,
+          "mean_density": 0.16542966452201427,
+          "azimuth_cv": 0.5205451549195216
+        }
+      ],
+      "rmse_to_chosen_radial_reference": 0.12540057495504595
+    },
+    {
+      "profile": "gaussian-clamped",
+      "layout": "separate-eye",
+      "sigma_degrees": 28.862548828125,
+      "fb_blend": 1,
+      "physical_width": 1640,
+      "physical_height": 1728,
+      "physical_budget": 0.35438175270108047,
+      "covered_budget": 0.3543820531142144,
+      "descriptor_budget": 0.326544059766625,
+      "match_target": 0.35438175270108047,
+      "rings": [
+        {
+          "degrees": [
+            0,
+            5
+          ],
+          "mean_area_density": 1.0,
+          "p10_area_density": 1.0,
+          "p90_area_density": 1.0,
+          "mean_axis_anisotropy": 1.0
+        },
+        {
+          "degrees": [
+            5,
+            10
+          ],
+          "mean_area_density": 0.9955548757221588,
+          "p10_area_density": 0.9697128851540616,
+          "p90_area_density": 1.0,
+          "mean_axis_anisotropy": 1.0045791761825735
+        },
+        {
+          "degrees": [
+            10,
+            20
+          ],
+          "mean_area_density": 0.9075867206338931,
+          "p10_area_density": 0.8444047619047617,
+          "p90_area_density": 0.9697128851540616,
+          "mean_axis_anisotropy": 1.0831021351095431
+        },
+        {
+          "degrees": [
+            20,
+            30
+          ],
+          "mean_area_density": 0.7256355387653468,
+          "p10_area_density": 0.6407983193277311,
+          "p90_area_density": 0.8139590211084434,
+          "mean_axis_anisotropy": 1.2566413187502952
+        },
+        {
+          "degrees": [
+            30,
+            40
+          ],
+          "mean_area_density": 0.5030588441674898,
+          "p10_area_density": 0.4145850344532344,
+          "p90_area_density": 0.6023529411764706,
+          "mean_axis_anisotropy": 1.5890348855073482
+        },
+        {
+          "degrees": [
+            40,
+            50
+          ],
+          "mean_area_density": 0.3039274568497058,
+          "p10_area_density": 0.21907358060411664,
+          "p90_area_density": 0.3855388509570495,
+          "mean_axis_anisotropy": 2.064373146167094
+        },
+        {
+          "degrees": [
+            50,
+            65
+          ],
+          "mean_area_density": 0.18433020618360904,
+          "p10_area_density": 0.0956109943977591,
+          "p90_area_density": 0.29553798971167244,
+          "mean_axis_anisotropy": 1.9137933275527075
+        }
+      ],
+      "thin_annuli": [
+        {
+          "degrees": 5,
+          "mean_density": 1.0,
+          "azimuth_cv": 0.0
+        },
+        {
+          "degrees": 15,
+          "mean_density": 0.9215226370799672,
+          "azimuth_cv": 0.014921007622595406
+        },
+        {
+          "degrees": 25,
+          "mean_density": 0.7372784487389729,
+          "azimuth_cv": 0.021736120870081126
+        },
+        {
+          "degrees": 35,
+          "mean_density": 0.5138255206433701,
+          "azimuth_cv": 0.03791787411242805
+        },
+        {
+          "degrees": 45,
+          "mean_density": 0.30578506285780216,
+          "azimuth_cv": 0.16167913247005347
+        },
+        {
+          "degrees": 55,
+          "mean_density": 0.1804310453182843,
+          "azimuth_cv": 0.3390636165309641
+        }
+      ],
+      "rmse_to_chosen_radial_reference": 0.055552554762359485
+    },
+    {
+      "profile": "gaussian-floor",
+      "layout": "separate-eye",
+      "sigma_degrees": 20.897552490234375,
+      "fb_blend": 1,
+      "physical_width": 1636,
+      "physical_height": 1732,
+      "physical_budget": 0.3543357342937175,
+      "covered_budget": 0.35433575926708577,
+      "descriptor_budget": 0.3284513668715366,
+      "match_target": 0.35438175270108047,
+      "rings": [
+        {
+          "degrees": [
+            0,
+            5
+          ],
+          "mean_area_density": 1.0,
+          "p10_area_density": 1.0,
+          "p90_area_density": 1.0,
+          "mean_axis_anisotropy": 1.0
+        },
+        {
+          "degrees": [
+            5,
+            10
+          ],
+          "mean_area_density": 0.987382204095851,
+          "p10_area_density": 0.9696875,
+          "p90_area_density": 1.0,
+          "mean_axis_anisotropy": 1.0130304002485946
+        },
+        {
+          "degrees": [
+            10,
+            20
+          ],
+          "mean_area_density": 0.8761083525768356,
+          "p10_area_density": 0.8127029552055197,
+          "p90_area_density": 0.9411764705882353,
+          "mean_axis_anisotropy": 1.1083489309615004
+        },
+        {
+          "degrees": [
+            20,
+            30
+          ],
+          "mean_area_density": 0.6729004002513566,
+          "p10_area_density": 0.5905415499533146,
+          "p90_area_density": 0.7649706679546819,
+          "mean_axis_anisotropy": 1.3107963306652843
+        },
+        {
+          "degrees": [
+            30,
+            40
+          ],
+          "mean_area_density": 0.46775346509014665,
+          "p10_area_density": 0.3784128226485907,
+          "p90_area_density": 0.551733193277311,
+          "mean_axis_anisotropy": 1.601405609203646
+        },
+        {
+          "degrees": [
+            40,
+            50
+          ],
+          "mean_area_density": 0.3149428302398914,
+          "p10_area_density": 0.22810992072610295,
+          "p90_area_density": 0.4000021883753501,
+          "mean_axis_anisotropy": 1.8171912399153103
+        },
+        {
+          "degrees": [
+            50,
+            65
+          ],
+          "mean_area_density": 0.20387752690264133,
+          "p10_area_density": 0.12465164722573066,
+          "p90_area_density": 0.3169712611607143,
+          "mean_axis_anisotropy": 1.7249749971032662
+        }
+      ],
+      "thin_annuli": [
+        {
+          "degrees": 5,
+          "mean_density": 1.0,
+          "azimuth_cv": 0.0
+        },
+        {
+          "degrees": 15,
+          "mean_density": 0.8930077807581511,
+          "azimuth_cv": 0.014384697885015322
+        },
+        {
+          "degrees": 25,
+          "mean_density": 0.6847909874341915,
+          "azimuth_cv": 0.028074026429858772
+        },
+        {
+          "degrees": 35,
+          "mean_density": 0.47501228865509143,
+          "azimuth_cv": 0.06446264072103593
+        },
+        {
+          "degrees": 45,
+          "mean_density": 0.3147654831773205,
+          "azimuth_cv": 0.162340194371675
+        },
+        {
+          "degrees": 55,
+          "mean_density": 0.2010853888206849,
+          "azimuth_cv": 0.2878286646557493
+        }
+      ],
+      "rmse_to_chosen_radial_reference": 0.05140044410156198
+    },
+    {
+      "profile": "gaussian-core",
+      "layout": "separate-eye",
+      "sigma_degrees": 8.264366149902344,
+      "fb_blend": 1,
+      "physical_width": 1640,
+      "physical_height": 1728,
+      "physical_budget": 0.35438175270108047,
+      "covered_budget": 0.35438145363123297,
+      "descriptor_budget": 0.3313268838682496,
+      "match_target": 0.35438175270108047,
+      "rings": [
+        {
+          "degrees": [
+            0,
+            5
+          ],
+          "mean_area_density": 1.0,
+          "p10_area_density": 1.0,
+          "p90_area_density": 1.0,
+          "mean_axis_anisotropy": 1.0
+        },
+        {
+          "degrees": [
+            5,
+            10
+          ],
+          "mean_area_density": 1.0,
+          "p10_area_density": 1.0,
+          "p90_area_density": 1.0,
+          "mean_axis_anisotropy": 1.0
+        },
+        {
+          "degrees": [
+            10,
+            20
+          ],
+          "mean_area_density": 1.0,
+          "p10_area_density": 1.0,
+          "p90_area_density": 1.0,
+          "mean_axis_anisotropy": 1.0
+        },
+        {
+          "degrees": [
+            20,
+            30
+          ],
+          "mean_area_density": 0.9224503671055371,
+          "p10_area_density": 0.727313842203548,
+          "p90_area_density": 1.0,
+          "mean_axis_anisotropy": 1.100552583854022
+        },
+        {
+          "degrees": [
+            30,
+            40
+          ],
+          "mean_area_density": 0.47558645834738794,
+          "p10_area_density": 0.30475818452380954,
+          "p90_area_density": 0.7501324634671577,
+          "mean_axis_anisotropy": 2.2584912668013617
+        },
+        {
+          "degrees": [
+            40,
+            50
+          ],
+          "mean_area_density": 0.2537618597069021,
+          "p10_area_density": 0.11082619261897465,
+          "p90_area_density": 0.3047823295985061,
+          "mean_axis_anisotropy": 2.627252514493547
+        },
+        {
+          "degrees": [
+            50,
+            65
+          ],
+          "mean_area_density": 0.17749861192235097,
+          "p10_area_density": 0.09287713975767715,
+          "p90_area_density": 0.3047628348214286,
+          "mean_axis_anisotropy": 1.8704781222582942
+        }
+      ],
+      "thin_annuli": [
+        {
+          "degrees": 5,
+          "mean_density": 1.0,
+          "azimuth_cv": 0.0
+        },
+        {
+          "degrees": 15,
+          "mean_density": 1.0,
+          "azimuth_cv": 0.0
+        },
+        {
+          "degrees": 25,
+          "mean_density": 0.9622531328839325,
+          "azimuth_cv": 0.03955273678285655
+        },
+        {
+          "degrees": 35,
+          "mean_density": 0.47636273251271827,
+          "azimuth_cv": 0.28510334917671076
+        },
+        {
+          "degrees": 45,
+          "mean_density": 0.25462044912177045,
+          "azimuth_cv": 0.3159721300801052
+        },
+        {
+          "degrees": 55,
+          "mean_density": 0.16477786509277748,
+          "azimuth_cv": 0.52620204359732
+        }
+      ],
+      "rmse_to_chosen_radial_reference": 0.12743961066336554
+    },
+    {
+      "profile": "fb-low",
+      "layout": "separate-eye",
+      "sigma_degrees": 0,
+      "fb_blend": 1,
+      "physical_width": 1808,
+      "physical_height": 1840,
+      "physical_budget": 0.4160064025610244,
+      "covered_budget": 0.4160068180104744,
+      "descriptor_budget": 0.39271109915839314,
+      "match_target": 0.35438175270108047,
+      "rings": [
+        {
+          "degrees": [
+            0,
+            5
+          ],
+          "mean_area_density": 1.0,
+          "p10_area_density": 1.0,
+          "p90_area_density": 1.0,
+          "mean_axis_anisotropy": 1.0
+        },
+        {
+          "degrees": [
+            5,
+            10
+          ],
+          "mean_area_density": 0.9937114043384906,
+          "p10_area_density": 0.9696910014005602,
+          "p90_area_density": 1.0,
+          "mean_axis_anisotropy": 1.0067005912441502
+        },
+        {
+          "degrees": [
+            10,
+            20
+          ],
+          "mean_area_density": 0.8942435053208986,
+          "p10_area_density": 0.7272767857142857,
+          "p90_area_density": 1.0,
+          "mean_axis_anisotropy": 1.1218081356966805
+        },
+        {
+          "degrees": [
+            20,
+            30
+          ],
+          "mean_area_density": 0.6941347852593183,
+          "p10_area_density": 0.5722351359163458,
+          "p90_area_density": 0.7999970821661999,
+          "mean_axis_anisotropy": 1.3028449688100399
+        },
+        {
+          "degrees": [
+            30,
+            40
+          ],
+          "mean_area_density": 0.515596424877588,
+          "p10_area_density": 0.3944588475038453,
+          "p90_area_density": 0.6692918104741896,
+          "mean_axis_anisotropy": 1.5151612163357697
+        },
+        {
+          "degrees": [
+            40,
+            50
+          ],
+          "mean_area_density": 0.36815246730833295,
+          "p10_area_density": 0.2522208883553421,
+          "p90_area_density": 0.45714285714285713,
+          "mean_axis_anisotropy": 1.6722876650677498
+        },
+        {
+          "degrees": [
+            50,
+            65
+          ],
+          "mean_area_density": 0.28978648789820843,
+          "p10_area_density": 0.20897859143657463,
+          "p90_area_density": 0.45714285714285713,
+          "mean_axis_anisotropy": 1.3776978897396062
+        }
+      ],
+      "thin_annuli": [
+        {
+          "degrees": 5,
+          "mean_density": 1.0,
+          "azimuth_cv": 0.0
+        },
+        {
+          "degrees": 15,
+          "mean_density": 0.9140121206786131,
+          "azimuth_cv": 0.0950385444578294
+        },
+        {
+          "degrees": 25,
+          "mean_density": 0.6969009279325723,
+          "azimuth_cv": 0.09078252177239492
+        },
+        {
+          "degrees": 35,
+          "mean_density": 0.5284818774210314,
+          "azimuth_cv": 0.14544621486885861
+        },
+        {
+          "degrees": 45,
+          "mean_density": 0.36631110091855623,
+          "azimuth_cv": 0.21032275023258948
+        },
+        {
+          "degrees": 55,
+          "mean_density": 0.2833510710085693,
+          "azimuth_cv": 0.2938146185326713
+        }
+      ],
+      "rmse_to_chosen_radial_reference": 0.10453887384377687
+    },
+    {
+      "profile": "fb-medium",
+      "layout": "separate-eye",
+      "sigma_degrees": 0,
+      "fb_blend": 1,
+      "physical_width": 1591,
+      "physical_height": 1626,
+      "physical_budget": 0.323500150060024,
+      "covered_budget": 0.323500150060024,
+      "descriptor_budget": 0.2988444652981232,
+      "match_target": 0.35438175270108047,
+      "rings": [
+        {
+          "degrees": [
+            0,
+            5
+          ],
+          "mean_area_density": 1.0,
+          "p10_area_density": 1.0,
+          "p90_area_density": 1.0,
+          "mean_axis_anisotropy": 1.0
+        },
+        {
+          "degrees": [
+            5,
+            10
+          ],
+          "mean_area_density": 0.9890247270303827,
+          "p10_area_density": 0.9143032212885154,
+          "p90_area_density": 1.0,
+          "mean_axis_anisotropy": 1.0123008577279158
+        },
+        {
+          "degrees": [
+            10,
+            20
+          ],
+          "mean_area_density": 0.855052262999784,
+          "p10_area_density": 0.6572224592962185,
+          "p90_area_density": 1.0,
+          "mean_axis_anisotropy": 1.182977584644386
+        },
+        {
+          "degrees": [
+            20,
+            30
+          ],
+          "mean_area_density": 0.5985987783799852,
+          "p10_area_density": 0.4688548752834467,
+          "p90_area_density": 0.7272846638655461,
+          "mean_axis_anisotropy": 1.457462571790415
+        },
+        {
+          "degrees": [
+            30,
+            40
+          ],
+          "mean_area_density": 0.4080947903540725,
+          "p10_area_density": 0.29941074085884356,
+          "p90_area_density": 0.5614285714285714,
+          "mean_axis_anisotropy": 1.745014144424209
+        },
+        {
+          "degrees": [
+            40,
+            50
+          ],
+          "mean_area_density": 0.2665313400364699,
+          "p10_area_density": 0.17501348472331643,
+          "p90_area_density": 0.35555803571428574,
+          "mean_axis_anisotropy": 1.9582339606428425
+        },
+        {
+          "degrees": [
+            50,
+            65
+          ],
+          "mean_area_density": 0.20094109443966834,
+          "p10_area_density": 0.1264192408429029,
+          "p90_area_density": 0.35555524553571427,
+          "mean_axis_anisotropy": 1.5421212627395586
+        }
+      ],
+      "thin_annuli": [
+        {
+          "degrees": 5,
+          "mean_density": 1.0,
+          "azimuth_cv": 0.0
+        },
+        {
+          "degrees": 15,
+          "mean_density": 0.8837860431233137,
+          "azimuth_cv": 0.12947890621777
+        },
+        {
+          "degrees": 25,
+          "mean_density": 0.6007329035389255,
+          "azimuth_cv": 0.12712818558159292
+        },
+        {
+          "degrees": 35,
+          "mean_density": 0.4181940476296803,
+          "azimuth_cv": 0.19090138916158816
+        },
+        {
+          "degrees": 45,
+          "mean_density": 0.2636899405017767,
+          "azimuth_cv": 0.2635226122262581
+        },
+        {
+          "degrees": 55,
+          "mean_density": 0.19607954050229667,
+          "azimuth_cv": 0.4230373272282128
+        }
+      ],
+      "rmse_to_chosen_radial_reference": 0.09387148759994736
+    },
+    {
+      "profile": "fb-high",
+      "layout": "separate-eye",
+      "sigma_degrees": 0,
+      "fb_blend": 1,
+      "physical_width": 1376,
+      "physical_height": 1404,
+      "physical_budget": 0.24158463385354143,
+      "covered_budget": 0.24158433337931987,
+      "descriptor_budget": 0.2177777777777778,
+      "match_target": 0.35438175270108047,
+      "rings": [
+        {
+          "degrees": [
+            0,
+            5
+          ],
+          "mean_area_density": 1.0,
+          "p10_area_density": 1.0,
+          "p90_area_density": 1.0,
+          "mean_axis_anisotropy": 1.0
+        },
+        {
+          "degrees": [
+            5,
+            10
+          ],
+          "mean_area_density": 0.9856075790454503,
+          "p10_area_density": 0.9696910014005602,
+          "p90_area_density": 1.0,
+          "mean_axis_anisotropy": 1.0162104235025335
+        },
+        {
+          "degrees": [
+            10,
+            20
+          ],
+          "mean_area_density": 0.8170816704122587,
+          "p10_area_density": 0.5614058123249299,
+          "p90_area_density": 1.0,
+          "mean_axis_anisotropy": 1.2574433422869717
+        },
+        {
+          "degrees": [
+            20,
+            30
+          ],
+          "mean_area_density": 0.5028714760423365,
+          "p10_area_density": 0.3611892904405687,
+          "p90_area_density": 0.6666666666666666,
+          "mean_axis_anisotropy": 1.68732958279204
+        },
+        {
+          "degrees": [
+            30,
+            40
+          ],
+          "mean_area_density": 0.306688234324973,
+          "p10_area_density": 0.19350051128849977,
+          "p90_area_density": 0.4705505952380953,
+          "mean_axis_anisotropy": 2.1325794218635314
+        },
+        {
+          "degrees": [
+            40,
+            50
+          ],
+          "mean_area_density": 0.17938863159789312,
+          "p10_area_density": 0.09675289557554792,
+          "p90_area_density": 0.25397135416666666,
+          "mean_axis_anisotropy": 2.4501890483789674
+        },
+        {
+          "degrees": [
+            50,
+            65
+          ],
+          "mean_area_density": 0.12531833211132917,
+          "p10_area_density": 0.06449862236264473,
+          "p90_area_density": 0.2539676339285714,
+          "mean_axis_anisotropy": 1.8380920587700793
+        }
+      ],
+      "thin_annuli": [
+        {
+          "degrees": 5,
+          "mean_density": 1.0,
+          "azimuth_cv": 0.0
+        },
+        {
+          "degrees": 15,
+          "mean_density": 0.8497604206071754,
+          "azimuth_cv": 0.1723705027344303
+        },
+        {
+          "degrees": 25,
+          "mean_density": 0.5025514024504498,
+          "azimuth_cv": 0.17161309937765326
+        },
+        {
+          "degrees": 35,
+          "mean_density": 0.3177512031981921,
+          "azimuth_cv": 0.2621413301256243
+        },
+        {
+          "degrees": 45,
+          "mean_density": 0.1759300013286286,
+          "azimuth_cv": 0.35157511675029857
+        },
+        {
+          "degrees": 55,
+          "mean_density": 0.12131540621010628,
+          "azimuth_cv": 0.564546213921506
+        }
+      ],
+      "rmse_to_chosen_radial_reference": 0.14595369290614618
+    },
+    {
+      "profile": "fb-high-budget-blend",
+      "layout": "separate-eye",
+      "sigma_degrees": 0,
+      "fb_blend": 0.796875,
+      "physical_width": 1664,
+      "physical_height": 1696,
+      "physical_budget": 0.3529091636654662,
+      "covered_budget": 0.3529090293341105,
+      "descriptor_budget": 0.33062499999999995,
+      "match_target": 0.35438175270108047,
+      "rings": [
+        {
+          "degrees": [
+            0,
+            5
+          ],
+          "mean_area_density": 1.0,
+          "p10_area_density": 1.0,
+          "p90_area_density": 1.0,
+          "mean_axis_anisotropy": 1.0
+        },
+        {
+          "degrees": [
+            5,
+            10
+          ],
+          "mean_area_density": 0.9892916730214582,
+          "p10_area_density": 0.9696764122315593,
+          "p90_area_density": 1.0,
+          "mean_axis_anisotropy": 1.0117610875305134
+        },
+        {
+          "degrees": [
+            10,
+            20
+          ],
+          "mean_area_density": 0.8564641039951827,
+          "p10_area_density": 0.6400049603174603,
+          "p90_area_density": 1.0,
+          "mean_axis_anisotropy": 1.1812140330738417
+        },
+        {
+          "degrees": [
+            20,
+            30
+          ],
+          "mean_area_density": 0.6004870667078682,
+          "p10_area_density": 0.46887188208616776,
+          "p90_area_density": 0.7170748299319727,
+          "mean_axis_anisotropy": 1.4538658969341562
+        },
+        {
+          "degrees": [
+            30,
+            40
+          ],
+          "mean_area_density": 0.4290564292280872,
+          "p10_area_density": 0.3176359205791692,
+          "p90_area_density": 0.5791768803875718,
+          "mean_axis_anisotropy": 1.6331697473430298
+        },
+        {
+          "degrees": [
+            40,
+            50
+          ],
+          "mean_area_density": 0.3039395005672513,
+          "p10_area_density": 0.21143466833618865,
+          "p90_area_density": 0.41026202147525676,
+          "mean_axis_anisotropy": 1.7388368382783395
+        },
+        {
+          "degrees": [
+            50,
+            65
+          ],
+          "mean_area_density": 0.2375410634091067,
+          "p10_area_density": 0.1683097489484075,
+          "p90_area_density": 0.4102564929780506,
+          "mean_axis_anisotropy": 1.4016502863358484
+        }
+      ],
+      "thin_annuli": [
+        {
+          "degrees": 5,
+          "mean_density": 1.0,
+          "azimuth_cv": 0.0
+        },
+        {
+          "degrees": 15,
+          "mean_density": 0.8833740193791254,
+          "azimuth_cv": 0.13388995343622465
+        },
+        {
+          "degrees": 25,
+          "mean_density": 0.6019585911661318,
+          "azimuth_cv": 0.12654182194595442
+        },
+        {
+          "degrees": 35,
+          "mean_density": 0.4381904109692583,
+          "azimuth_cv": 0.18012351080939087
+        },
+        {
+          "degrees": 45,
+          "mean_density": 0.30022605172024225,
+          "azimuth_cv": 0.2472127312151499
+        },
+        {
+          "degrees": 55,
+          "mean_density": 0.22941304169478005,
+          "azimuth_cv": 0.3317304559189788
+        }
+      ],
+      "rmse_to_chosen_radial_reference": 0.09040590494359746
+    },
+    {
+      "profile": "fb-high-fixed-image-centre",
+      "layout": "separate-eye",
+      "sigma_degrees": 0,
+      "fb_blend": 1,
+      "physical_width": 1376,
+      "physical_height": 1404,
+      "physical_budget": 0.24158463385354143,
+      "covered_budget": 0.24158433337931987,
+      "descriptor_budget": 0.2177777777777778,
+      "match_target": 0.35438175270108047,
+      "rings": [
+        {
+          "degrees": [
+            0,
+            5
+          ],
+          "mean_area_density": 0.6344075501416642,
+          "p10_area_density": 0.5079464285714286,
+          "p90_area_density": 0.820498511904762,
+          "mean_axis_anisotropy": 1.613735206662482
+        },
+        {
+          "degrees": [
+            5,
+            10
+          ],
+          "mean_area_density": 0.6733406811150645,
+          "p10_area_density": 0.5079017857142858,
+          "p90_area_density": 0.987619047619042,
+          "mean_axis_anisotropy": 1.5414001240382336
+        },
+        {
+          "degrees": [
+            10,
+            20
+          ],
+          "mean_area_density": 0.6322923945147246,
+          "p10_area_density": 0.34583397421468587,
+          "p90_area_density": 1.0,
+          "mean_axis_anisotropy": 1.4972280996568554
+        },
+        {
+          "degrees": [
+            20,
+            30
+          ],
+          "mean_area_density": 0.48719758085371057,
+          "p10_area_density": 0.23205331090769632,
+          "p90_area_density": 1.0,
+          "mean_axis_anisotropy": 1.798849632099586
+        },
+        {
+          "degrees": [
+            30,
+            40
+          ],
+          "mean_area_density": 0.32765972389765735,
+          "p10_area_density": 0.12899941457160122,
+          "p90_area_density": 0.581811755952381,
+          "mean_axis_anisotropy": 2.176609077553321
+        },
+        {
+          "degrees": [
+            40,
+            50
+          ],
+          "mean_area_density": 0.2062868239613383,
+          "p10_area_density": 0.06886571865074155,
+          "p90_area_density": 0.36728482713886335,
+          "mean_axis_anisotropy": 2.189461780221645
+        },
+        {
+          "degrees": [
+            50,
+            65
+          ],
+          "mean_area_density": 0.13228920877627282,
+          "p10_area_density": 0.06449925340619646,
+          "p90_area_density": 0.2539676339285714,
+          "mean_axis_anisotropy": 1.9243580704800787
+        }
+      ],
+      "thin_annuli": [
+        {
+          "degrees": 5,
+          "mean_density": 0.6469512697376602,
+          "azimuth_cv": 0.1963922006492845
+        },
+        {
+          "degrees": 15,
+          "mean_density": 0.6442621661440417,
+          "azimuth_cv": 0.38344248423437544
+        },
+        {
+          "degrees": 25,
+          "mean_density": 0.4895724757902519,
+          "azimuth_cv": 0.5660434395520315
+        },
+        {
+          "degrees": 35,
+          "mean_density": 0.33544732011014294,
+          "azimuth_cv": 0.5843702595542462
+        },
+        {
+          "degrees": 45,
+          "mean_density": 0.2108819755229973,
+          "azimuth_cv": 0.5281945449174686
+        },
+        {
+          "degrees": 55,
+          "mean_density": 0.1393071630239361,
+          "azimuth_cv": 0.6255068539566083
+        }
+      ],
+      "rmse_to_chosen_radial_reference": 0.19082450843648402
+    }
+  ]
+}

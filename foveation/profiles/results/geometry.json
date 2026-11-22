@@ -1,0 +1,29 @@
+{
+  "source": "/Users/nickkennedy/Code/threshold-runtime/build/monado-foveation-full-stack/src/xrt/drivers/psvr2/psvr2.c",
+  "source_sha256": "60d79b27e173d243061003cd53f41ec1e8f45715641a35bba16ceedd761b2c5b",
+  "commit": "18874d6fa28fa10a69612b16223e43f99bf1eac7",
+  "fov_degrees": [
+    [
+      -61.5,
+      43.5,
+      53.0,
+      -53.0
+    ],
+    [
+      -43.5,
+      61.5,
+      53.0,
+      -53.0
+    ]
+  ],
+  "display_pixels": [
+    4000,
+    2040
+  ],
+  "policy_sources": {
+    "src/xrt/auxiliary/foveation/u_foveation_angular.c": "a5b0d8332b2cf8e8c08bde4d4d20337de7ade785ce8153ac1269ef0ff97154b9",
+    "src/xrt/auxiliary/foveation/u_foveation.c": "e76573aa03bec881b4af3371b1a451ca4cb2ee8ad02e92da54865e12dba1057a",
+    "src/xrt/auxiliary/metal/m_metal_foveation.m": "b3c157e4a6b6b1087208ef1adf1f227ee22c522931a48a79cd52de75e4b4c1d0"
+  },
+  "note": "Projection geometry from this driver, not measured per-headset lens/visibility calibration."
+}

@@ -1,0 +1,140 @@
+{
+  "passed": true,
+  "headset": false,
+  "experimental": true,
+  "defaults_changed": false,
+  "policy_shapes": [
+    "gaussian-clamped",
+    "gaussian-floor",
+    "gaussian-core"
+  ],
+  "transport": "XR_MNDX_foveation_metal v6, additive shape chain; v5 ABI unchanged",
+  "integration": {
+    "schema": "threshold-runtime/foveation-integration-1",
+    "shared_library": {
+      "schema": "threshold-runtime/foveation-dependency-1",
+      "repository": "https://github.com/NikNakk/threshold-foveation.git",
+      "tag": "v0.1.0",
+      "version": "0.1.0",
+      "commit": "4e023306b6cc0e9a6bfc96c3beeda694b3dac59f",
+      "abi": 1
+    },
+    "monado": {
+      "repository": "https://github.com/NikNakk/monado.git",
+      "maintained_base": "1f468301e2c26045541ddcb51ce0a9d3b55d3f68",
+      "lookup_commit": "62064b4c6088cd78e842cd841f3a77a2bbc23834",
+      "pull_request": "https://github.com/NikNakk/monado/pull/10",
+      "full_stack_base": "0a78d70db4346f4e32cbd61c60f92ff450b7f853",
+      "full_stack_commit": "f2b8c873324372064a4271778b122eb5d77c5e03",
+      "full_stack_tree": "d01f6a583f901d31d04f4f24562581cb05e8bb35",
+      "patch": "android/zink/patches/monado-foveation-maintained.patch",
+      "lookup_tree": "73b60277db4f0aef61d87baf7da27a5a6a96083b",
+      "full_stack_requires_local_prerequisite": true
+    },
+    "dxmt": {
+      "base": "fcaae6d53d0aaad6bc4dc0e6604511d200cac6e2",
+      "local_integration_commit": "3f03b52234acd605ab0209bcd96be06d4307046d",
+      "patches": [
+        "foveation/patches/dxmt-shared-map-helpers.patch",
+        "foveation/patches/dxmt-monado-scene-sizes.patch"
+      ]
+    },
+    "wine_xr": {
+      "base": "30bb848f29b9d822b9635a077db744efb5db2c20",
+      "local_integration_commit": "d59b7615b87c0167e5f701b09d1a8c5475b5ba14",
+      "patch": "foveation/patches/wine-xr-monado-map-provider.patch"
+    }
+  },
+  "bridge_built_code_commit": "6271bdd",
+  "bridge_final_change": "documentation-only fallback description",
+  "checks": {
+    "desktop_suite_checks": 17,
+    "desktop_suite": true,
+    "desktop_suite_source_tree": "028756608df19bbed27a2374879e9d014132a0be",
+    "final_gaze_resize_loss": {
+      "gaussian-clamped": true,
+      "gaussian-floor": true,
+      "gaussian-core": true
+    },
+    "final_default_smoothstep": true,
+    "final_api_v6": true,
+    "ctest": true,
+    "portable_policy_assertions": 1157,
+    "native_metal_legacy_parity_assertions_per_architecture": 90944,
+    "maintained_style": true,
+    "maintained_licenses": true,
+    "source_recipe_matches_lock": true,
+    "native_datasets_numerical_checks": true,
+    "isolated_sources_clean": {
+      "build/monado-foveation-full-stack": true,
+      "build/monado-foveation-integration": true,
+      "build/wine-xr-monado-maps": true
+    }
+  },
+  "benchmark": {
+    "lighter_iterations": 16,
+    "heavier_iterations": 128,
+    "draws": 25,
+    "runs_per_case": 2,
+    "post_warmup_samples_per_run": 60,
+    "lighter_cases_passed": 12,
+    "heavier_cases_passed": 12,
+    "timing_runtime_source_commit": "1db78f394e9b0a71fb62261ecf5c7a256fe8d0eb",
+    "timing_artifact_hashes_receipt": "desktop-suite/validation.json",
+    "timing_inputs_preserved": true,
+    "fixed_maps_identical_after_tracked_loss_fix": true,
+    "note": "GPU timestamps are elapsed intervals, not pure GPU compute. Synthetic fixture; no representative-game or headset performance claim."
+  },
+  "geometry": "results/geometry.json in curated source results; driver FOVs, no lens visibility mask",
+  "quantities": {
+    "actual_physical_budget_control": 0.35438175270108047,
+    "benchmark_physical_budget_control": 0.44097222222222227,
+    "study_resolution": [
+      2800,
+      2856
+    ],
+    "study_device": "Apple M5",
+    "theoretical_descriptor_integral": "Exact trapezoidal integration of endpoint PLF samples; differs from simple sample mean",
+    "matching": "Offline fitting to actual physical pixel counts at centred gaze, not per-frame fitting"
+  },
+  "final_artifact_sha256": {
+    "build/monado-foveation-full-stack-arm64/src/xrt/targets/service/monado-service": "3d2167bb123a1e382d0a99eb8bed0de3d4662d6049d756569ab371f93a4c1ef8",
+    "build/monado-foveation-full-stack-arm64/src/xrt/targets/openxr/libopenxr_monado.dylib": "314529628cd7b579d15b6aff55d7a494344f0cbd34b91b3b34354da2ea9e198f",
+    "build/monado-foveation-full-stack-x86_64/src/xrt/targets/openxr/libopenxr_monado.dylib": "27f6f699b4a277aa4073467abe32ebc2438c0cabdcf9a1fde3981bb2fe7d7dfb",
+    "build/foveation-tests/dxmt-monado-probe.exe": "53ce4d031cf47c51843a00fef7751752e31f8eef605f3acc189e778524127878",
+    "build/foveation-profile-study/metal-profile-probe": "a5d8b5c7f6170aa20eeaeef61b741287348466ec6a3ace25723c050d6774154e",
+    "build/foveation-profile-study/cpu-profile-bench": "85926003989e4374940eb484996a358f8c75ddfe17336735f089f1bf84077397"
+  },
+  "curated_sha256": {
+    "foveation/profiles/results/benchmark-heavy.json": "5c460cc366707fa1e267512fc2ccf3d322e763c563852bf4c88ca31d7ea19323",
+    "foveation/profiles/results/benchmark.json": "9e0b4b5eb85d5f87af71f8e509a5f34073bec542445f14e46ae20ca0e63c4610",
+    "foveation/profiles/results/budgets.csv": "3d108b7ffaa3abc6f28b69f824b07134d7822eab89f4dd25f5fe07c772defe63",
+    "foveation/profiles/results/cpu-arm64.json": "6c53e622fdd348938f2c69e9f7f8d66413e0881f40320c1a9cfb6e991c0f2107",
+    "foveation/profiles/results/cpu-x64.json": "cf884a56ab91ab91a081179865e283641fa622882bc55ddc5932389dba109677",
+    "foveation/profiles/results/density-cuts.png": "0e44cf2b77e414484f2f562a1debe10dd806c10a1b5b74e4f3e6cc25dc8f7db4",
+    "foveation/profiles/results/density-cuts.svg": "ea18fffcc869544f3bc5f07e6eeb9cfae54a4e9339b0fa69ef37b4b4c7e64a48",
+    "foveation/profiles/results/density-maps.png": "dfcb202f01a9669a1a9b12a033aa5598a2b18bdb54e32e7f06e49f68afe3f590",
+    "foveation/profiles/results/density-maps.svg": "02af486d67bb1ec7c22791146ef43112bdf739a4a17d783c008484a644514145",
+    "foveation/profiles/results/environment.json": "8d2aaa196932de3dcbac8fef5319629950ffae336649d11e86906fe6fe7cf158",
+    "foveation/profiles/results/fb-centre-semantics.png": "3896a3e4521e63cd02a429ce643e107f5df38e82a5da447f403551d0f9eaaf89",
+    "foveation/profiles/results/geometry.json": "d56d1aa85cdcc903a1deada50a4feb8c6f893130dd5674d9777e8bc7fabb7b04",
+    "foveation/profiles/results/layout-and-gaze.png": "3af89cb5558e39fd77a17b5735feee7cc59f250eed733f5722c05e5375d073ba",
+    "foveation/profiles/results/pixel-budgets.png": "69fa6aae7988099bf37665b6e67392ef9b158ab7f13c95ce3cd65277908435ac",
+    "foveation/profiles/results/pixel-budgets.svg": "0b7ca18b7065e041ec776c3569edafc440264610d3f0623091346abaeb778883",
+    "foveation/profiles/results/samples-per-degree.png": "72d56a76de5a53472015622929dfca90a59cea38b5d429436ceef83a2bb40765",
+    "foveation/profiles/results/summary.json": "eee3ff34caf8c2ec6141a18e659b7a48d74711dbdb5e7507dd8ce7f3565bfc99",
+    "foveation/profiles/results/tracked-density-maps.png": "c449943de9e0c1dd7639eaa7c7a0ba49cf750bba28861c9daf6bcc8882132e32"
+  },
+  "limitations": [
+    "No headset/perceptual validation",
+    "Full render rectangle rather than calibrated visible lens region",
+    "Sigma fits are device, extent, active-profile and layout dependent",
+    "Equal pixel budgets do not guarantee equal GPU time",
+    "Gaussian recipe preparation adds CPU cost on cache misses; existing key allocations remain on hits",
+    "Full desktop suite preceded the tracked-loss-only fix; final all-shape gaze regressions and exact fixed-map equivalence are recorded separately"
+  ],
+  "notes": [
+    "Initial probe rebuild after formatting failed because its generated geometry header was not self-contained. The header was fixed; both architecture probes rebuilt successfully and all final main datasets/figures regenerated.",
+    "Preserved timing model snapshots retain the older rough sample-mean descriptor estimate. Their physical dimensions/rates are unchanged; corrected exact PLF results are in the main datasets."
+  ]
+}

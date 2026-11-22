@@ -1,0 +1,161 @@
+{
+  "passed": true,
+  "complete": true,
+  "shader_iterations": 128,
+  "draws": 25,
+  "runtime_source_commit": "1db78f394e9b0a71fb62261ecf5c7a256fe8d0eb",
+  "maps_sha256": "670f922e78a650f600c66d0b843fc7e547af6d796e2077682efda2d1d6515013",
+  "rows": [
+    {
+      "case": "unfoveated",
+      "repeat": 0,
+      "passed": true,
+      "predicted_physical_pixel_fraction": 1.0,
+      "predicted_physical_extent": null,
+      "samples": 60,
+      "median_gpu_timestamp_us": 2069.5415000000003,
+      "median_acquire_wall_us": 55.45
+    },
+    {
+      "case": "smoothstep",
+      "repeat": 0,
+      "passed": true,
+      "predicted_physical_pixel_fraction": 0.44097222222222227,
+      "predicted_physical_extent": [
+        508,
+        256
+      ],
+      "samples": 60,
+      "median_gpu_timestamp_us": 1299.3335,
+      "median_acquire_wall_us": 113.4
+    },
+    {
+      "case": "gaussian-clamped",
+      "repeat": 0,
+      "passed": true,
+      "predicted_physical_pixel_fraction": 0.44257269965277773,
+      "predicted_physical_extent": [
+        502,
+        260
+      ],
+      "samples": 60,
+      "median_gpu_timestamp_us": 1311.75,
+      "median_acquire_wall_us": 113.2
+    },
+    {
+      "case": "gaussian-floor",
+      "repeat": 0,
+      "passed": true,
+      "predicted_physical_pixel_fraction": 0.44097222222222227,
+      "predicted_physical_extent": [
+        508,
+        256
+      ],
+      "samples": 60,
+      "median_gpu_timestamp_us": 999.3544999999999,
+      "median_acquire_wall_us": 112.1
+    },
+    {
+      "case": "gaussian-core",
+      "repeat": 0,
+      "passed": true,
+      "predicted_physical_pixel_fraction": 0.4392361111111111,
+      "predicted_physical_extent": [
+        506,
+        256
+      ],
+      "samples": 60,
+      "median_gpu_timestamp_us": 1327.8545,
+      "median_acquire_wall_us": 122.1
+    },
+    {
+      "case": "fb-high-fixed",
+      "repeat": 0,
+      "passed": true,
+      "predicted_physical_pixel_fraction": 0.3098958333333333,
+      "predicted_physical_extent": [
+        408,
+        224
+      ],
+      "samples": 60,
+      "median_gpu_timestamp_us": 1121.0005,
+      "median_acquire_wall_us": 90.9
+    },
+    {
+      "case": "fb-high-fixed",
+      "repeat": 1,
+      "passed": true,
+      "predicted_physical_pixel_fraction": 0.3098958333333333,
+      "predicted_physical_extent": [
+        408,
+        224
+      ],
+      "samples": 60,
+      "median_gpu_timestamp_us": 1092.75,
+      "median_acquire_wall_us": 98.80000000000001
+    },
+    {
+      "case": "gaussian-core",
+      "repeat": 1,
+      "passed": true,
+      "predicted_physical_pixel_fraction": 0.4392361111111111,
+      "predicted_physical_extent": [
+        506,
+        256
+      ],
+      "samples": 60,
+      "median_gpu_timestamp_us": 1331.521,
+      "median_acquire_wall_us": 107.6
+    },
+    {
+      "case": "gaussian-floor",
+      "repeat": 1,
+      "passed": true,
+      "predicted_physical_pixel_fraction": 0.44097222222222227,
+      "predicted_physical_extent": [
+        508,
+        256
+      ],
+      "samples": 60,
+      "median_gpu_timestamp_us": 1291.6255,
+      "median_acquire_wall_us": 108.35
+    },
+    {
+      "case": "gaussian-clamped",
+      "repeat": 1,
+      "passed": true,
+      "predicted_physical_pixel_fraction": 0.44257269965277773,
+      "predicted_physical_extent": [
+        502,
+        260
+      ],
+      "samples": 60,
+      "median_gpu_timestamp_us": 1336.292,
+      "median_acquire_wall_us": 106.0
+    },
+    {
+      "case": "smoothstep",
+      "repeat": 1,
+      "passed": true,
+      "predicted_physical_pixel_fraction": 0.44097222222222227,
+      "predicted_physical_extent": [
+        508,
+        256
+      ],
+      "samples": 60,
+      "median_gpu_timestamp_us": 1307.229,
+      "median_acquire_wall_us": 108.55
+    },
+    {
+      "case": "unfoveated",
+      "repeat": 1,
+      "passed": true,
+      "predicted_physical_pixel_fraction": 1.0,
+      "predicted_physical_extent": null,
+      "samples": 60,
+      "median_gpu_timestamp_us": 2065.7295,
+      "median_acquire_wall_us": 57.3
+    }
+  ],
+  "interpretation": "Physical pixel fractions are predictions at the scene extent. GPU timestamps are measured elapsed intervals, including potential queue/submission gaps. Acquire time includes IPC waits; it is not CPU utilization. Synthetic scene only."
+}

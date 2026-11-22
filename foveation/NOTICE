@@ -1,0 +1,6 @@
+The shared library source and its licence notices are maintained in
+NikNakk/threshold-foveation. This directory contains Threshold Runtime integration
+recipes, dependency pins and end-to-end tests only.
+The DXMT adapter patch is LGPL-2.1-or-later as part of the DXMT development fork;
+see dxmt/COPYING.LIB. Integration scripts and tests retain their file-level SPDX
+licences. Existing Mesa and Monado patches retain their original notices.

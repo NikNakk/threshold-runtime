@@ -1,0 +1,2731 @@
+diff --git a/LICENSES/LGPL-2.1-or-later.txt b/LICENSES/LGPL-2.1-or-later.txt
+new file mode 100644
+index 000000000..a2384f1f7
+--- /dev/null
++++ b/LICENSES/LGPL-2.1-or-later.txt
+@@ -0,0 +1,511 @@
++		  GNU LESSER GENERAL PUBLIC LICENSE
++		       Version 2.1, February 1999
++
++ Copyright (C) 1991, 1999 Free Software Foundation, Inc.
++ 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
++ Everyone is permitted to copy and distribute verbatim copies
++ of this license document, but changing it is not allowed.
++
++[This is the first released version of the Lesser GPL.  It also counts
++ as the successor of the GNU Library Public License, version 2, hence
++ the version number 2.1.]
++
++			    Preamble
++
++  The licenses for most software are designed to take away your
++freedom to share and change it.  By contrast, the GNU General Public
++Licenses are intended to guarantee your freedom to share and change
++free software--to make sure the software is free for all its users.
++
++  This license, the Lesser General Public License, applies to some
++specially designated software packages--typically libraries--of the
++Free Software Foundation and other authors who decide to use it.  You
++can use it too, but we suggest you first think carefully about whether
++this license or the ordinary General Public License is the better
++strategy to use in any particular case, based on the explanations below.
++
++  When we speak of free software, we are referring to freedom of use,
++not price.  Our General Public Licenses are designed to make sure that
++you have the freedom to distribute copies of free software (and charge
++for this service if you wish); that you receive source code or can get
++it if you want it; that you can change the software and use pieces of
++it in new free programs; and that you are informed that you can do
++these things.
++
++  To protect your rights, we need to make restrictions that forbid
++distributors to deny you these rights or to ask you to surrender these
++rights.  These restrictions translate to certain responsibilities for
++you if you distribute copies of the library or if you modify it.
++
++  For example, if you distribute copies of the library, whether gratis
++or for a fee, you must give the recipients all the rights that we gave
++you.  You must make sure that they, too, receive or can get the source
++code.  If you link other code with the library, you must provide
++complete object files to the recipients, so that they can relink them
++with the library after making changes to the library and recompiling
++it.  And you must show them these terms so they know their rights.
++
++  We protect your rights with a two-step method: (1) we copyright the
++library, and (2) we offer you this license, which gives you legal
++permission to copy, distribute and/or modify the library.
++
++  To protect each distributor, we want to make it very clear that
++there is no warranty for the free library.  Also, if the library is
++modified by someone else and passed on, the recipients should know
++that what they have is not the original version, so that the original
++author's reputation will not be affected by problems that might be
++introduced by others.
++
++
++  Finally, software patents pose a constant threat to the existence of
++any free program.  We wish to make sure that a company cannot
++effectively restrict the users of a free program by obtaining a
++restrictive license from a patent holder.  Therefore, we insist that
++any patent license obtained for a version of the library must be
++consistent with the full freedom of use specified in this license.
++
++  Most GNU software, including some libraries, is covered by the
++ordinary GNU General Public License.  This license, the GNU Lesser
++General Public License, applies to certain designated libraries, and
++is quite different from the ordinary General Public License.  We use
++this license for certain libraries in order to permit linking those
++libraries into non-free programs.
++
++  When a program is linked with a library, whether statically or using
++a shared library, the combination of the two is legally speaking a
++combined work, a derivative of the original library.  The ordinary
++General Public License therefore permits such linking only if the
++entire combination fits its criteria of freedom.  The Lesser General
++Public License permits more lax criteria for linking other code with
++the library.
++
++  We call this license the "Lesser" General Public License because it
++does Less to protect the user's freedom than the ordinary General
++Public License.  It also provides other free software developers Less
++of an advantage over competing non-free programs.  These disadvantages
++are the reason we use the ordinary General Public License for many
++libraries.  However, the Lesser license provides advantages in certain
++special circumstances.
++
++  For example, on rare occasions, there may be a special need to
++encourage the widest possible use of a certain library, so that it becomes
++a de-facto standard.  To achieve this, non-free programs must be
++allowed to use the library.  A more frequent case is that a free
++library does the same job as widely used non-free libraries.  In this
++case, there is little to gain by limiting the free library to free
++software only, so we use the Lesser General Public License.
++
++  In other cases, permission to use a particular library in non-free
++programs enables a greater number of people to use a large body of
++free software.  For example, permission to use the GNU C Library in
++non-free programs enables many more people to use the whole GNU
++operating system, as well as its variant, the GNU/Linux operating
++system.
++
++  Although the Lesser General Public License is Less protective of the
++users' freedom, it does ensure that the user of a program that is
++linked with the Library has the freedom and the wherewithal to run
++that program using a modified version of the Library.
++
++  The precise terms and conditions for copying, distribution and
++modification follow.  Pay close attention to the difference between a
++"work based on the library" and a "work that uses the library".  The
++former contains code derived from the library, whereas the latter must
++be combined with the library in order to run.
++
++
++		  GNU LESSER GENERAL PUBLIC LICENSE
++   TERMS AND CONDITIONS FOR COPYING, DISTRIBUTION AND MODIFICATION
++
++  0. This License Agreement applies to any software library or other
++program which contains a notice placed by the copyright holder or
++other authorized party saying it may be distributed under the terms of
++this Lesser General Public License (also called "this License").
++Each licensee is addressed as "you".
++
++  A "library" means a collection of software functions and/or data
++prepared so as to be conveniently linked with application programs
++(which use some of those functions and data) to form executables.
++
++  The "Library", below, refers to any such software library or work
++which has been distributed under these terms.  A "work based on the
++Library" means either the Library or any derivative work under
++copyright law: that is to say, a work containing the Library or a
++portion of it, either verbatim or with modifications and/or translated
++straightforwardly into another language.  (Hereinafter, translation is
++included without limitation in the term "modification".)
++
++  "Source code" for a work means the preferred form of the work for
++making modifications to it.  For a library, complete source code means
++all the source code for all modules it contains, plus any associated
++interface definition files, plus the scripts used to control compilation
++and installation of the library.
++
++  Activities other than copying, distribution and modification are not
++covered by this License; they are outside its scope.  The act of
++running a program using the Library is not restricted, and output from
++such a program is covered only if its contents constitute a work based
++on the Library (independent of the use of the Library in a tool for
++writing it).  Whether that is true depends on what the Library does
++and what the program that uses the Library does.
++
++  1. You may copy and distribute verbatim copies of the Library's
++complete source code as you receive it, in any medium, provided that
++you conspicuously and appropriately publish on each copy an
++appropriate copyright notice and disclaimer of warranty; keep intact
++all the notices that refer to this License and to the absence of any
++warranty; and distribute a copy of this License along with the
++Library.
++
++  You may charge a fee for the physical act of transferring a copy,
++and you may at your option offer warranty protection in exchange for a
++fee.
++
++
++  2. You may modify your copy or copies of the Library or any portion
++of it, thus forming a work based on the Library, and copy and
++distribute such modifications or work under the terms of Section 1
++above, provided that you also meet all of these conditions:
++
++    a) The modified work must itself be a software library.
++
++    b) You must cause the files modified to carry prominent notices
++    stating that you changed the files and the date of any change.
++
++    c) You must cause the whole of the work to be licensed at no
++    charge to all third parties under the terms of this License.
++
++    d) If a facility in the modified Library refers to a function or a
++    table of data to be supplied by an application program that uses
++    the facility, other than as an argument passed when the facility
++    is invoked, then you must make a good faith effort to ensure that,
++    in the event an application does not supply such function or
++    table, the facility still operates, and performs whatever part of
++    its purpose remains meaningful.
++
++    (For example, a function in a library to compute square roots has
++    a purpose that is entirely well-defined independent of the
++    application.  Therefore, Subsection 2d requires that any
++    application-supplied function or table used by this function must
++    be optional: if the application does not supply it, the square
++    root function must still compute square roots.)
++
++These requirements apply to the modified work as a whole.  If
++identifiable sections of that work are not derived from the Library,
++and can be reasonably considered independent and separate works in
++themselves, then this License, and its terms, do not apply to those
++sections when you distribute them as separate works.  But when you
++distribute the same sections as part of a whole which is a work based
++on the Library, the distribution of the whole must be on the terms of
++this License, whose permissions for other licensees extend to the
++entire whole, and thus to each and every part regardless of who wrote
++it.
++
++Thus, it is not the intent of this section to claim rights or contest
++your rights to work written entirely by you; rather, the intent is to
++exercise the right to control the distribution of derivative or
++collective works based on the Library.
++
++In addition, mere aggregation of another work not based on the Library
++with the Library (or with a work based on the Library) on a volume of
++a storage or distribution medium does not bring the other work under
++the scope of this License.
++
++  3. You may opt to apply the terms of the ordinary GNU General Public
++License instead of this License to a given copy of the Library.  To do
++this, you must alter all the notices that refer to this License, so
++that they refer to the ordinary GNU General Public License, version 2,
++instead of to this License.  (If a newer version than version 2 of the
++ordinary GNU General Public License has appeared, then you can specify
++that version instead if you wish.)  Do not make any other change in
++these notices.
++
++
++  Once this change is made in a given copy, it is irreversible for
++that copy, so the ordinary GNU General Public License applies to all
++subsequent copies and derivative works made from that copy.
++
++  This option is useful when you wish to copy part of the code of
++the Library into a program that is not a library.
++
++  4. You may copy and distribute the Library (or a portion or
++derivative of it, under Section 2) in object code or executable form
++under the terms of Sections 1 and 2 above provided that you accompany
++it with the complete corresponding machine-readable source code, which
++must be distributed under the terms of Sections 1 and 2 above on a
++medium customarily used for software interchange.
++
++  If distribution of object code is made by offering access to copy
++from a designated place, then offering equivalent access to copy the
++source code from the same place satisfies the requirement to
++distribute the source code, even though third parties are not
++compelled to copy the source along with the object code.
++
++  5. A program that contains no derivative of any portion of the
++Library, but is designed to work with the Library by being compiled or
++linked with it, is called a "work that uses the Library".  Such a
++work, in isolation, is not a derivative work of the Library, and
++therefore falls outside the scope of this License.
++
++  However, linking a "work that uses the Library" with the Library
++creates an executable that is a derivative of the Library (because it
++contains portions of the Library), rather than a "work that uses the
++library".  The executable is therefore covered by this License.
++Section 6 states terms for distribution of such executables.
++
++  When a "work that uses the Library" uses material from a header file
++that is part of the Library, the object code for the work may be a
++derivative work of the Library even though the source code is not.
++Whether this is true is especially significant if the work can be
++linked without the Library, or if the work is itself a library.  The
++threshold for this to be true is not precisely defined by law.
++
++  If such an object file uses only numerical parameters, data
++structure layouts and accessors, and small macros and small inline
++functions (ten lines or less in length), then the use of the object
++file is unrestricted, regardless of whether it is legally a derivative
++work.  (Executables containing this object code plus portions of the
++Library will still fall under Section 6.)
++
++  Otherwise, if the work is a derivative of the Library, you may
++distribute the object code for the work under the terms of Section 6.
++Any executables containing that work also fall under Section 6,
++whether or not they are linked directly with the Library itself.
++
++
++  6. As an exception to the Sections above, you may also combine or
++link a "work that uses the Library" with the Library to produce a
++work containing portions of the Library, and distribute that work
++under terms of your choice, provided that the terms permit
++modification of the work for the customer's own use and reverse
++engineering for debugging such modifications.
++
++  You must give prominent notice with each copy of the work that the
++Library is used in it and that the Library and its use are covered by
++this License.  You must supply a copy of this License.  If the work
++during execution displays copyright notices, you must include the
++copyright notice for the Library among them, as well as a reference
++directing the user to the copy of this License.  Also, you must do one
++of these things:
++
++    a) Accompany the work with the complete corresponding
++    machine-readable source code for the Library including whatever
++    changes were used in the work (which must be distributed under
++    Sections 1 and 2 above); and, if the work is an executable linked
++    with the Library, with the complete machine-readable "work that
++    uses the Library", as object code and/or source code, so that the
++    user can modify the Library and then relink to produce a modified
++    executable containing the modified Library.  (It is understood
++    that the user who changes the contents of definitions files in the
++    Library will not necessarily be able to recompile the application
++    to use the modified definitions.)
++
++    b) Use a suitable shared library mechanism for linking with the
++    Library.  A suitable mechanism is one that (1) uses at run time a
++    copy of the library already present on the user's computer system,
++    rather than copying library functions into the executable, and (2)
++    will operate properly with a modified version of the library, if
++    the user installs one, as long as the modified version is
++    interface-compatible with the version that the work was made with.
++
++    c) Accompany the work with a written offer, valid for at
++    least three years, to give the same user the materials
++    specified in Subsection 6a, above, for a charge no more
++    than the cost of performing this distribution.
++
++    d) If distribution of the work is made by offering access to copy
++    from a designated place, offer equivalent access to copy the above
++    specified materials from the same place.
++
++    e) Verify that the user has already received a copy of these
++    materials or that you have already sent this user a copy.
++
++  For an executable, the required form of the "work that uses the
++Library" must include any data and utility programs needed for
++reproducing the executable from it.  However, as a special exception,
++the materials to be distributed need not include anything that is
++normally distributed (in either source or binary form) with the major
++components (compiler, kernel, and so on) of the operating system on
++which the executable runs, unless that component itself accompanies
++the executable.
++
++  It may happen that this requirement contradicts the license
++restrictions of other proprietary libraries that do not normally
++accompany the operating system.  Such a contradiction means you cannot
++use both them and the Library together in an executable that you
++distribute.
++
++
++  7. You may place library facilities that are a work based on the
++Library side-by-side in a single library together with other library
++facilities not covered by this License, and distribute such a combined
++library, provided that the separate distribution of the work based on
++the Library and of the other library facilities is otherwise
++permitted, and provided that you do these two things:
++
++    a) Accompany the combined library with a copy of the same work
++    based on the Library, uncombined with any other library
++    facilities.  This must be distributed under the terms of the
++    Sections above.
++
++    b) Give prominent notice with the combined library of the fact
++    that part of it is a work based on the Library, and explaining
++    where to find the accompanying uncombined form of the same work.
++
++  8. You may not copy, modify, sublicense, link with, or distribute
++the Library except as expressly provided under this License.  Any
++attempt otherwise to copy, modify, sublicense, link with, or
++distribute the Library is void, and will automatically terminate your
++rights under this License.  However, parties who have received copies,
++or rights, from you under this License will not have their licenses
++terminated so long as such parties remain in full compliance.
++
++  9. You are not required to accept this License, since you have not
++signed it.  However, nothing else grants you permission to modify or
++distribute the Library or its derivative works.  These actions are
++prohibited by law if you do not accept this License.  Therefore, by
++modifying or distributing the Library (or any work based on the
++Library), you indicate your acceptance of this License to do so, and
++all its terms and conditions for copying, distributing or modifying
++the Library or works based on it.
++
++  10. Each time you redistribute the Library (or any work based on the
++Library), the recipient automatically receives a license from the
++original licensor to copy, distribute, link with or modify the Library
++subject to these terms and conditions.  You may not impose any further
++restrictions on the recipients' exercise of the rights granted herein.
++You are not responsible for enforcing compliance by third parties with
++this License.
++
++
++  11. If, as a consequence of a court judgment or allegation of patent
++infringement or for any other reason (not limited to patent issues),
++conditions are imposed on you (whether by court order, agreement or
++otherwise) that contradict the conditions of this License, they do not
++excuse you from the conditions of this License.  If you cannot
++distribute so as to satisfy simultaneously your obligations under this
++License and any other pertinent obligations, then as a consequence you
++may not distribute the Library at all.  For example, if a patent
++license would not permit royalty-free redistribution of the Library by
++all those who receive copies directly or indirectly through you, then
++the only way you could satisfy both it and this License would be to
++refrain entirely from distribution of the Library.
++
++If any portion of this section is held invalid or unenforceable under any
++particular circumstance, the balance of the section is intended to apply,
++and the section as a whole is intended to apply in other circumstances.
++
++It is not the purpose of this section to induce you to infringe any
++patents or other property right claims or to contest validity of any
++such claims; this section has the sole purpose of protecting the
++integrity of the free software distribution system which is
++implemented by public license practices.  Many people have made
++generous contributions to the wide range of software distributed
++through that system in reliance on consistent application of that
++system; it is up to the author/donor to decide if he or she is willing
++to distribute software through any other system and a licensee cannot
++impose that choice.
++
++This section is intended to make thoroughly clear what is believed to
++be a consequence of the rest of this License.
++
++  12. If the distribution and/or use of the Library is restricted in
++certain countries either by patents or by copyrighted interfaces, the
++original copyright holder who places the Library under this License may add
++an explicit geographical distribution limitation excluding those countries,
++so that distribution is permitted only in or among countries not thus
++excluded.  In such case, this License incorporates the limitation as if
++written in the body of this License.
++
++  13. The Free Software Foundation may publish revised and/or new
++versions of the Lesser General Public License from time to time.
++Such new versions will be similar in spirit to the present version,
++but may differ in detail to address new problems or concerns.
++
++Each version is given a distinguishing version number.  If the Library
++specifies a version number of this License which applies to it and
++"any later version", you have the option of following the terms and
++conditions either of that version or of any later version published by
++the Free Software Foundation.  If the Library does not specify a
++license version number, you may choose any version ever published by
++the Free Software Foundation.
++
++
++  14. If you wish to incorporate parts of the Library into other free
++programs whose distribution conditions are incompatible with these,
++write to the author to ask for permission.  For software which is
++copyrighted by the Free Software Foundation, write to the Free
++Software Foundation; we sometimes make exceptions for this.  Our
++decision will be guided by the two goals of preserving the free status
++of all derivatives of our free software and of promoting the sharing
++and reuse of software generally.
++
++			    NO WARRANTY
++
++  15. BECAUSE THE LIBRARY IS LICENSED FREE OF CHARGE, THERE IS NO
++WARRANTY FOR THE LIBRARY, TO THE EXTENT PERMITTED BY APPLICABLE LAW.
++EXCEPT WHEN OTHERWISE STATED IN WRITING THE COPYRIGHT HOLDERS AND/OR
++OTHER PARTIES PROVIDE THE LIBRARY "AS IS" WITHOUT WARRANTY OF ANY
++KIND, EITHER EXPRESSED OR IMPLIED, INCLUDING, BUT NOT LIMITED TO, THE
++IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++PURPOSE.  THE ENTIRE RISK AS TO THE QUALITY AND PERFORMANCE OF THE
++LIBRARY IS WITH YOU.  SHOULD THE LIBRARY PROVE DEFECTIVE, YOU ASSUME
++THE COST OF ALL NECESSARY SERVICING, REPAIR OR CORRECTION.
++
++  16. IN NO EVENT UNLESS REQUIRED BY APPLICABLE LAW OR AGREED TO IN
++WRITING WILL ANY COPYRIGHT HOLDER, OR ANY OTHER PARTY WHO MAY MODIFY
++AND/OR REDISTRIBUTE THE LIBRARY AS PERMITTED ABOVE, BE LIABLE TO YOU
++FOR DAMAGES, INCLUDING ANY GENERAL, SPECIAL, INCIDENTAL OR
++CONSEQUENTIAL DAMAGES ARISING OUT OF THE USE OR INABILITY TO USE THE
++LIBRARY (INCLUDING BUT NOT LIMITED TO LOSS OF DATA OR DATA BEING
++RENDERED INACCURATE OR LOSSES SUSTAINED BY YOU OR THIRD PARTIES OR A
++FAILURE OF THE LIBRARY TO OPERATE WITH ANY OTHER SOFTWARE), EVEN IF
++SUCH HOLDER OR OTHER PARTY HAS BEEN ADVISED OF THE POSSIBILITY OF SUCH
++DAMAGES.
++
++		     END OF TERMS AND CONDITIONS
++
++
++           How to Apply These Terms to Your New Libraries
++
++  If you develop a new library, and you want it to be of the greatest
++possible use to the public, we recommend making it free software that
++everyone can redistribute and change.  You can do so by permitting
++redistribution under these terms (or, alternatively, under the terms of the
++ordinary General Public License).
++
++  To apply these terms, attach the following notices to the library.  It is
++safest to attach them to the start of each source file to most effectively
++convey the exclusion of warranty; and each file should have at least the
++"copyright" line and a pointer to where the full notice is found.
++
++    <one line to give the library's name and a brief idea of what it does.>
++    Copyright (C) <year>  <name of author>
++
++    This library is free software; you can redistribute it and/or
++    modify it under the terms of the GNU Lesser General Public
++    License as published by the Free Software Foundation; either
++    version 2.1 of the License, or (at your option) any later version.
++
++    This library is distributed in the hope that it will be useful,
++    but WITHOUT ANY WARRANTY; without even the implied warranty of
++    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++    Lesser General Public License for more details.
++
++    You should have received a copy of the GNU Lesser General Public
++    License along with this library; if not, write to the Free Software
++    Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
++
++Also add information on how to contact you by electronic and paper mail.
++
++You should also get your employer (if you work as a programmer) or your
++school, if any, to sign a "copyright disclaimer" for the library, if
++necessary.  Here is a sample; alter the names:
++
++  Yoyodyne, Inc., hereby disclaims all copyright interest in the
++  library `Frob' (a library for tweaking knobs) written by James Random Hacker.
++
++  <signature of Ty Coon>, 1 April 1990
++  Ty Coon, President of Vice
++
++That's all there is to it!
+diff --git a/doc/macos-openxr-foveation.md b/doc/macos-openxr-foveation.md
+index 2fd98a127..b8acb1e84 100644
+--- a/doc/macos-openxr-foveation.md
++++ b/doc/macos-openxr-foveation.md
+@@ -129,6 +129,48 @@ clients such as Chromium: the XR process can publish the small numeric recipe
+ while the GPU process reconstructs an equivalent `MTLRasterizationRateMap`
+ on the same Metal device.
+ 
++### Non-selecting lookup (experimental version 4)
++
++The isolated Threshold integration adds `xrLookupFoveationMetalStateMNDX` with
++the same arguments/output chains as `xrGetFoveationMetalStateMNDX`. It queries
++the current policy without selecting the map for subsequent released images.
++This lets an intermediate renderer borrow a runtime map and reconstruct its
++output itself without asking the compositor to reconstruct that output again.
++The existing Get entry point retains its selecting semantics.
++
++A successful lookup retains one independent result per array layer until the
++next successful lookup for that layer or swapchain destruction. A failed lookup
++preserves the prior borrowed result and compositor selection. Selecting queries,
++policy changes and lookup-list eviction do not invalidate that borrowed result.
++The returned map remains process-local. `xrLookupFoveationMetalStateForExtentMNDX`
++adds target width/height arguments (1..16384 per axis) for intermediate scenes.
++View rectangles are checked against that extent, and dimensions are part of the
++cache key. No extra swapchain images are allocated. Both lookup entry points
++share the per-layer borrow lifetime and leave compositor selections unchanged.
++
++An opt-in Wine bridge DXMT provider now consumes the extent query. Packed-stereo
++fixed and simulated-gaze tests draw a 768x384 intermediate, reconstruct a
++1024x512 ordinary final output, check pixels, and recreate the session. Native
++cache tests independently verify that borrowing at another extent leaves the
++released-image selection unchanged. This is an isolated candidate, not deployed
++or validated on physical hardware.
++
++Native Metal cache tests cover ordinary release after lookup, unchanged prior
++selection after successful/failed lookup, retained maps during eviction, and
++cleanup. An isolated service probe also passes v4 advertisement/dispatch,
++packed and single-view lookup, invalid-rectangle rejection, legacy selecting Get
++compatibility, and a client-retained snapshot across swapchain destruction.
++The legacy selecting GLES fixture passes 80 frames with simulated gaze. These
++are offscreen tests, with no headset validation or deployment.
++
++The maintained-branch candidate also tests independent per-layer lookup owners
++through disable/re-enable and map eviction. GPU-less cache tests skip explicitly
++rather than failing or being reported as GPU validation. Runtime map generation
++and compositor image selection stay here; DXMT read translation, image-layout
++tracking and conversions remain in the renderer. The shared helper library is
++an independent consumer dependency, not part of this OpenXR transport ABI.
++
++
+ ### Per-image map association
+ 
+ The compositor must sample each submitted image with exactly the map that image
+@@ -138,12 +180,13 @@ repeated frames, video playback) while eye tracking keeps moving the runtime
+ state on.
+ 
+ Each Metal swapchain therefore keeps a cache of immutable, reference-counted
+-map entries with three kinds of owner:
++map entries with four kinds of owner:
+ 
+ - a lookup list for the current revision (bounded, so entries for one
+   revision are reused rather than rebuilt);
+ - a per-array-layer **selection**: exactly the map most recently returned to
+   the application by `xrGetFoveationMetalStateMNDX` for that layer;
++- an independent per-array-layer borrow for non-selecting lookups;
+ - a per-**(image index, array layer)** **binding**.
+ 
+ The concrete swapchain's `release_image` binds every layer's selection to the
+@@ -417,7 +460,7 @@ The intended incubation path is:
+ 6. consider broader generalization only if Khronos wants to replace or
+    generalize the existing FB-family graphics companions.
+ 
+-The prospective standards description should be narrow:
++For versions 1..4, the prospective standards description should be narrow:
+ 
+ > `XR_FB_foveation` remains authoritative for whether, how strongly and where
+ > foveation occurs. The Metal companion introduces no foveation policy. It only
+@@ -505,3 +548,88 @@ alone does not deliver foveation. Audit D3DMetal/DXMT capabilities and engine
+ hooks before choosing an implementation. A Vulkan client would likewise need
+ a real Vulkan foveation backend, which is not implemented here. Prove a fixed
+ map on one Wine-rendered scene before adding gaze and game compatibility.
++
++### Desktop synthetic eye regression
++
++`XRT_SIMULATED_EYE_GAZE=1` enables an opt-in synthetic gaze input and eye role
++on the simulated HMD. `XRT_SIMULATED_EYE_GAZE_LOSS=1` additionally clears only
++the eye relation's validity for 300 ms each second. Head tracking stays valid.
++This supports desktop gaze loss/recovery tests using the normal runtime policy;
++it does not synthesize gaze inside the Wine bridge or change hardware defaults.
++The DXMT provider fixture verifies invalid-to-valid META state transitions,
++continued correct final pixels and ordinary compositor bindings.
++
++## Legacy angular intermediate maps (experimental version 5)
++
++Version 5 adds an optional angular create-info on `XrFoveationProfileFB` and
++`xrLookupFoveationMetalAngularStateMNDX`. This is a compatibility experiment for
++moving the existing Wine/DXMT policy into Monado without changing its rendering
++work. It is **not** a replacement interpretation of FB HIGH or a proposed
++cross-platform standard. Versions 1..4 and standard FB/META behavior stay intact.
++
++The angular profile owns runtime-private gaze, history and its Metal map cache.
++The client supplies the actual two render rectangles/FOVs and intermediate
++extent. The sole policy chain sets peripheral rate, core/transition angles,
++quantization step and tracked/fixed mode. A profile cannot be applied with
++`xrUpdateSwapchainFB`: this entry point only borrows maps and never selects
++compositor reconstruction or allocates swapchain images. Existing explicit
++application FDM remains authoritative in the graphics driver.
++
++The port preserves the legacy 64 x 32 separable smoothstep descriptor, 0.6-step
++hysteresis, step quantization, +/-45-degree clamp, 30-successful-lookup gaze hold,
++20/35-degree fixed fallback and 256-map flush cache. The normalized runtime
++reference-eye centre is interpreted in the first render FOV, matching the legacy
++bridge. Cache hits do not regenerate descriptor rates. Diagnostics are optional.
++The old key omitted vertical FOVs; the new binary key includes complete render
++FOVs to avoid that incorrect reuse. Failed lookups preserve the previous history
++and borrowed map; retained snapshots survive cache flush/profile destruction.
++
++The policy math and cache port preserve the original LGPL-2.1-or-later license
++in separate auxiliary files. No other Monado sources are relicensed. Desktop
++unit tests compare every descriptor float and sampled Metal coordinates against
++the frozen Wine implementation on ARM and Rosetta. They cover hysteresis,
++loss/fallback, geometry validation, A-B-A reuse and eviction. Runtime/API and
++Wine integration results are tracked by threshold-runtime's foveation receipts.
++Hardware acceptance and representative performance validation remain required;
++feature gates, installed runtimes and defaults are unchanged.
++
++## Selectable angular shapes (experimental version 6)
++
++The optional `XrFoveationMetalAngularShapeCreateInfoMNDX` chained to the v5
++angular create-info selects a Gaussian alternative and sigma in degrees. No
++chain means exactly the existing smoothstep; v5 structs/lookup ABI and standard
++FB/META profiles are unchanged. The additional shapes are:
++
++- Gaussian-clamped: `max(peripheralRate, exp(-0.5 * (delta/sigma)^2))`.
++- Gaussian-floor: `peripheralRate + (1-peripheralRate) * exp(-0.5 * (delta/sigma)^2)`.
++- Gaussian-core: the clamped Gaussian after subtracting the active full-rate
++  core from absolute angular distance (20 degrees for fixed/fallback, configured
++  core for valid/held gaze).
++
++These are **per-axis linear rates**. Two-axis area density is their product.
++A product Gaussian is radial in a flat angular chart before floors; it is not
++exactly radial in spherical eccentricity or after independent axis clamping.
++No single separable map can realize an arbitrary radial density field. The
++core variant retains the existing broad protected centre and is close to the
++legacy profile at an equal budget; the clamped variant trades some 10–30-degree
++sampling for a more circular density distribution. Neither is perceptually
++validated. Missing tracked gaze uses the original broad 20/35-degree smoothstep
++fallback after the existing 30-lookup hold; fixed-mode comparisons retain the
++selected shape. Gaze filtering, cache-hit behavior, Metal bindings, stay-warped
++rendering and explicit application FDM precedence are unchanged.
++
++The Wine bridge selects these only with `MWXR_FOVEATION_PROVIDER=monado-angular`,
++`MWXR_ANGULAR_PROFILE=gaussian-clamped|gaussian-floor|gaussian-core` and optional
++`MWXR_ANGULAR_SIGMA_DEGREES` (default 15, valid 0.25..180). Sigma is chosen once
++at profile creation; there is no per-frame fitting or new native-map allocation on cache hits.
++The existing dictionary-key allocation/lookup remains; it is included in the
++CPU cache-hit measurements.
++No override selects the original profile. Unknown names and invalid sigmas fail.
++
++The companion threshold-runtime study in `foveation/profiles/` extracts the
++actual PSVR2 driver FOVs, creates Metal maps, fits centred physical-pixel budgets
++offline, decodes the actual coordinate mapping, and compares registered FB
++levels using Monado's real Metal policy implementation. The FB budget-blended
++shape is an analysis-only diagnostic, not an additional registered FB level.
++Pixel budgets are not GPU timings or perceptual acceptance. Installed runtimes,
++feature gates and defaults stay unchanged; on-headset runs remain user-operated.
+diff --git a/doc/macos-port-tracker.md b/doc/macos-port-tracker.md
+index 76471c2f4..b22bf361b 100644
+--- a/doc/macos-port-tracker.md
++++ b/doc/macos-port-tracker.md
+@@ -7,6 +7,20 @@ SPDX-License-Identifier: BSL-1.0
+ 
+ # macOS Port Tracker
+ 
++[Experimental angular shape alternatives](macos-openxr-foveation.md#selectable-angular-shapes-experimental-version-6)
++add opt-in Gaussian rate maps for matched-budget study. Smoothstep defaults,
++standard FB/META, explicit FDM and the stay-warped pipeline remain unchanged.
++
++The [experimental angular-map port](macos-openxr-foveation.md#legacy-angular-intermediate-maps-experimental-version-5)
++preserves the legacy Wine/DXMT policy inside Monado, separately from standard
++FB levels. It remains opt-in and changes no installed runtime or default.
++
++The [Metal foveation lookup candidate](macos-openxr-foveation.md#non-selecting-lookup-experimental-version-4)
++adds non-selecting intermediate maps with independent target extents. It is
++rebased onto the maintained branch for desktop validation; installed runtimes
++and defaults are unchanged. Synthetic gaze/loss remains explicitly opt-in.
++
++
+ The [17 November Sense confirmation retry](macos-pssense-occlusion.md#recorded-prior-reproduction-and-confirmation-retry-17-november)
+ addresses a recorded live-prior confirmation loop. The follow-up also refreshes
+ alignment after filter resets. Offline recovery and focused tests improve/pass;
+diff --git a/doc/macos-port.md b/doc/macos-port.md
+index 163a08f43..a8871089b 100644
+--- a/doc/macos-port.md
++++ b/doc/macos-port.md
+@@ -6,6 +6,20 @@ SPDX-License-Identifier: BSL-1.0
+ 
+ # macOS / PS VR2 Port Status
+ 
++[Experimental angular shape alternatives](macos-openxr-foveation.md#selectable-angular-shapes-experimental-version-6)
++add opt-in Gaussian rate maps for matched-budget study. Smoothstep defaults,
++standard FB/META, explicit FDM and the stay-warped pipeline remain unchanged.
++
++The [experimental angular-map port](macos-openxr-foveation.md#legacy-angular-intermediate-maps-experimental-version-5)
++preserves the legacy Wine/DXMT policy inside Monado, separately from standard
++FB levels. It remains opt-in and changes no installed runtime or default.
++
++The [Metal foveation lookup candidate](macos-openxr-foveation.md#non-selecting-lookup-experimental-version-4)
++adds non-selecting intermediate maps with independent target extents. It is
++rebased onto the maintained branch for desktop validation; installed runtimes
++and defaults are unchanged. Synthetic gaze/loss remains explicitly opt-in.
++
++
+ The [17 November Sense confirmation investigation](macos-pssense-occlusion.md#recorded-prior-reproduction-and-confirmation-retry-17-november)
+ reproduces in-view controller losses using recorded live priors. A tentative-track
+ refine retry and a [filter-reset alignment refresh](macos-pssense-occlusion.md#lit-gap-diagnosis-stale-alignment-after-a-filter-reset-17-november)
+diff --git a/src/external/openxr_includes/openxr/XR_MNDX_foveation_metal.h b/src/external/openxr_includes/openxr/XR_MNDX_foveation_metal.h
+index 92387078d..21de714e5 100644
+--- a/src/external/openxr_includes/openxr/XR_MNDX_foveation_metal.h
++++ b/src/external/openxr_includes/openxr/XR_MNDX_foveation_metal.h
+@@ -4,9 +4,9 @@
+  * @file
+  * @brief Experimental Metal transport companion for XR_FB_foveation.
+  *
+- * XR_FB_foveation owns policy and swapchain state. This extension only exposes
+- * the current Metal rasterization-rate map required by a Metal application to
+- * encode rendering that actually benefits from that policy.
++ * Versions 1..4 expose the Metal rasterization-rate map for standard FB policy.
++ * Version 5 additionally preserves the legacy DXMT angular policy for borrowed
++ * intermediate maps; it never changes standard FB policy or selects composition.
+  */
+ 
+ #ifndef XR_MNDX_FOVEATION_METAL_H
+@@ -19,7 +19,7 @@ extern "C" {
+ #endif
+ 
+ #define XR_MNDX_foveation_metal 1
+-#define XR_MNDX_foveation_metal_SPEC_VERSION 3
++#define XR_MNDX_foveation_metal_SPEC_VERSION 6
+ #define XR_MNDX_FOVEATION_METAL_EXTENSION_NAME "XR_MNDX_foveation_metal"
+ #define XR_MNDX_FOVEATION_METAL_RATE_SAMPLE_COUNT 16
+ #define XR_MNDX_FOVEATION_METAL_MAP_BOUNDARY_COUNT 129
+@@ -141,6 +141,105 @@ typedef XrResult (XRAPI_PTR *PFN_xrGetFoveationMetalStateMNDX)(
+     uint32_t arrayLayer,
+     XrFoveationMetalStateMNDX* state);
+ 
++/*!
++ * Spec version 4: borrow the same map without selecting it for composition.
++ * This supports intermediate stay-warped rendering followed by ordinary final
++ * output. Successful and failed lookups never change a layer's compositor
++ * selection or an existing released-image binding. A borrowed map remains
++ * alive until the next successful lookup for this array layer or swapchain
++ * destruction; selecting queries have an independent lifetime. The caller
++ * must retain the Metal object for use beyond that boundary.
++ *
++ * Arguments and packed-view/image-layout chains match the selecting query.
++ * This entry point uses the swapchain extent. For intermediate targets use
++ * xrLookupFoveationMetalStateForExtentMNDX.
++ */
++typedef XrResult (XRAPI_PTR *PFN_xrLookupFoveationMetalStateMNDX)(
++    XrSwapchain swapchain,
++    uint32_t viewIndex,
++    uint32_t arrayLayer,
++    XrFoveationMetalStateMNDX* state);
++
++/*!
++ * Version 4: non-selecting lookup at a scene target's extent, independent of
++ * the swapchain extent. width/height must be 1..16384; view rectangles are in
++ * target pixels. The policy/view indices still belong to this swapchain.
++ * Same per-array-layer borrowed lifetime as xrLookupFoveationMetalStateMNDX.
++ * No target images are allocated and no compositor selection is changed.
++ */
++typedef XrResult (XRAPI_PTR *PFN_xrLookupFoveationMetalStateForExtentMNDX)(
++    XrSwapchain swapchain, uint32_t viewIndex, uint32_t arrayLayer,
++    uint32_t width, uint32_t height, XrFoveationMetalStateMNDX* state);
++
++/* Version 5: optional angular policy for non-selecting intermediate maps.
++ * Chain to XrFoveationProfileCreateInfoFB (no other policy chain). The profile
++ * cannot be applied to a swapchain: only the lookup below consumes it.
++ * Requires a Metal session and, for eyeTracked, META_foveation_eye_tracked.
++ * Rates are separable 64 x 32 smoothstep samples in each render view's FOV.
++ * Centres use 0.6*step hysteresis, round to step, clamp to +/-45 degrees.
++ * Missing gaze holds the last centre for 30 successful lookups, then uses
++ * fixed 20/35-degree core/edge radii. eyeTracked=false uses that fixed policy.
++ * The profile caches 256 maps, flushing on the next miss at capacity.
++ */
++XR_STRUCT_ENUM(XR_TYPE_FOVEATION_METAL_ANGULAR_PROFILE_CREATE_INFO_MNDX, 0x7fff505a);
++XR_STRUCT_ENUM(XR_TYPE_FOVEATION_METAL_ANGULAR_LOOKUP_INFO_MNDX, 0x7fff505b);
++XR_STRUCT_ENUM(XR_TYPE_FOVEATION_METAL_ANGULAR_DIAGNOSTICS_MNDX, 0x7fff505c);
++typedef struct XrFoveationMetalAngularProfileCreateInfoMNDX {
++ XrStructureType type; const void* XR_MAY_ALIAS next;
++ float peripheralRate; /* finite, .1..1 */
++ float coreAngleDegrees; /* >=1 */
++ float transitionAngleDegrees; /* >=core+1 */
++ float gazeStepDegrees; /* .25..10 */
++ XrBool32 eyeTracked;
++} XrFoveationMetalAngularProfileCreateInfoMNDX;
++/* Version 6: optional shape chain on AngularProfileCreateInfoMNDX. Absent
++ * means legacy smoothstep, preserving every v5 field and default. Gaussian
++ * sigma is in degrees (.25..180); gaze filtering/cache/rendering are unchanged.
++ * Gaussian-core uses the existing active core (20 degrees for fixed mode).
++ * Missing tracked gaze uses the original 20/35 smoothstep until valid/held
++ * gaze is available. Fixed-mode alternatives retain their selected shape.
++ */
++XR_STRUCT_ENUM(XR_TYPE_FOVEATION_METAL_ANGULAR_SHAPE_CREATE_INFO_MNDX, 0x7fff505d);
++typedef enum XrFoveationMetalAngularShapeMNDX {
++ XR_FOVEATION_METAL_ANGULAR_SHAPE_SMOOTHSTEP_MNDX = 0,
++ XR_FOVEATION_METAL_ANGULAR_SHAPE_GAUSSIAN_CLAMPED_MNDX = 1,
++ XR_FOVEATION_METAL_ANGULAR_SHAPE_GAUSSIAN_FLOOR_MNDX = 2,
++ XR_FOVEATION_METAL_ANGULAR_SHAPE_GAUSSIAN_CORE_MNDX = 3,
++ XR_FOVEATION_METAL_ANGULAR_SHAPE_MAX_ENUM_MNDX = 0x7fffffff
++} XrFoveationMetalAngularShapeMNDX;
++typedef struct XrFoveationMetalAngularShapeCreateInfoMNDX {
++ XrStructureType type; const void* XR_MAY_ALIAS next;
++ XrFoveationMetalAngularShapeMNDX shape;
++ float sigmaDegrees;
++} XrFoveationMetalAngularShapeCreateInfoMNDX;
++typedef struct XrFoveationMetalAngularViewMNDX {
++ XrRect2Di imageRect;
++ XrFovf fov;
++} XrFoveationMetalAngularViewMNDX;
++typedef struct XrFoveationMetalAngularLookupInfoMNDX {
++ XrStructureType type; const void* XR_MAY_ALIAS next;
++ uint32_t width, height; /* 1..16384 */
++ uint32_t referenceViewIndex;
++ XrFoveationMetalAngularViewMNDX views[2]; /* actual render FOVs, may overlap */
++} XrFoveationMetalAngularLookupInfoMNDX;
++typedef struct XrFoveationMetalAngularDiagnosticsMNDX {
++ XrStructureType type; void* XR_MAY_ALIAS next;
++ XrBool32 gazeValid, hasGaze;
++ float yawDegrees, pitchDegrees;
++ uint32_t buildCount, cacheCount;
++ float horizontalSampleRates[64], verticalSampleRates[32];
++} XrFoveationMetalAngularDiagnosticsMNDX;
++/* Runtime-owned native Metal object; borrowed until next successful lookup on
++ * this profile or profile destruction. Retain for longer use. No compositor
++ * selection or swapchain state changes. Failure preserves history and borrow.
++ * state.next may point to angular diagnostics only; previous structs unchanged.
++ * Normalized runtime gaze of referenceViewIndex is interpreted through views[0]
++ * render FOV, matching the legacy DXMT angular policy. No raw gaze ray exposed.
++ */
++typedef XrResult (XRAPI_PTR *PFN_xrLookupFoveationMetalAngularStateMNDX)(
++ XrFoveationProfileFB profile, const XrFoveationMetalAngularLookupInfoMNDX* info,
++ XrFoveationMetalStateMNDX* state);
++
+ #ifdef __cplusplus
+ }
+ #endif
+diff --git a/src/xrt/auxiliary/foveation/CMakeLists.txt b/src/xrt/auxiliary/foveation/CMakeLists.txt
+index ba0548a53..bda1c53f2 100644
+--- a/src/xrt/auxiliary/foveation/CMakeLists.txt
++++ b/src/xrt/auxiliary/foveation/CMakeLists.txt
+@@ -1,5 +1,5 @@
+ # Copyright 2026, Nick Kennedy
+ # SPDX-License-Identifier: BSL-1.0
+ 
+-add_library(aux_foveation STATIC u_foveation.c)
++add_library(aux_foveation STATIC u_foveation.c u_foveation_angular.c)
+ target_link_libraries(aux_foveation PUBLIC aux-includes)
+diff --git a/src/xrt/auxiliary/foveation/u_foveation_angular.c b/src/xrt/auxiliary/foveation/u_foveation_angular.c
+new file mode 100644
+index 000000000..394ac2524
+--- /dev/null
++++ b/src/xrt/auxiliary/foveation/u_foveation_angular.c
+@@ -0,0 +1,121 @@
++// Copyright 2026, Nick Kennedy
++// SPDX-License-Identifier: LGPL-2.1-or-later
++/* Angular policy ported from macOS-wine-xr graphics_native.m. */
++#include "u_foveation_angular.h"
++#include <math.h>
++static const float deg = 57.29577951308232f;
++bool
++u_foveation_angular_config_valid(const struct u_foveation_angular_config *c)
++{
++	return c && c->shape >= U_FOVEATION_ANGULAR_SMOOTHSTEP && c->shape <= U_FOVEATION_ANGULAR_GAUSSIAN_CORE &&
++	       (c->shape == U_FOVEATION_ANGULAR_SMOOTHSTEP ||
++	        (isfinite(c->sigma_degrees) && c->sigma_degrees >= .25f && c->sigma_degrees <= 180.f)) &&
++	       isfinite(c->outer) && c->outer >= .1f && c->outer <= 1.f && isfinite(c->core) && c->core >= 1.f &&
++	       isfinite(c->edge) && c->edge >= c->core + 1.f && isfinite(c->step) && c->step >= .25f && c->step <= 10.f;
++}
++bool
++u_foveation_angular_target_valid(const struct u_foveation_angular_target *t)
++{
++	if (!t || !t->width || !t->height || t->width > 16384 || t->height > 16384)
++		return false;
++	for (unsigned i = 0; i < 2; ++i) {
++		const struct u_foveation_angular_view *v = &t->views[i];
++		if (v->x < 0 || v->y < 0 || v->width <= 0 || v->height <= 0 || (int64_t)v->x + v->width > t->width ||
++		    (int64_t)v->y + v->height > t->height || !isfinite(v->left) || !isfinite(v->right) ||
++		    !isfinite(v->up) || !isfinite(v->down) || v->left <= -1.5707963f || v->right >= 1.5707963f ||
++		    v->down <= -1.5707963f || v->up >= 1.5707963f || v->left >= v->right || v->down >= v->up)
++			return false;
++	}
++	return true;
++}
++void
++u_foveation_angular_update(const struct u_foveation_angular_config *c,
++                           bool valid,
++                           float yaw,
++                           float pitch,
++                           struct u_foveation_angular_history *h)
++{
++	valid = valid && c->eye_tracked && isfinite(yaw) && isfinite(pitch);
++	if (valid) {
++		h->invalid_calls = 0;
++		if (!h->have_gaze || fabsf(yaw - h->yaw) > .6f * c->step || fabsf(pitch - h->pitch) > .6f * c->step) {
++			h->yaw = fmaxf(-45.f, fminf(45.f, roundf(yaw / c->step) * c->step));
++			h->pitch = fmaxf(-45.f, fminf(45.f, roundf(pitch / c->step) * c->step));
++			h->have_gaze = true;
++		}
++	} else if (h->have_gaze && ++h->invalid_calls > 30)
++		h->have_gaze = false;
++}
++void
++u_foveation_angular_angles(const struct u_foveation_angular_view *v, float x, float y, float *yaw, float *pitch)
++{
++	float l = tanf(v->left), r = tanf(v->right), d = tanf(v->down), u = tanf(v->up);
++	*yaw = atanf(l + (x + 1.f) * .5f * (r - l)) * deg;
++	*pitch = atanf(d + (y + 1.f) * .5f * (u - d)) * deg;
++}
++static float
++rate(float delta, float core, float edge, float outer)
++{
++	float t = (fabsf(delta) - core) / fmaxf(edge - core, .01f);
++	t = fminf(1.f, fmaxf(0.f, t));
++	t = t * t * (3.f - 2.f * t);
++	return 1.f + (outer - 1.f) * t;
++}
++float
++u_foveation_angular_axis_rate(const struct u_foveation_angular_config *c,
++                              float delta,
++                              float active_core,
++                              float active_edge)
++{
++	if (c->shape == U_FOVEATION_ANGULAR_SMOOTHSTEP)
++		return rate(delta, active_core, active_edge, c->outer);
++	float d = fabsf(delta);
++	if (c->shape == U_FOVEATION_ANGULAR_GAUSSIAN_CORE)
++		d = fmaxf(0.f, d - active_core);
++	float z = d / c->sigma_degrees;
++	float g = expf(-.5f * z * z);
++	if (c->shape == U_FOVEATION_ANGULAR_GAUSSIAN_FLOOR)
++		return c->outer + (1.f - c->outer) * g;
++	return fmaxf(c->outer, g);
++}
++void
++u_foveation_angular_build_recipe(const struct u_foveation_angular_config *c,
++                                 const struct u_foveation_angular_target *t,
++                                 const struct u_foveation_angular_history *h,
++                                 struct u_foveation_angular_recipe *out)
++{
++	/* Preserve the legacy broad safety profile for missing tracked gaze.
++	 * Explicit fixed-mode profiles still use the selected alternative. */
++	struct u_foveation_angular_config fallback;
++	if (c->eye_tracked && !h->have_gaze && c->shape != U_FOVEATION_ANGULAR_SMOOTHSTEP) {
++		fallback = *c;
++		fallback.shape = U_FOVEATION_ANGULAR_SMOOTHSTEP;
++		c = &fallback;
++	}
++	float yaw = h->have_gaze ? h->yaw : 0.f, pitch = h->have_gaze ? h->pitch : 0.f;
++	float core = h->have_gaze ? c->core : 20.f, edge = h->have_gaze ? c->edge : 35.f;
++	for (unsigned i = 0; i < 64; ++i) {
++		float x = (i + .5f) / 64 * t->width, rr = c->outer;
++		for (unsigned k = 0; k < 2; ++k) {
++			const struct u_foveation_angular_view *v = &t->views[k];
++			if (x < v->x || x >= v->x + v->width)
++				continue;
++			float l = tanf(v->left), r = tanf(v->right);
++			float angle = atanf(l + (x - v->x) / v->width * (r - l)) * deg;
++			rr = fmaxf(rr, u_foveation_angular_axis_rate(c, angle - yaw, core, edge));
++		}
++		out->horizontal[i] = rr;
++	}
++	for (unsigned j = 0; j < 32; ++j) {
++		float y = (j + .5f) / 32 * t->height, rr = c->outer;
++		for (unsigned k = 0; k < 2; ++k) {
++			const struct u_foveation_angular_view *v = &t->views[k];
++			if (y < v->y || y >= v->y + v->height)
++				continue;
++			float u = tanf(v->up), d = tanf(v->down);
++			float angle = atanf(u - (y - v->y) / v->height * (u - d)) * deg;
++			rr = fmaxf(rr, u_foveation_angular_axis_rate(c, angle - pitch, core, edge));
++		}
++		out->vertical[j] = rr;
++	}
++}
+diff --git a/src/xrt/auxiliary/foveation/u_foveation_angular.h b/src/xrt/auxiliary/foveation/u_foveation_angular.h
+new file mode 100644
+index 000000000..cc1ae739c
+--- /dev/null
++++ b/src/xrt/auxiliary/foveation/u_foveation_angular.h
+@@ -0,0 +1,79 @@
++// Copyright 2026, Nick Kennedy
++// SPDX-License-Identifier: LGPL-2.1-or-later
++#pragma once
++#include <stdbool.h>
++#include <stdint.h>
++#ifdef __cplusplus
++extern "C" {
++#endif
++#define U_FOVEATION_ANGULAR_COLUMNS 64
++#define U_FOVEATION_ANGULAR_ROWS 32
++enum u_foveation_angular_shape
++{
++	U_FOVEATION_ANGULAR_SMOOTHSTEP = 0,
++	U_FOVEATION_ANGULAR_GAUSSIAN_CLAMPED = 1,
++	U_FOVEATION_ANGULAR_GAUSSIAN_FLOOR = 2,
++	U_FOVEATION_ANGULAR_GAUSSIAN_CORE = 3,
++};
++struct u_foveation_angular_config
++{
++	float outer, core, edge, step;
++	bool eye_tracked;
++	enum u_foveation_angular_shape shape;
++	float sigma_degrees;
++};
++struct u_foveation_angular_view
++{
++	int32_t x, y, width, height;
++	float left, right, up, down;
++};
++struct u_foveation_angular_target
++{
++	uint32_t width, height;
++	struct u_foveation_angular_view views[2];
++};
++struct u_foveation_angular_history
++{
++	float yaw, pitch;
++	uint32_t invalid_calls;
++	bool have_gaze;
++};
++struct u_foveation_angular_recipe
++{
++	float horizontal[64], vertical[32];
++};
++bool
++u_foveation_angular_config_valid(const struct u_foveation_angular_config *c);
++bool
++u_foveation_angular_target_valid(const struct u_foveation_angular_target *t);
++void
++u_foveation_angular_update(const struct u_foveation_angular_config *c,
++                           bool valid,
++                           float yaw,
++                           float pitch,
++                           struct u_foveation_angular_history *h);
++void
++u_foveation_angular_angles(const struct u_foveation_angular_view *v, float x, float y, float *yaw, float *pitch);
++void
++u_foveation_angular_build_recipe(const struct u_foveation_angular_config *c,
++                                 const struct u_foveation_angular_target *t,
++                                 const struct u_foveation_angular_history *h,
++                                 struct u_foveation_angular_recipe *out);
++#ifdef __cplusplus
++}
++#endif
++
++/* Per-axis linear sampling rate. Area density is the product of two axes.
++ * Exposed for analysis/tests; recipe generation remains the rendering path.
++ */
++#ifdef __cplusplus
++extern "C" {
++#endif
++float
++u_foveation_angular_axis_rate(const struct u_foveation_angular_config *c,
++                              float delta,
++                              float active_core,
++                              float active_edge);
++#ifdef __cplusplus
++}
++#endif
+diff --git a/src/xrt/auxiliary/metal/CMakeLists.txt b/src/xrt/auxiliary/metal/CMakeLists.txt
+index d4600e2df..c44b86a3a 100644
+--- a/src/xrt/auxiliary/metal/CMakeLists.txt
++++ b/src/xrt/auxiliary/metal/CMakeLists.txt
+@@ -1,9 +1,9 @@
+ # Copyright 2026, Nick Kennedy
+ # SPDX-License-Identifier: BSL-1.0
+ 
+-add_library(aux_metal_foveation STATIC m_metal_foveation.m)
++add_library(aux_metal_foveation STATIC m_metal_foveation.m m_metal_foveation_angular.m)
+ target_link_libraries(
+ 	aux_metal_foveation
+ 	PUBLIC aux-includes aux_foveation
+-	PRIVATE "-framework Metal"
++	PRIVATE "-framework Metal" "-framework Foundation"
+ 	)
+diff --git a/src/xrt/auxiliary/metal/m_metal_foveation_angular.h b/src/xrt/auxiliary/metal/m_metal_foveation_angular.h
+new file mode 100644
+index 000000000..9f568d467
+--- /dev/null
++++ b/src/xrt/auxiliary/metal/m_metal_foveation_angular.h
+@@ -0,0 +1,31 @@
++// Copyright 2026, Nick Kennedy
++// SPDX-License-Identifier: LGPL-2.1-or-later
++#pragma once
++#include "foveation/u_foveation_angular.h"
++#ifdef __cplusplus
++extern "C" {
++#endif
++struct m_metal_foveation_angular;
++struct m_metal_foveation_angular_result
++{
++	void *map;
++	uint32_t width, height, revision, builds, cache_count;
++	struct u_foveation_angular_history history;
++	struct u_foveation_angular_recipe recipe;
++};
++struct m_metal_foveation_angular *
++m_metal_foveation_angular_create(void *device, const struct u_foveation_angular_config *config);
++void
++m_metal_foveation_angular_destroy(struct m_metal_foveation_angular *cache);
++/* On failure neither history nor the previous borrowed map changes. */
++bool
++m_metal_foveation_angular_lookup(struct m_metal_foveation_angular *cache,
++                                 const struct u_foveation_angular_target *target,
++                                 bool gaze_valid,
++                                 float yaw,
++                                 float pitch,
++                                 bool diagnostics,
++                                 struct m_metal_foveation_angular_result *out);
++#ifdef __cplusplus
++}
++#endif
+diff --git a/src/xrt/auxiliary/metal/m_metal_foveation_angular.m b/src/xrt/auxiliary/metal/m_metal_foveation_angular.m
+new file mode 100644
+index 000000000..7148c46d4
+--- /dev/null
++++ b/src/xrt/auxiliary/metal/m_metal_foveation_angular.m
+@@ -0,0 +1,142 @@
++// Copyright 2026, Nick Kennedy
++// SPDX-License-Identifier: LGPL-2.1-or-later
++#import <Metal/Metal.h>
++#import <Foundation/Foundation.h>
++#include "m_metal_foveation_angular.h"
++#include <pthread.h>
++#include <stdlib.h>
++#include <math.h>
++#include <string.h>
++@interface MonadoFoveationAngularMapEntry : NSObject {
++@public
++	id<MTLRasterizationRateMap> map;
++@public
++	struct u_foveation_angular_recipe recipe;
++}
++@end
++@implementation MonadoFoveationAngularMapEntry
++- (void)dealloc
++{
++	[map release];
++	[super dealloc];
++}
++@end
++struct m_metal_foveation_angular
++{
++	id<MTLDevice> device;
++	NSMutableDictionary *maps;
++	id<MTLRasterizationRateMap> current;
++	pthread_mutex_t mutex;
++	struct u_foveation_angular_config config;
++	struct u_foveation_angular_history history;
++	uint32_t revision, builds;
++};
++struct m_metal_foveation_angular *
++m_metal_foveation_angular_create(void *device, const struct u_foveation_angular_config *config)
++{
++	if (!u_foveation_angular_config_valid(config) ||
++	    ![(id<MTLDevice>)device supportsRasterizationRateMapWithLayerCount:1])
++		return NULL;
++	struct m_metal_foveation_angular *c = calloc(1, sizeof(*c));
++	if (!c)
++		return NULL;
++	c->device = [(id<MTLDevice>)device retain];
++	c->config = *config;
++	c->maps = [[NSMutableDictionary alloc] init];
++	if (!c->maps || pthread_mutex_init(&c->mutex, NULL)) {
++		[c->maps release];
++		[c->device release];
++		free(c);
++		return NULL;
++	}
++	return c;
++}
++void
++m_metal_foveation_angular_destroy(struct m_metal_foveation_angular *c)
++{
++	if (!c)
++		return;
++	[c->current release];
++	[c->maps release];
++	[c->device release];
++	pthread_mutex_destroy(&c->mutex);
++	free(c);
++}
++bool
++m_metal_foveation_angular_lookup(struct m_metal_foveation_angular *c,
++                                 const struct u_foveation_angular_target *t,
++                                 bool valid,
++                                 float yaw,
++                                 float pitch,
++                                 bool diagnostics,
++                                 struct m_metal_foveation_angular_result *out)
++{
++	if (!c || !out || !u_foveation_angular_target_valid(t))
++		return false;
++	pthread_mutex_lock(&c->mutex);
++	@autoreleasepool {
++		struct u_foveation_angular_history h = c->history;
++		u_foveation_angular_update(&c->config, valid, yaw, pitch, &h);
++		/* Full float FOVs prevent the legacy key's vertical-FOV alias. No rate math on hits. */
++		struct
++		{
++			uint32_t width, height;
++			struct u_foveation_angular_view views[2];
++			int32_t yaw, pitch, have;
++		} key;
++		memset(&key, 0, sizeof(key));
++		key.width = t->width;
++		key.height = t->height;
++		memcpy(key.views, t->views, sizeof(key.views));
++		key.yaw = h.have_gaze ? (int32_t)lroundf(h.yaw * 8) : 0;
++		key.pitch = h.have_gaze ? (int32_t)lroundf(h.pitch * 8) : 0;
++		key.have = h.have_gaze;
++		NSData *data = [NSData dataWithBytes:&key length:sizeof(key)];
++		MonadoFoveationAngularMapEntry *entry = [c->maps objectForKey:data];
++		if (!entry) {
++			entry = [[MonadoFoveationAngularMapEntry alloc] init];
++			u_foveation_angular_build_recipe(&c->config, t, &h, &entry->recipe);
++			MTLRasterizationRateLayerDescriptor *layer =
++			    [[MTLRasterizationRateLayerDescriptor alloc] initWithSampleCount:MTLSizeMake(64, 32, 1)];
++			for (unsigned i = 0; i < 64; ++i)
++				layer.horizontal[i] = @(entry->recipe.horizontal[i]);
++			for (unsigned j = 0; j < 32; ++j)
++				layer.vertical[j] = @(entry->recipe.vertical[j]);
++			MTLRasterizationRateMapDescriptor *desc = [MTLRasterizationRateMapDescriptor
++			    rasterizationRateMapDescriptorWithScreenSize:MTLSizeMake(t->width, t->height, 1)
++			                                           layer:layer];
++			entry->map = [c->device newRasterizationRateMapWithDescriptor:desc];
++			[layer release];
++			if (!entry->map) {
++				[entry release];
++				pthread_mutex_unlock(&c->mutex);
++				return false;
++			}
++			if (c->maps.count >= 256)
++				[c->maps removeAllObjects];
++			[c->maps setObject:entry forKey:data];
++			[entry release];
++			++c->builds;
++		}
++		if (c->current != entry->map) {
++			[entry->map retain];
++			[c->current release];
++			c->current = entry->map;
++			++c->revision;
++		}
++		c->history = h;
++		MTLSize size = [c->current physicalSizeForLayer:0];
++		out->map = (void *)c->current;
++		out->width = (uint32_t)size.width;
++		out->height = (uint32_t)size.height;
++		out->revision = c->revision;
++		if (diagnostics) {
++			out->history = h;
++			out->builds = c->builds;
++			out->cache_count = (uint32_t)c->maps.count;
++			out->recipe = entry->recipe;
++		}
++	}
++	pthread_mutex_unlock(&c->mutex);
++	return true;
++}
+diff --git a/src/xrt/compositor/client/comp_metal_client.m b/src/xrt/compositor/client/comp_metal_client.m
+index 8080aba26..7404d39f9 100644
+--- a/src/xrt/compositor/client/comp_metal_client.m
++++ b/src/xrt/compositor/client/comp_metal_client.m
+@@ -423,6 +423,20 @@
+ 	return comp_metal_foveation_cache_get_packed(&sc->foveation, views, view_count, array_layer, out_state);
+ }
+ 
++static xrt_result_t
++client_metal_swapchain_lookup_packed_foveation_state(struct xrt_swapchain_metal *xscm,
++                                                     const struct xrt_metal_foveation_view_layout *views,
++                                                     uint32_t view_count,
++                                                     uint32_t array_layer,
++                                                     uint32_t width,
++                                                     uint32_t height,
++                                                     struct xrt_metal_foveation_state *out_state)
++{
++	struct client_metal_swapchain *sc = (struct client_metal_swapchain *)xscm;
++	return comp_metal_foveation_cache_lookup_extent(&sc->foveation, views, view_count, array_layer, width, height,
++	                                                out_state);
++}
++
+ static xrt_result_t
+ client_metal_swapchain_get_image_foveation_state(struct xrt_swapchain_metal *xscm,
+                                                  uint32_t image_index,
+@@ -683,6 +697,7 @@
+ 	    XRT_FOVEATION_CAPABILITY_FIXED | XRT_FOVEATION_CAPABILITY_DYNAMIC | XRT_FOVEATION_CAPABILITY_EYE_TRACKED;
+ 	sc->base.get_foveation_metal_state = client_metal_swapchain_get_foveation_state;
+ 	sc->base.get_foveation_metal_packed_state = client_metal_swapchain_get_packed_foveation_state;
++	sc->base.lookup_foveation_metal_packed_state = client_metal_swapchain_lookup_packed_foveation_state;
+ 	sc->base.get_foveation_metal_image_state = client_metal_swapchain_get_image_foveation_state;
+ 	sc->base.base.reference.count = 1;
+ 	sc->base.base.image_count = xscn->base.image_count;
+diff --git a/src/xrt/compositor/client/comp_metal_direct_swapchain.m b/src/xrt/compositor/client/comp_metal_direct_swapchain.m
+index b1f88b7e7..4708ff067 100644
+--- a/src/xrt/compositor/client/comp_metal_direct_swapchain.m
++++ b/src/xrt/compositor/client/comp_metal_direct_swapchain.m
+@@ -174,6 +174,20 @@
+ 	return comp_metal_foveation_cache_get_packed(&sc->foveation, views, view_count, array_layer, out_state);
+ }
+ 
++static xrt_result_t
++metal_direct_swapchain_lookup_packed_foveation_state(struct xrt_swapchain_metal *xscm,
++                                                     const struct xrt_metal_foveation_view_layout *views,
++                                                     uint32_t view_count,
++                                                     uint32_t array_layer,
++                                                     uint32_t width,
++                                                     uint32_t height,
++                                                     struct xrt_metal_foveation_state *out_state)
++{
++	struct metal_direct_swapchain *sc = (struct metal_direct_swapchain *)xscm;
++	return comp_metal_foveation_cache_lookup_extent(&sc->foveation, views, view_count, array_layer, width, height,
++	                                                out_state);
++}
++
+ static xrt_result_t
+ metal_direct_swapchain_get_image_foveation_state(struct xrt_swapchain_metal *xscm,
+                                                  uint32_t image_index,
+@@ -405,6 +419,7 @@
+ 	    XRT_FOVEATION_CAPABILITY_FIXED | XRT_FOVEATION_CAPABILITY_DYNAMIC | XRT_FOVEATION_CAPABILITY_EYE_TRACKED;
+ 	sc->base.get_foveation_metal_state = metal_direct_swapchain_get_foveation_state;
+ 	sc->base.get_foveation_metal_packed_state = metal_direct_swapchain_get_packed_foveation_state;
++	sc->base.lookup_foveation_metal_packed_state = metal_direct_swapchain_lookup_packed_foveation_state;
+ 	sc->base.get_foveation_metal_image_state = metal_direct_swapchain_get_image_foveation_state;
+ 	sc->base.base.reference.count = 1;
+ 	sc->base.base.image_count = xsccp.image_count;
+diff --git a/src/xrt/compositor/client/comp_metal_foveation_cache.h b/src/xrt/compositor/client/comp_metal_foveation_cache.h
+index 854a8bc23..2fc08897e 100644
+--- a/src/xrt/compositor/client/comp_metal_foveation_cache.h
++++ b/src/xrt/compositor/client/comp_metal_foveation_cache.h
+@@ -20,12 +20,13 @@ extern "C" {
+ /*!
+  * Per-swapchain Metal foveation map cache.
+  *
+- * Entries are immutable once built and reference counted. Three kinds of
++ * Entries are immutable once built and reference counted. Four kinds of
+  * owner hold references:
+  *
+  * - the lookup list, which only contains entries for the current revision;
+  * - the per-array-layer selection, which is exactly the map most recently
+- *   returned to the application for that layer;
++ *   returned by a selecting query for that layer;
++ * - the independent per-array-layer borrow returned by non-selecting lookups;
+  * - the per-(image, array layer) binding, which is the selection that was in
+  *   effect when that image was successfully released.
+  *
+@@ -52,6 +53,9 @@ struct comp_metal_foveation_cache
+ 	//! [array_size] entries most recently returned to the application.
+ 	void **selected;
+ 
++	//! Independent per-layer lifetime for non-selecting map lookups.
++	void **borrowed;
++
+ 	//! [image_count * array_size] entries bound on image release.
+ 	void **image_entries;
+ 
+@@ -100,6 +104,29 @@ comp_metal_foveation_cache_get_packed(struct comp_metal_foveation_cache *cache,
+                                       uint32_t array_layer,
+                                       struct xrt_metal_foveation_state *out_state);
+ 
++/*!
++ * Borrow a packed map without changing the compositor selection. The most
++ * recent successful lookup for a layer owns its result until the next
++ * successful lookup for that layer or swapchain destruction. Failed lookups
++ * preserve both the existing borrowed map and the compositor selection.
++ */
++xrt_result_t
++comp_metal_foveation_cache_lookup_packed(struct comp_metal_foveation_cache *cache,
++                                         const struct xrt_metal_foveation_view_layout *views,
++                                         uint32_t view_count,
++                                         uint32_t array_layer,
++                                         struct xrt_metal_foveation_state *out_state);
++
++//! Non-selecting lookup at an intermediate target extent (1..16384 per axis).
++xrt_result_t
++comp_metal_foveation_cache_lookup_extent(struct comp_metal_foveation_cache *cache,
++                                         const struct xrt_metal_foveation_view_layout *views,
++                                         uint32_t view_count,
++                                         uint32_t array_layer,
++                                         uint32_t width,
++                                         uint32_t height,
++                                         struct xrt_metal_foveation_state *out_state);
++
+ /*!
+  * Bind the current selection of every array layer to @p image_index. Call
+  * after the image has been successfully released to the compositor.
+diff --git a/src/xrt/compositor/client/comp_metal_foveation_cache.m b/src/xrt/compositor/client/comp_metal_foveation_cache.m
+index 3d6a7cbcc..db06d12d3 100644
+--- a/src/xrt/compositor/client/comp_metal_foveation_cache.m
++++ b/src/xrt/compositor/client/comp_metal_foveation_cache.m
+@@ -23,6 +23,7 @@
+ 	uint32_t view_index;
+ 	bool packed;
+ 	uint32_t packed_view_count;
++	uint32_t target_width, target_height;
+ 	struct xrt_metal_foveation_view_layout packed_views[XRT_MAX_VIEWS];
+ 	struct m_metal_foveation_map map;
+ 	//! Lookup-list link, only meaningful while the list holds a reference.
+@@ -249,9 +250,12 @@
+ static bool
+ same_packed_layout(const struct comp_metal_foveation_cache_entry *entry,
+                    const struct xrt_metal_foveation_view_layout *views,
+-                   uint32_t view_count)
++                   uint32_t view_count,
++                   uint32_t width,
++                   uint32_t height)
+ {
+-	return entry->packed && entry->packed_view_count == view_count &&
++	return entry->target_width == width && entry->target_height == height && entry->packed &&
++	       entry->packed_view_count == view_count &&
+ 	       memcmp(entry->packed_views, views, view_count * sizeof(*views)) == 0;
+ }
+ 
+@@ -308,9 +312,12 @@
+ 	cache->image_count = image_count;
+ 	cache->revision = 1;
+ 	cache->selected = calloc(array_size, sizeof(void *));
++	cache->borrowed = calloc(array_size, sizeof(void *));
+ 	cache->image_entries = calloc((size_t)image_count * array_size, sizeof(void *));
+-	if (cache->selected == NULL || cache->image_entries == NULL || os_mutex_init(&cache->mutex) != 0) {
++	if (cache->selected == NULL || cache->borrowed == NULL || cache->image_entries == NULL ||
++	    os_mutex_init(&cache->mutex) != 0) {
+ 		free(cache->selected);
++		free(cache->borrowed);
+ 		free(cache->image_entries);
+ 		memset(cache, 0, sizeof(*cache));
+ 		return false;
+@@ -330,10 +337,15 @@
+ 	os_mutex_lock(&cache->mutex);
+ 	clear_image_bindings(cache);
+ 	clear_selections(cache);
++	for (uint32_t layer = 0; layer < cache->array_size; ++layer) {
++		slot_assign(cache, &cache->borrowed[layer], NULL);
++	}
+ 	clear_lookup_entries(cache);
+ 	assert(cache->live_entry_count == 0);
+ 	free(cache->image_entries);
+ 	free(cache->selected);
++	free(cache->borrowed);
++	cache->borrowed = NULL;
+ 	cache->image_entries = NULL;
+ 	cache->selected = NULL;
+ 	void *device = cache->metal_device;
+@@ -437,15 +449,44 @@
+ 	return XRT_SUCCESS;
+ }
+ 
+-xrt_result_t
+-comp_metal_foveation_cache_get_packed(struct comp_metal_foveation_cache *cache,
+-                                      const struct xrt_metal_foveation_view_layout *views,
+-                                      uint32_t view_count,
+-                                      uint32_t array_layer,
+-                                      struct xrt_metal_foveation_state *out_state)
++static void
++query_entry(struct comp_metal_foveation_cache *cache,
++            uint32_t layer,
++            struct comp_metal_foveation_cache_entry *entry,
++            struct xrt_metal_foveation_state *out_state,
++            bool select)
++{
++	if (select) {
++		select_entry(cache, layer, entry, out_state);
++		return;
++	}
++	slot_assign(cache, &cache->borrowed[layer], entry);
++	if (entry != NULL) {
++		fill_native_state(entry, out_state);
++	} else {
++		fill_disabled_state(cache, out_state);
++	}
++}
++
++static xrt_result_t
++query_failure(struct comp_metal_foveation_cache *cache, uint32_t layer, xrt_result_t result, bool select)
++{
++	return select ? select_failure(cache, layer, result) : result;
++}
++
++static xrt_result_t
++cache_get_packed(struct comp_metal_foveation_cache *cache,
++                 const struct xrt_metal_foveation_view_layout *views,
++                 uint32_t view_count,
++                 uint32_t array_layer,
++                 struct xrt_metal_foveation_state *out_state,
++                 bool select,
++                 uint32_t width,
++                 uint32_t height)
+ {
+ 	if (cache == NULL || cache->metal_device == NULL || views == NULL || out_state == NULL || view_count == 0 ||
+-	    view_count > XRT_MAX_VIEWS || array_layer >= cache->array_size) {
++	    view_count > XRT_MAX_VIEWS || array_layer >= cache->array_size || width == 0 || height == 0 ||
++	    width > 16384 || height > 16384) {
+ 		return XRT_ERROR_INVALID_ARGUMENT;
+ 	}
+ 
+@@ -453,7 +494,9 @@
+ 	const uint32_t revision = cache->revision;
+ 	const struct xrt_foveation_state state = cache->state;
+ 	if (!state.enabled) {
+-		select_entry(cache, array_layer, NULL, out_state);
++		query_entry(cache, array_layer, NULL, out_state, select);
++		out_state->physical_width = width;
++		out_state->physical_height = height;
+ 		os_mutex_unlock(&cache->mutex);
+ 		return XRT_SUCCESS;
+ 	}
+@@ -463,9 +506,9 @@
+ 		if (layout->view_index >= state.view_count || !state.views[layout->view_index].center_valid ||
+ 		    layout->width == 0 || layout->height == 0 || layout->offset_x < 0 || layout->offset_y < 0 ||
+ 		    (layout->flags & ~XRT_METAL_FOVEATION_VIEW_VERTICAL_FLIP) != 0 ||
+-		    (uint64_t)layout->offset_x + layout->width > cache->logical_width ||
+-		    (uint64_t)layout->offset_y + layout->height > cache->logical_height) {
+-			xrt_result_t xret = select_failure(cache, array_layer, XRT_ERROR_INVALID_ARGUMENT);
++		    (uint64_t)layout->offset_x + layout->width > width ||
++		    (uint64_t)layout->offset_y + layout->height > height) {
++			xrt_result_t xret = query_failure(cache, array_layer, XRT_ERROR_INVALID_ARGUMENT, select);
+ 			os_mutex_unlock(&cache->mutex);
+ 			return xret;
+ 		}
+@@ -473,8 +516,8 @@
+ 
+ 	for (struct comp_metal_foveation_cache_entry *entry = (struct comp_metal_foveation_cache_entry *)cache->entries;
+ 	     entry != NULL; entry = entry->next) {
+-		if (same_packed_layout(entry, views, view_count)) {
+-			select_entry(cache, array_layer, entry, out_state);
++		if (same_packed_layout(entry, views, view_count, width, height)) {
++			query_entry(cache, array_layer, entry, out_state, select);
+ 			os_mutex_unlock(&cache->mutex);
+ 			return XRT_SUCCESS;
+ 		}
+@@ -493,43 +536,76 @@
+ 			// The view's top is stored at the bottom of its rectangle.
+ 			local_v = 1.0f - local_v;
+ 		}
+-		const float target_u =
+-		    ((float)layout->offset_x + local_u * (float)layout->width) / (float)cache->logical_width;
+-		const float target_v =
+-		    ((float)layout->offset_y + local_v * (float)layout->height) / (float)cache->logical_height;
++		const float target_u = ((float)layout->offset_x + local_u * (float)layout->width) / (float)width;
++		const float target_v = ((float)layout->offset_y + local_v * (float)layout->height) / (float)height;
+ 		zones_x[i] = (uint32_t)fminf((float)(M_METAL_FOVEATION_ZONE_COUNT - 1),
+ 		                             floorf(clampf01(target_u) * (float)M_METAL_FOVEATION_ZONE_COUNT));
+ 		zones_y[i] = (uint32_t)fminf((float)(M_METAL_FOVEATION_ZONE_COUNT - 1),
+ 		                             floorf(clampf01(target_v) * (float)M_METAL_FOVEATION_ZONE_COUNT));
+-		scales_x[i] = (float)layout->width / (float)cache->logical_width;
+-		scales_y[i] = (float)layout->height / (float)cache->logical_height;
++		scales_x[i] = (float)layout->width / (float)width;
++		scales_y[i] = (float)layout->height / (float)height;
+ 	}
+ 
+ 	const struct u_foveation_profile profile = profile_from_state(&state);
+ 	struct comp_metal_foveation_cache_entry *entry = entry_alloc(cache);
+ 	if (entry == NULL) {
+-		xrt_result_t xret = select_failure(cache, array_layer, XRT_ERROR_ALLOCATION);
++		xrt_result_t xret = query_failure(cache, array_layer, XRT_ERROR_ALLOCATION, select);
+ 		os_mutex_unlock(&cache->mutex);
+ 		return xret;
+ 	}
+-	if (!m_metal_foveation_map_build_for_zones(cache->metal_device, cache->logical_width, cache->logical_height,
+-	                                           zones_x, zones_y, scales_x, scales_y, view_count, &profile,
+-	                                           &entry->map)) {
++	if (!m_metal_foveation_map_build_for_zones(cache->metal_device, width, height, zones_x, zones_y, scales_x,
++	                                           scales_y, view_count, &profile, &entry->map)) {
+ 		entry_free_unbuilt(cache, entry);
+-		xrt_result_t xret = select_failure(cache, array_layer, XRT_ERROR_NOT_IMPLEMENTED);
++		xrt_result_t xret = query_failure(cache, array_layer, XRT_ERROR_NOT_IMPLEMENTED, select);
+ 		os_mutex_unlock(&cache->mutex);
+ 		return xret;
+ 	}
+ 	entry->revision = revision;
+ 	entry->packed = true;
++	entry->target_width = width;
++	entry->target_height = height;
+ 	entry->packed_view_count = view_count;
+ 	memcpy(entry->packed_views, views, view_count * sizeof(*views));
+ 	lookup_insert(cache, entry);
+-	select_entry(cache, array_layer, entry, out_state);
++	query_entry(cache, array_layer, entry, out_state, select);
+ 	os_mutex_unlock(&cache->mutex);
+ 	return XRT_SUCCESS;
+ }
+ 
++xrt_result_t
++comp_metal_foveation_cache_get_packed(struct comp_metal_foveation_cache *cache,
++                                      const struct xrt_metal_foveation_view_layout *views,
++                                      uint32_t view_count,
++                                      uint32_t array_layer,
++                                      struct xrt_metal_foveation_state *out_state)
++{
++	return cache_get_packed(cache, views, view_count, array_layer, out_state, true,
++	                        cache ? cache->logical_width : 0, cache ? cache->logical_height : 0);
++}
++
++xrt_result_t
++comp_metal_foveation_cache_lookup_packed(struct comp_metal_foveation_cache *cache,
++                                         const struct xrt_metal_foveation_view_layout *views,
++                                         uint32_t view_count,
++                                         uint32_t array_layer,
++                                         struct xrt_metal_foveation_state *out_state)
++{
++	return cache_get_packed(cache, views, view_count, array_layer, out_state, false,
++	                        cache ? cache->logical_width : 0, cache ? cache->logical_height : 0);
++}
++
++xrt_result_t
++comp_metal_foveation_cache_lookup_extent(struct comp_metal_foveation_cache *cache,
++                                         const struct xrt_metal_foveation_view_layout *views,
++                                         uint32_t view_count,
++                                         uint32_t array_layer,
++                                         uint32_t width,
++                                         uint32_t height,
++                                         struct xrt_metal_foveation_state *out_state)
++{
++	return cache_get_packed(cache, views, view_count, array_layer, out_state, false, width, height);
++}
++
+ xrt_result_t
+ comp_metal_foveation_cache_bind_released_image(struct comp_metal_foveation_cache *cache, uint32_t image_index)
+ {
+diff --git a/src/xrt/compositor/client/comp_metal_service_swapchain.m b/src/xrt/compositor/client/comp_metal_service_swapchain.m
+index 48e682f91..b7f926223 100644
+--- a/src/xrt/compositor/client/comp_metal_service_swapchain.m
++++ b/src/xrt/compositor/client/comp_metal_service_swapchain.m
+@@ -212,6 +212,20 @@
+ 	return comp_metal_foveation_cache_get_packed(&sc->foveation, views, view_count, array_layer, out_state);
+ }
+ 
++static xrt_result_t
++metal_service_swapchain_lookup_packed_foveation_state(struct xrt_swapchain_metal *xscm,
++                                                      const struct xrt_metal_foveation_view_layout *views,
++                                                      uint32_t view_count,
++                                                      uint32_t array_layer,
++                                                      uint32_t width,
++                                                      uint32_t height,
++                                                      struct xrt_metal_foveation_state *out_state)
++{
++	struct metal_service_swapchain *sc = (struct metal_service_swapchain *)xscm;
++	return comp_metal_foveation_cache_lookup_extent(&sc->foveation, views, view_count, array_layer, width, height,
++	                                                out_state);
++}
++
+ static xrt_result_t
+ metal_service_swapchain_get_image_foveation_state(struct xrt_swapchain_metal *xscm,
+                                                   uint32_t image_index,
+@@ -446,6 +460,7 @@
+ 	    XRT_FOVEATION_CAPABILITY_FIXED | XRT_FOVEATION_CAPABILITY_DYNAMIC | XRT_FOVEATION_CAPABILITY_EYE_TRACKED;
+ 	sc->base.get_foveation_metal_state = metal_service_swapchain_get_foveation_state;
+ 	sc->base.get_foveation_metal_packed_state = metal_service_swapchain_get_packed_foveation_state;
++	sc->base.lookup_foveation_metal_packed_state = metal_service_swapchain_lookup_packed_foveation_state;
+ 	sc->base.get_foveation_metal_image_state = metal_service_swapchain_get_image_foveation_state;
+ 	sc->base.base.reference.count = 1;
+ 	sc->base.base.image_count = image_count;
+@@ -640,6 +655,7 @@
+ 	    XRT_FOVEATION_CAPABILITY_FIXED | XRT_FOVEATION_CAPABILITY_DYNAMIC | XRT_FOVEATION_CAPABILITY_EYE_TRACKED;
+ 	sc->base.get_foveation_metal_state = metal_service_swapchain_get_foveation_state;
+ 	sc->base.get_foveation_metal_packed_state = metal_service_swapchain_get_packed_foveation_state;
++	sc->base.lookup_foveation_metal_packed_state = metal_service_swapchain_lookup_packed_foveation_state;
+ 	sc->base.get_foveation_metal_image_state = metal_service_swapchain_get_image_foveation_state;
+ 	sc->base.base.reference.count = 1;
+ 	sc->base.base.image_count = xsccp.image_count;
+diff --git a/src/xrt/drivers/simulated/simulated_hmd.c b/src/xrt/drivers/simulated/simulated_hmd.c
+index 2baa33c85..edb4a79b9 100644
+--- a/src/xrt/drivers/simulated/simulated_hmd.c
++++ b/src/xrt/drivers/simulated/simulated_hmd.c
+@@ -68,6 +68,8 @@ simulated_hmd(struct xrt_device *xdev)
+ }
+ 
+ DEBUG_GET_ONCE_LOG_OPTION(simulated_log, "SIMULATED_LOG", U_LOGGING_WARN)
++DEBUG_GET_ONCE_BOOL_OPTION(simulated_eye_gaze, "XRT_SIMULATED_EYE_GAZE", false)
++DEBUG_GET_ONCE_BOOL_OPTION(simulated_eye_gaze_loss, "XRT_SIMULATED_EYE_GAZE_LOSS", false)
+ DEBUG_GET_ONCE_NUM_OPTION(view_count, "SIMULATED_VIEW_COUNT", 2)
+ // Whole (side-by-side) display size, for GPU-load tests at a real headset's pixel count.
+ DEBUG_GET_ONCE_NUM_OPTION(display_width, "SIMULATED_DISPLAY_WIDTH", 1280)
+@@ -97,6 +99,27 @@ simulated_hmd_get_tracked_pose(struct xrt_device *xdev,
+ {
+ 	struct simulated_hmd *hmd = simulated_hmd(xdev);
+ 
++	if (name == XRT_INPUT_GENERIC_EYE_GAZE_POSE && hmd->base.supported.eye_gaze) {
++		xrt_result_t result =
++		    simulated_hmd_get_tracked_pose(xdev, XRT_INPUT_GENERIC_HEAD_POSE, at_timestamp_ns, out_relation);
++		const double t = time_ns_to_s(at_timestamp_ns - hmd->created_ns);
++		// Optional desktop regression: repeat 300 ms of invalid gaze each
++		// second. Head tracking stays valid; only the synthetic eye relation
++		// loses validity. The runtime owns its fallback/recovery policy.
++		if (debug_get_bool_option_simulated_eye_gaze_loss() && fmod(t, 1.0) >= 0.35 && fmod(t, 1.0) < 0.65) {
++			out_relation->relation_flags = 0;
++			return result;
++		}
++		const struct xrt_vec3 up = {0, 1, 0}, right = {1, 0, 0};
++		struct xrt_quat yaw, pitch;
++		struct xrt_pose gaze = XRT_POSE_IDENTITY;
++		math_quat_from_angle_vector(sin(t * 2.0) * 0.35, &up, &yaw);
++		math_quat_from_angle_vector(sin(t * 1.3) * 0.20, &right, &pitch);
++		math_quat_rotate(&yaw, &pitch, &gaze.orientation);
++		struct xrt_pose head = out_relation->pose;
++		math_pose_transform(&head, &gaze, &out_relation->pose);
++		return result;
++	}
+ 	if (name != XRT_INPUT_GENERIC_HEAD_POSE) {
+ 		U_LOG_XDEV_UNSUPPORTED_INPUT(&hmd->base, hmd->log_level, name);
+ 		return XRT_ERROR_INPUT_UNSUPPORTED;
+@@ -170,6 +193,23 @@ simulated_hmd_set_passthrough_sinks(struct xrt_device *xdev, struct xrt_frame_si
+ 	return XRT_SUCCESS;
+ }
+ 
++static xrt_result_t
++simulated_eye_feature(struct xrt_device *xdev, enum xrt_device_feature_type type)
++{
++	return xdev->supported.eye_gaze && type == XRT_DEVICE_FEATURE_EYE_TRACKING ? XRT_SUCCESS
++	                                                                           : XRT_ERROR_FEATURE_NOT_SUPPORTED;
++}
++
++static xrt_result_t
++simulated_update_inputs(struct xrt_device *xdev)
++{
++	if (xdev->supported.eye_gaze) {
++		xdev->inputs[1].active = true;
++		xdev->inputs[1].timestamp = os_monotonic_get_ns();
++	}
++	return XRT_SUCCESS;
++}
++
+ static xrt_result_t
+ simulated_ref_space_usage(struct xrt_device *xdev,
+                           enum xrt_reference_space_type type,
+@@ -215,8 +255,9 @@ simulated_hmd_create(enum simulated_movement movement, const struct xrt_pose *ce
+ {
+ 	enum u_device_alloc_flags flags =
+ 	    (enum u_device_alloc_flags)(U_DEVICE_ALLOC_HMD | U_DEVICE_ALLOC_TRACKING_NONE);
+-	struct simulated_hmd *hmd = U_DEVICE_ALLOCATE(struct simulated_hmd, flags, 1, 0);
+-	hmd->base.update_inputs = u_device_noop_update_inputs;
++	struct simulated_hmd *hmd =
++	    U_DEVICE_ALLOCATE(struct simulated_hmd, flags, debug_get_bool_option_simulated_eye_gaze() ? 2 : 1, 0);
++	hmd->base.update_inputs = simulated_update_inputs;
+ 	hmd->base.get_tracked_pose = simulated_hmd_get_tracked_pose;
+ 	hmd->base.get_view_poses = u_device_get_view_poses;
+ 	hmd->base.get_visibility_mask = u_device_get_visibility_mask;
+@@ -242,6 +283,13 @@ simulated_hmd_create(enum simulated_movement movement, const struct xrt_pose *ce
+ 
+ 	// Setup input.
+ 	hmd->base.inputs[0].name = XRT_INPUT_GENERIC_HEAD_POSE;
++	if (debug_get_bool_option_simulated_eye_gaze()) {
++		hmd->base.supported.eye_gaze = true;
++		hmd->base.inputs[1].name = XRT_INPUT_GENERIC_EYE_GAZE_POSE;
++		hmd->base.inputs[1].active = true;
++		hmd->base.begin_feature = simulated_eye_feature;
++		hmd->base.end_feature = simulated_eye_feature;
++	}
+ 
+ 	// Setup info.
+ 	bool ret = true;
+diff --git a/src/xrt/include/xrt/xrt_compositor.h b/src/xrt/include/xrt/xrt_compositor.h
+index aca6177b8..708d58834 100644
+--- a/src/xrt/include/xrt/xrt_compositor.h
++++ b/src/xrt/include/xrt/xrt_compositor.h
+@@ -2216,6 +2216,15 @@ struct xrt_swapchain_metal
+ 	                                                 uint32_t array_layer,
+ 	                                                 struct xrt_metal_foveation_state *out_state);
+ 
++	//! Borrow a packed map without changing any released-image selection.
++	xrt_result_t (*lookup_foveation_metal_packed_state)(struct xrt_swapchain_metal *xscm,
++	                                                    const struct xrt_metal_foveation_view_layout *views,
++	                                                    uint32_t view_count,
++	                                                    uint32_t array_layer,
++	                                                    uint32_t width,
++	                                                    uint32_t height,
++	                                                    struct xrt_metal_foveation_state *out_state);
++
+ 	/*!
+ 	 * Return the map that was bound to image_index/array_layer when that
+ 	 * image was last successfully released. The compositor uses this to
+@@ -2281,6 +2290,22 @@ xrt_swapchain_metal_get_packed_foveation_state(struct xrt_swapchain_metal *xscm,
+ 	return xscm->get_foveation_metal_packed_state(xscm, views, view_count, array_layer, out_state);
+ }
+ 
++static inline xrt_result_t
++xrt_swapchain_metal_lookup_packed_foveation_state(struct xrt_swapchain_metal *xscm,
++                                                  const struct xrt_metal_foveation_view_layout *views,
++                                                  uint32_t view_count,
++                                                  uint32_t array_layer,
++                                                  uint32_t width,
++                                                  uint32_t height,
++                                                  struct xrt_metal_foveation_state *out_state)
++{
++	if (xscm->lookup_foveation_metal_packed_state == NULL) {
++		return XRT_ERROR_NOT_IMPLEMENTED;
++	}
++	return xscm->lookup_foveation_metal_packed_state(xscm, views, view_count, array_layer, width, height,
++	                                                 out_state);
++}
++
+ static inline xrt_result_t
+ xrt_swapchain_metal_get_image_foveation_state(struct xrt_swapchain_metal *xscm,
+                                               uint32_t image_index,
+diff --git a/src/xrt/state_trackers/oxr/CMakeLists.txt b/src/xrt/state_trackers/oxr/CMakeLists.txt
+index 3cde25f2a..c0eb8908b 100644
+--- a/src/xrt/state_trackers/oxr/CMakeLists.txt
++++ b/src/xrt/state_trackers/oxr/CMakeLists.txt
+@@ -133,7 +133,7 @@ endif()
+ 
+ if(APPLE)
+ 	target_sources(st_oxr PRIVATE oxr_metal.m oxr_session_gfx_metal.c oxr_swapchain_metal.c)
+-	target_link_libraries(st_oxr PRIVATE "-framework Metal")
++	target_link_libraries(st_oxr PRIVATE "-framework Metal" aux_metal_foveation)
+ endif()
+ 
+ if(XRT_HAVE_OPENGL OR XRT_HAVE_OPENGLES)
+diff --git a/src/xrt/state_trackers/oxr/oxr_api_foveation.c b/src/xrt/state_trackers/oxr/oxr_api_foveation.c
+index f1a0c51b0..1103e0a67 100644
+--- a/src/xrt/state_trackers/oxr/oxr_api_foveation.c
++++ b/src/xrt/state_trackers/oxr/oxr_api_foveation.c
+@@ -18,6 +18,10 @@
+ #include "os/os_time.h"
+ 
+ #include <stdlib.h>
++#include <string.h>
++#ifdef OXR_HAVE_MNDX_foveation_metal
++#include "metal/m_metal_foveation_angular.h"
++#endif
+ 
+ 
+ #if defined(OXR_HAVE_FB_foveation) || defined(OXR_HAVE_META_foveation_eye_tracked)
+@@ -112,16 +116,13 @@ eye_tracking_release(struct oxr_session *sess)
+ }
+ 
+ static bool
+-sample_eye_tracked_centres(struct oxr_session *sess, struct xrt_foveation_state *state)
++sample_eye_tracked_centres(struct oxr_session *sess,
++                           const struct xrt_fov *fovs,
++                           uint32_t view_count,
++                           struct xrt_foveation_state *state)
+ {
+-	if (sess == NULL || state == NULL || sess->eye_tracked_foveation.gaze_space == NULL ||
+-	    sess->sys->xso->semantic.view == NULL) {
+-		return false;
+-	}
+-
+-	struct xrt_fov fovs[XRT_MAX_VIEWS] = {0};
+-	uint32_t view_count = 0;
+-	if (!get_current_view_fovs(sess, fovs, &view_count)) {
++	if (sess == NULL || state == NULL || fovs == NULL || view_count == 0 ||
++	    sess->eye_tracked_foveation.gaze_space == NULL || sess->sys->xso->semantic.view == NULL) {
+ 		return false;
+ 	}
+ 
+@@ -191,6 +192,13 @@ oxr_foveation_profile_destroy(struct oxr_logger *log, struct oxr_handle_base *hb
+ 		}
+ 	}
+ 
++#ifdef OXR_HAVE_MNDX_foveation_metal
++	m_metal_foveation_angular_destroy(profile->angular);
++#ifdef OXR_HAVE_META_foveation_eye_tracked
++	if (profile->angular_eye_acquired)
++		eye_tracking_release(profile->sess);
++#endif
++#endif
+ 	free(profile);
+ 	return XR_SUCCESS;
+ }
+@@ -232,6 +240,60 @@ oxr_xrCreateFoveationProfileFB(XrSession session,
+ 	OXR_VERIFY_ARG_NOT_NULL(&log, profile);
+ 
+ 	struct oxr_instance *inst = sess->sys->inst;
++#ifdef OXR_HAVE_MNDX_foveation_metal
++	const XrBaseInStructure *chain = createInfo->next;
++	for (const XrBaseInStructure *p = chain; p; p = p->next) {
++		if (p->type == XR_TYPE_FOVEATION_METAL_ANGULAR_SHAPE_CREATE_INFO_MNDX &&
++		    (chain->type != XR_TYPE_FOVEATION_METAL_ANGULAR_PROFILE_CREATE_INFO_MNDX || p != chain->next))
++			return oxr_error(&log, XR_ERROR_VALIDATION_FAILURE, "Shape requires an angular profile");
++		if (p->type == XR_TYPE_FOVEATION_METAL_ANGULAR_PROFILE_CREATE_INFO_MNDX && p != chain)
++			return oxr_error(&log, XR_ERROR_VALIDATION_FAILURE,
++			                 "Angular profile must be the sole policy chain");
++	}
++	if (chain && chain->type == XR_TYPE_FOVEATION_METAL_ANGULAR_PROFILE_CREATE_INFO_MNDX) {
++		const XrFoveationMetalAngularProfileCreateInfoMNDX *a = (const void *)chain;
++		if (!inst->extensions.MNDX_foveation_metal || a->eyeTracked > XR_TRUE) {
++			return oxr_error(&log, XR_ERROR_VALIDATION_FAILURE,
++			                 "Invalid angular profile chain or extension not enabled");
++		}
++		if (!sess->sys->suggested_metal_device || !sess->compositor ||
++		    sess->gfx_ext != OXR_SESSION_GRAPHICS_EXT_METAL) {
++			return oxr_error(&log, XR_ERROR_FEATURE_UNSUPPORTED, "Angular maps require a Metal session");
++		}
++		if (a->eyeTracked) {
++#ifdef OXR_HAVE_META_foveation_eye_tracked
++			if (!inst->extensions.META_foveation_eye_tracked)
++#endif
++				return oxr_error(&log, XR_ERROR_FEATURE_UNSUPPORTED,
++				                 "Angular gaze requires META_foveation_eye_tracked");
++		}
++		struct u_foveation_angular_config config = {a->peripheralRate, a->coreAngleDegrees,
++		                                            a->transitionAngleDegrees, a->gazeStepDegrees,
++		                                            a->eyeTracked != XR_FALSE};
++		if (a->next) {
++			const XrFoveationMetalAngularShapeCreateInfoMNDX *shape = a->next;
++			if (shape->type != XR_TYPE_FOVEATION_METAL_ANGULAR_SHAPE_CREATE_INFO_MNDX || shape->next)
++				return oxr_error(&log, XR_ERROR_VALIDATION_FAILURE, "Invalid angular shape chain");
++			config.shape = (enum u_foveation_angular_shape)shape->shape;
++			config.sigma_degrees = shape->sigmaDegrees;
++		}
++		if (!u_foveation_angular_config_valid(&config))
++			return XR_ERROR_VALIDATION_FAILURE;
++		struct oxr_foveation_profile *fp = NULL;
++		OXR_ALLOCATE_HANDLE_OR_RETURN(&log, fp, OXR_XR_DEBUG_FOVEATION_PROFILE, oxr_foveation_profile_destroy,
++		                              &sess->handle);
++		fp->sess = sess;
++		fp->angular = m_metal_foveation_angular_create(sess->sys->suggested_metal_device, &config);
++		if (!fp->angular) {
++			oxr_handle_destroy(&log, &fp->handle);
++			return XR_ERROR_FEATURE_UNSUPPORTED;
++		}
++		fp->angular_eye_tracked = config.eye_tracked;
++		*profile = oxr_foveation_profile_to_openxr(fp);
++		return oxr_session_success_result(sess);
++	}
++#endif
++
+ 	struct u_foveation_request request = {0};
+ 	enum oxr_foveation_parse_result parsed =
+ 	    oxr_foveation_request_from_fb(createInfo,
+@@ -311,6 +373,11 @@ oxr_xrUpdateSwapchainFB(XrSwapchain swapchain, const XrSwapchainStateBaseHeaderF
+ 			                 "Foveation profile belongs to a different session");
+ 		}
+ 
++#ifdef OXR_HAVE_MNDX_foveation_metal
++		if (fp->angular)
++			return oxr_error(&log, XR_ERROR_FEATURE_UNSUPPORTED, "Angular profiles are non-selecting only");
++#endif
++
+ #ifdef OXR_HAVE_META_foveation_eye_tracked
+ 		const bool old_eye_tracked =
+ 		    sc->has_foveation_state && sc->foveation_request.enabled && sc->foveation_request.eye_tracked;
+@@ -375,7 +442,9 @@ oxr_xrUpdateSwapchainFB(XrSwapchain swapchain, const XrSwapchainStateBaseHeaderF
+ 
+ #ifdef OXR_HAVE_META_foveation_eye_tracked
+ 			if (xrt_state.eye_tracked) {
+-				gaze_valid = sample_eye_tracked_centres(sc->sess, &xrt_state);
++				// Reuse the FOVs already queried for this update. On an IPC
++				// client, querying them again would repeat a service round trip.
++				gaze_valid = sample_eye_tracked_centres(sc->sess, fovs, view_count, &xrt_state);
+ 				if (!gaze_valid && !oxr_foveation_resolve_fixed_centres(fovs, view_count, &xrt_state)) {
+ 					if (acquired_eye_tracking) {
+ 						eye_tracking_release(sc->sess);
+@@ -504,17 +573,21 @@ oxr_xrGetFoveationEyeTrackedStateMETA(XrSession session, XrFoveationEyeTrackedSt
+ 
+ 
+ #ifdef OXR_HAVE_MNDX_foveation_metal
+-XRAPI_ATTR XrResult XRAPI_CALL
+-oxr_xrGetFoveationMetalStateMNDX(XrSwapchain swapchain,
+-                                 uint32_t viewIndex,
+-                                 uint32_t arrayLayer,
+-                                 XrFoveationMetalStateMNDX *state)
++static XrResult
++foveation_metal_state(XrSwapchain swapchain,
++                      uint32_t viewIndex,
++                      uint32_t arrayLayer,
++                      XrFoveationMetalStateMNDX *state,
++                      bool select,
++                      uint32_t width,
++                      uint32_t height)
+ {
+ 	OXR_TRACE_MARKER();
+ 
+ 	struct oxr_swapchain *sc;
+ 	struct oxr_logger log;
+-	OXR_VERIFY_SWAPCHAIN_AND_INIT_LOG(&log, swapchain, sc, "xrGetFoveationMetalStateMNDX");
++	OXR_VERIFY_SWAPCHAIN_AND_INIT_LOG(&log, swapchain, sc,
++	                                  select ? "xrGetFoveationMetalStateMNDX" : "xrLookupFoveationMetalStateMNDX");
+ 	OXR_VERIFY_SESSION_NOT_LOST(&log, sc->sess);
+ 	OXR_VERIFY_ARG_TYPE_AND_NOT_NULL(&log, state, XR_TYPE_FOVEATION_METAL_STATE_MNDX);
+ 
+@@ -527,6 +600,14 @@ oxr_xrGetFoveationMetalStateMNDX(XrSwapchain swapchain,
+ 		                 arrayLayer, sc->array_layer_count);
+ 	}
+ 
++	if (select || (width == 0 && height == 0)) {
++		width = sc->width;
++		height = sc->height;
++	}
++	if (width == 0 || height == 0 || width > 16384 || height > 16384) {
++		return oxr_error(&log, XR_ERROR_VALIDATION_FAILURE, "Invalid Metal lookup target extent");
++	}
++
+ 	struct xrt_device *head = GET_STATIC_XDEV_BY_ROLE(sc->sess->sys, head);
+ 	if (head == NULL || head->hmd == NULL || viewIndex >= head->hmd->view_count) {
+ 		return oxr_error(&log, XR_ERROR_VALIDATION_FAILURE, "viewIndex %u is not valid for this system",
+@@ -573,8 +654,8 @@ oxr_xrGetFoveationMetalStateMNDX(XrSwapchain swapchain,
+ 			if (view->viewIndex >= head->hmd->view_count || view->imageRect.offset.x < 0 ||
+ 			    view->imageRect.offset.y < 0 || view->imageRect.extent.width <= 0 ||
+ 			    view->imageRect.extent.height <= 0 ||
+-			    (uint64_t)view->imageRect.offset.x + (uint32_t)view->imageRect.extent.width > sc->width ||
+-			    (uint64_t)view->imageRect.offset.y + (uint32_t)view->imageRect.extent.height > sc->height) {
++			    (uint64_t)view->imageRect.offset.x + (uint32_t)view->imageRect.extent.width > width ||
++			    (uint64_t)view->imageRect.offset.y + (uint32_t)view->imageRect.extent.height > height) {
+ 				return oxr_error(&log, XR_ERROR_VALIDATION_FAILURE,
+ 				                 "Invalid packed Metal foveation view %u", i);
+ 			}
+@@ -587,10 +668,23 @@ oxr_xrGetFoveationMetalStateMNDX(XrSwapchain swapchain,
+ 			    .flags = layout_flags,
+ 			};
+ 		}
+-		xret = xrt_swapchain_metal_get_packed_foveation_state(xscm, layouts, packed->viewCount, arrayLayer,
+-		                                                      &native);
+-	} else {
++		if (select) {
++			xret = xrt_swapchain_metal_get_packed_foveation_state(xscm, layouts, packed->viewCount,
++			                                                      arrayLayer, &native);
++		} else {
++			xret = xrt_swapchain_metal_lookup_packed_foveation_state(xscm, layouts, packed->viewCount,
++			                                                         arrayLayer, width, height, &native);
++		}
++	} else if (select) {
+ 		xret = xrt_swapchain_metal_get_foveation_state(xscm, viewIndex, arrayLayer, &native);
++	} else {
++		const struct xrt_metal_foveation_view_layout layout = {
++		    .view_index = viewIndex,
++		    .width = width,
++		    .height = height,
++		};
++		xret = xrt_swapchain_metal_lookup_packed_foveation_state(xscm, &layout, 1, arrayLayer, width, height,
++		                                                         &native);
+ 	}
+ 	if (xret == XRT_ERROR_NOT_IMPLEMENTED) {
+ 		return oxr_error(&log, XR_ERROR_FEATURE_UNSUPPORTED,
+@@ -622,4 +716,113 @@ oxr_xrGetFoveationMetalStateMNDX(XrSwapchain swapchain,
+ 	}
+ 	return oxr_session_success_result(sc->sess);
+ }
++XRAPI_ATTR XrResult XRAPI_CALL
++oxr_xrGetFoveationMetalStateMNDX(XrSwapchain swapchain,
++                                 uint32_t viewIndex,
++                                 uint32_t arrayLayer,
++                                 XrFoveationMetalStateMNDX *state)
++{
++	return foveation_metal_state(swapchain, viewIndex, arrayLayer, state, true, 0, 0);
++}
++
++XRAPI_ATTR XrResult XRAPI_CALL
++oxr_xrLookupFoveationMetalStateMNDX(XrSwapchain swapchain,
++                                    uint32_t viewIndex,
++                                    uint32_t arrayLayer,
++                                    XrFoveationMetalStateMNDX *state)
++{
++	return foveation_metal_state(swapchain, viewIndex, arrayLayer, state, false, 0, 0);
++}
++XRAPI_ATTR XrResult XRAPI_CALL
++oxr_xrLookupFoveationMetalStateForExtentMNDX(XrSwapchain swapchain,
++                                             uint32_t viewIndex,
++                                             uint32_t arrayLayer,
++                                             uint32_t width,
++                                             uint32_t height,
++                                             XrFoveationMetalStateMNDX *state)
++{
++	if (width == 0 || height == 0) {
++		return XR_ERROR_VALIDATION_FAILURE;
++	}
++	return foveation_metal_state(swapchain, viewIndex, arrayLayer, state, false, width, height);
++}
+ #endif // OXR_HAVE_MNDX_foveation_metal
++
++#ifdef OXR_HAVE_MNDX_foveation_metal
++XRAPI_ATTR XrResult XRAPI_CALL
++oxr_xrLookupFoveationMetalAngularStateMNDX(XrFoveationProfileFB profile,
++                                           const XrFoveationMetalAngularLookupInfoMNDX *info,
++                                           XrFoveationMetalStateMNDX *state)
++{
++	struct oxr_foveation_profile *fp;
++	struct oxr_logger log;
++	OXR_VERIFY_FOVEATION_PROFILE_AND_INIT_LOG(&log, profile, fp, "xrLookupFoveationMetalAngularStateMNDX");
++	OXR_VERIFY_SESSION_NOT_LOST(&log, fp->sess);
++	OXR_VERIFY_ARG_TYPE_AND_NOT_NULL(&log, info, XR_TYPE_FOVEATION_METAL_ANGULAR_LOOKUP_INFO_MNDX);
++	OXR_VERIFY_ARG_TYPE_AND_NOT_NULL(&log, state, XR_TYPE_FOVEATION_METAL_STATE_MNDX);
++	if (!fp->sess->sys->inst->extensions.MNDX_foveation_metal || !fp->angular)
++		return XR_ERROR_FEATURE_UNSUPPORTED;
++	if (info->next || info->referenceViewIndex >= 2)
++		return XR_ERROR_VALIDATION_FAILURE;
++	XrFoveationMetalAngularDiagnosticsMNDX *diag = state->next;
++	if (diag && (diag->type != XR_TYPE_FOVEATION_METAL_ANGULAR_DIAGNOSTICS_MNDX || diag->next))
++		return XR_ERROR_VALIDATION_FAILURE;
++	struct u_foveation_angular_target target = {.width = info->width, .height = info->height};
++	for (unsigned i = 0; i < 2; ++i) {
++		const XrFoveationMetalAngularViewMNDX *v = &info->views[i];
++		target.views[i] = (struct u_foveation_angular_view){v->imageRect.offset.x,
++		                                                    v->imageRect.offset.y,
++		                                                    v->imageRect.extent.width,
++		                                                    v->imageRect.extent.height,
++		                                                    v->fov.angleLeft,
++		                                                    v->fov.angleRight,
++		                                                    v->fov.angleUp,
++		                                                    v->fov.angleDown};
++	}
++	if (!u_foveation_angular_target_valid(&target))
++		return XR_ERROR_VALIDATION_FAILURE;
++	bool valid = false;
++	float yaw = 0, pitch = 0;
++#ifdef OXR_HAVE_META_foveation_eye_tracked
++	if (fp->angular_eye_tracked) {
++		struct xrt_device *eyes = GET_STATIC_XDEV_BY_ROLE(fp->sess->sys, eyes);
++		if (!fp->angular_eye_acquired && eyes && eyes->supported.eye_gaze) {
++			XrResult ret = eye_tracking_acquire(&log, fp->sess);
++			if (XR_FAILED(ret))
++				return ret;
++			fp->angular_eye_acquired = true;
++		}
++		struct xrt_fov fovs[XRT_MAX_VIEWS] = {0};
++		uint32_t count = 0;
++		struct xrt_foveation_state gaze = {0};
++		if (fp->angular_eye_acquired && get_current_view_fovs(fp->sess, fovs, &count) &&
++		    info->referenceViewIndex < count) {
++			valid = sample_eye_tracked_centres(fp->sess, fovs, count, &gaze);
++			if (valid) {
++				const struct xrt_vec2 *center = &gaze.views[info->referenceViewIndex].center;
++				u_foveation_angular_angles(&target.views[0], center->x, center->y, &yaw, &pitch);
++			}
++		}
++	}
++#endif
++	struct m_metal_foveation_angular_result result = {0};
++	if (!m_metal_foveation_angular_lookup(fp->angular, &target, valid, yaw, pitch, diag != NULL, &result))
++		return XR_ERROR_RUNTIME_FAILURE;
++	state->foveationEnabled = XR_TRUE;
++	state->rasterizationRateMap = result.map;
++	state->physicalWidth = result.width;
++	state->physicalHeight = result.height;
++	state->revision = result.revision;
++	if (diag) {
++		diag->gazeValid = valid;
++		diag->hasGaze = result.history.have_gaze;
++		diag->yawDegrees = result.history.have_gaze ? result.history.yaw : 0;
++		diag->pitchDegrees = result.history.have_gaze ? result.history.pitch : 0;
++		diag->buildCount = result.builds;
++		diag->cacheCount = result.cache_count;
++		memcpy(diag->horizontalSampleRates, result.recipe.horizontal, sizeof(diag->horizontalSampleRates));
++		memcpy(diag->verticalSampleRates, result.recipe.vertical, sizeof(diag->verticalSampleRates));
++	}
++	return oxr_session_success_result(fp->sess);
++}
++#endif
+diff --git a/src/xrt/state_trackers/oxr/oxr_api_funcs.h b/src/xrt/state_trackers/oxr/oxr_api_funcs.h
+index 5f442636d..48796630a 100644
+--- a/src/xrt/state_trackers/oxr/oxr_api_funcs.h
++++ b/src/xrt/state_trackers/oxr/oxr_api_funcs.h
+@@ -452,6 +452,24 @@ oxr_xrGetFoveationMetalStateMNDX(XrSwapchain swapchain,
+                                  uint32_t viewIndex,
+                                  uint32_t arrayLayer,
+                                  XrFoveationMetalStateMNDX *state);
++
++XRAPI_ATTR XrResult XRAPI_CALL
++oxr_xrLookupFoveationMetalStateMNDX(XrSwapchain swapchain,
++                                    uint32_t viewIndex,
++                                    uint32_t arrayLayer,
++                                    XrFoveationMetalStateMNDX *state);
++
++XRAPI_ATTR XrResult XRAPI_CALL
++oxr_xrLookupFoveationMetalStateForExtentMNDX(XrSwapchain swapchain,
++                                             uint32_t viewIndex,
++                                             uint32_t arrayLayer,
++                                             uint32_t width,
++                                             uint32_t height,
++                                             XrFoveationMetalStateMNDX *state);
++XRAPI_ATTR XrResult XRAPI_CALL
++oxr_xrLookupFoveationMetalAngularStateMNDX(XrFoveationProfileFB profile,
++                                           const XrFoveationMetalAngularLookupInfoMNDX *info,
++                                           XrFoveationMetalStateMNDX *state);
+ #endif
+ 
+ #ifdef OXR_HAVE_FB_foveation
+diff --git a/src/xrt/state_trackers/oxr/oxr_api_negotiate.c b/src/xrt/state_trackers/oxr/oxr_api_negotiate.c
+index cb66aacb9..01ad0670e 100644
+--- a/src/xrt/state_trackers/oxr/oxr_api_negotiate.c
++++ b/src/xrt/state_trackers/oxr/oxr_api_negotiate.c
+@@ -306,6 +306,9 @@ handle_non_null(struct oxr_instance *inst, struct oxr_logger *log, const char *n
+ 
+ #ifdef OXR_HAVE_MNDX_foveation_metal
+ 	ENTRY_IF_EXT(xrGetFoveationMetalStateMNDX, MNDX_foveation_metal);
++	ENTRY_IF_EXT(xrLookupFoveationMetalStateMNDX, MNDX_foveation_metal);
++	ENTRY_IF_EXT(xrLookupFoveationMetalStateForExtentMNDX, MNDX_foveation_metal);
++	ENTRY_IF_EXT(xrLookupFoveationMetalAngularStateMNDX, MNDX_foveation_metal);
+ #endif
+ 
+ #ifdef OXR_HAVE_FB_passthrough
+diff --git a/src/xrt/state_trackers/oxr/oxr_objects.h b/src/xrt/state_trackers/oxr/oxr_objects.h
+index 74d891994..56296fe6a 100644
+--- a/src/xrt/state_trackers/oxr/oxr_objects.h
++++ b/src/xrt/state_trackers/oxr/oxr_objects.h
+@@ -1465,6 +1465,7 @@ struct oxr_session
+ 		 * XR_EXT_eye_gaze_interaction and is never exposed as an action/space.
+ 		 */
+ 		struct xrt_space *gaze_space;
++		//! Swapchain policies plus borrowed angular-profile gaze owners.
+ 		uint32_t active_swapchain_count;
+ 		bool feature_acquired;
+ 
+@@ -2092,6 +2093,11 @@ struct oxr_foveation_profile
+ 	struct oxr_handle_base handle;
+ 	struct oxr_session *sess;
+ 	struct u_foveation_request request;
++#ifdef OXR_HAVE_MNDX_foveation_metal
++	struct m_metal_foveation_angular *angular;
++	bool angular_eye_tracked;
++	bool angular_eye_acquired;
++#endif
+ };
+ 
+ static inline XrFoveationProfileFB
+diff --git a/src/xrt/targets/common/target_builder_simulated.c b/src/xrt/targets/common/target_builder_simulated.c
+index 8a6769cf7..5073968e5 100644
+--- a/src/xrt/targets/common/target_builder_simulated.c
++++ b/src/xrt/targets/common/target_builder_simulated.c
+@@ -134,6 +134,7 @@ simulated_open_system_impl(struct xrt_builder *xb,
+ 
+ 	// Assign to role(s).
+ 	tbo->head = head;
++	tbo->eyes = head->supported.eye_gaze ? head : NULL;
+ 	tbo->left = left;
+ 	tbo->right = right;
+ 
+diff --git a/tests/CMakeLists.txt b/tests/CMakeLists.txt
+index eb09a4436..2274dd286 100644
+--- a/tests/CMakeLists.txt
++++ b/tests/CMakeLists.txt
+@@ -16,6 +16,7 @@ set(tests
+     tests_floor_calibration
+     tests_generic_callbacks
+     tests_foveation
++    tests_foveation_angular
+     tests_glue_device
+     tests_glue_frameserver
+     tests_glue_traits
+@@ -138,6 +139,7 @@ endif()
+ target_link_libraries(tests_cxx_wrappers PRIVATE xrt-interfaces)
+ target_link_libraries(tests_glue_device PRIVATE xrt-interfaces aux_glue)
+ target_link_libraries(tests_foveation PRIVATE aux_foveation)
++target_link_libraries(tests_foveation_angular PRIVATE aux_foveation)
+ target_link_libraries(tests_glue_frameserver PRIVATE xrt-interfaces aux_glue)
+ target_link_libraries(tests_glue_traits PRIVATE xrt-interfaces aux_glue)
+ target_link_libraries(tests_history_buf PRIVATE aux_math)
+@@ -724,3 +726,10 @@ if(UNIX AND XRT_FEATURE_OPENXR AND TARGET ipc_server AND TARGET target_instance)
+ 	add_test(NAME tests_io_cache_ipc COMMAND tests_io_cache_ipc)
+ 	set_tests_properties(tests_io_cache_ipc PROPERTIES TIMEOUT 30)
+ endif()
++
++if(APPLE)
++ add_executable(tests_metal_foveation_angular tests_metal_foveation_angular.mm)
++ target_compile_features(tests_metal_foveation_angular PRIVATE cxx_std_17)
++ target_link_libraries(tests_metal_foveation_angular PRIVATE aux_metal_foveation xrt-external-openxr xrt-external-catch2 "-framework Metal")
++ add_test(NAME tests_metal_foveation_angular COMMAND tests_metal_foveation_angular)
++endif()
+diff --git a/tests/legacy_angular_map.inc b/tests/legacy_angular_map.inc
+new file mode 100644
+index 000000000..6bb197ac8
+--- /dev/null
++++ b/tests/legacy_angular_map.inc
+@@ -0,0 +1,64 @@
++// Copyright 2026, Nick Kennedy
++// SPDX-License-Identifier: LGPL-2.1-or-later
++// Frozen graphics_native.m gaze_build/gaze_rate from macOS-wine-xr 5c52ef88.
++// Keep independent of the implementation under test.
++static struct
++{
++	float outer;
++} gaze;
++static u_foveation_angular_recipe legacy_recipe;
++struct mw_gaze_foveation_params
++{
++	uint32_t width, height;
++	XrRect2Di rects[2];
++	XrFovf fovs[2];
++};
++static float
++gaze_rate(float delta, float core, float edge, float outer)
++{
++	float t = (fabsf(delta) - core) / fmaxf(edge - core, .01f);
++	t = fminf(1.f, fmaxf(0.f, t));
++	t = t * t * (3.f - 2.f * t);
++	return 1.f + (outer - 1.f) * t;
++}
++static id<MTLRasterizationRateMap>
++legacy_build(
++    id<MTLDevice> device, const struct mw_gaze_foveation_params *p, float yaw, float pitch, float core, float edge)
++{
++	const unsigned columns = 64, rows = 32;
++	const float deg = 57.29577951308232f;
++	MTLRasterizationRateLayerDescriptor *layer =
++	    [[MTLRasterizationRateLayerDescriptor alloc] initWithSampleCount:MTLSizeMake(columns, rows, 1)];
++	for (unsigned i = 0; i < columns; ++i) {
++		float x = (i + .5f) / columns * p->width, rate = gaze.outer;
++		for (unsigned v = 0; v < 2; ++v) {
++			const XrRect2Di *r = &p->rects[v];
++			if (x < r->offset.x || x >= r->offset.x + r->extent.width)
++				continue;
++			float l = tanf(p->fovs[v].angleLeft), rt = tanf(p->fovs[v].angleRight);
++			float angle = atanf(l + (x - r->offset.x) / r->extent.width * (rt - l)) * deg;
++			rate = fmaxf(rate, gaze_rate(angle - yaw, core, edge, gaze.outer));
++		}
++		layer.horizontal[i] = @(rate);
++		legacy_recipe.horizontal[i] = rate;
++	}
++	for (unsigned j = 0; j < rows; ++j) {
++		float y = (j + .5f) / rows * p->height, rate = gaze.outer;
++		for (unsigned v = 0; v < 2; ++v) {
++			const XrRect2Di *r = &p->rects[v];
++			if (y < r->offset.y || y >= r->offset.y + r->extent.height)
++				continue;
++			float u = tanf(p->fovs[v].angleUp), d = tanf(p->fovs[v].angleDown);
++			float angle = atanf(u - (y - r->offset.y) / r->extent.height * (u - d)) * deg;
++			rate = fmaxf(rate, gaze_rate(angle - pitch, core, edge, gaze.outer));
++		}
++		layer.vertical[j] = @(rate);
++		legacy_recipe.vertical[j] = rate;
++	}
++	MTLRasterizationRateMapDescriptor *desc = [MTLRasterizationRateMapDescriptor
++	    rasterizationRateMapDescriptorWithScreenSize:MTLSizeMake(p->width, p->height, 1)
++	                                           layer:layer];
++	id<MTLRasterizationRateMap> map = [device newRasterizationRateMapWithDescriptor:desc];
++	[layer release];
++	return map;
++}
+diff --git a/tests/tests_foveation_angular.cpp b/tests/tests_foveation_angular.cpp
+new file mode 100644
+index 000000000..e0a95e4cc
+--- /dev/null
++++ b/tests/tests_foveation_angular.cpp
+@@ -0,0 +1,109 @@
++// Copyright 2026, Nick Kennedy
++// SPDX-License-Identifier: LGPL-2.1-or-later
++#include "foveation/u_foveation_angular.h"
++#include "catch_amalgamated.hpp"
++#include <cmath>
++#include <cstring>
++TEST_CASE("Angular gaze preserves quantization, hysteresis, hold and fallback", "[foveation][angular]")
++{
++	u_foveation_angular_config c = {.3f, 12.f, 27.f, 2.f, true, U_FOVEATION_ANGULAR_SMOOTHSTEP, 0};
++	u_foveation_angular_history h = {};
++	REQUIRE(u_foveation_angular_config_valid(&c));
++	u_foveation_angular_update(&c, true, 10.1f, -4.1f, &h);
++	REQUIRE(h.have_gaze);
++	REQUIRE(h.yaw == 10);
++	REQUIRE(h.pitch == -4);
++	u_foveation_angular_update(&c, true, 11.f, -4.f, &h);
++	REQUIRE(h.yaw == 10);
++	u_foveation_angular_update(&c, true, 11.3f, -4.f, &h);
++	REQUIRE(h.yaw == 12);
++	for (unsigned i = 0; i < 30; ++i) {
++		u_foveation_angular_update(&c, false, 0, 0, &h);
++		REQUIRE(h.have_gaze);
++	}
++	u_foveation_angular_update(&c, false, 0, 0, &h);
++	REQUIRE_FALSE(h.have_gaze);
++	u_foveation_angular_update(&c, true, 60, -60, &h);
++	REQUIRE(h.yaw == 45);
++	REQUIRE(h.pitch == -45);
++	u_foveation_angular_update(&c, true, NAN, NAN, &h);
++	REQUIRE(h.invalid_calls == 1);
++	c.eye_tracked = false;
++	h = {};
++	u_foveation_angular_update(&c, true, 10, 10, &h);
++	REQUIRE_FALSE(h.have_gaze);
++}
++TEST_CASE("Angular targets reject invalid geometry and FOVs", "[foveation][angular]")
++{
++	u_foveation_angular_target t = {
++	    1024, 512, {{0, 0, 512, 512, -.9f, .8f, .85f, -.8f}, {512, 0, 512, 512, -.8f, .9f, .85f, -.8f}}};
++	REQUIRE(u_foveation_angular_target_valid(&t));
++	t.views[1].x = INT32_MAX;
++	REQUIRE_FALSE(u_foveation_angular_target_valid(&t));
++	t.views[1].x = 512;
++	t.views[0].up = NAN;
++	REQUIRE_FALSE(u_foveation_angular_target_valid(&t));
++	t.views[0].up = 1.58f;
++	REQUIRE_FALSE(u_foveation_angular_target_valid(&t));
++	u_foveation_angular_config c = {.3f, 12, 27, 2, true, U_FOVEATION_ANGULAR_SMOOTHSTEP, 0};
++	c.outer = NAN;
++	REQUIRE_FALSE(u_foveation_angular_config_valid(&c));
++	c.outer = .3f;
++	c.step = 0;
++	REQUIRE_FALSE(u_foveation_angular_config_valid(&c));
++}
++
++TEST_CASE("Gaussian alternatives preserve linear-rate bounds and separable identity", "[foveation][angular]")
++{
++	struct u_foveation_angular_config c = {.3f, 12, 27, 2, true, U_FOVEATION_ANGULAR_GAUSSIAN_CLAMPED, 15};
++	REQUIRE(u_foveation_angular_config_valid(&c));
++	for (int shape = 1; shape <= 3; ++shape) {
++		c.shape = (enum u_foveation_angular_shape)shape;
++		float last = 1;
++		for (unsigned angle = 0; angle <= 90; ++angle) {
++			float a = u_foveation_angular_axis_rate(&c, float(angle), 20, 35);
++			REQUIRE(a >= .3f);
++			REQUIRE(a <= 1);
++			REQUIRE(a <= last);
++			REQUIRE(a == u_foveation_angular_axis_rate(&c, -float(angle), 20, 35));
++			last = a;
++		}
++		REQUIRE(u_foveation_angular_axis_rate(&c, 0, 20, 35) == 1);
++	}
++	c.shape = U_FOVEATION_ANGULAR_GAUSSIAN_CLAMPED;
++	float x = u_foveation_angular_axis_rate(&c, 8, 20, 35), y = u_foveation_angular_axis_rate(&c, 12, 20, 35);
++	REQUIRE(x * y == Catch::Approx(std::exp(-.5f * (8 * 8 + 12 * 12) / (15 * 15))));
++	c.shape = U_FOVEATION_ANGULAR_GAUSSIAN_CORE;
++	REQUIRE(u_foveation_angular_axis_rate(&c, 20, 20, 35) == 1);
++	REQUIRE(u_foveation_angular_axis_rate(&c, 21, 20, 35) < 1);
++	c.sigma_degrees = 0;
++	REQUIRE_FALSE(u_foveation_angular_config_valid(&c));
++	c.sigma_degrees = NAN;
++	REQUIRE_FALSE(u_foveation_angular_config_valid(&c));
++	c.sigma_degrees = 181;
++	REQUIRE_FALSE(u_foveation_angular_config_valid(&c));
++	c.shape = (enum u_foveation_angular_shape)99;
++	REQUIRE_FALSE(u_foveation_angular_config_valid(&c));
++	c.shape = U_FOVEATION_ANGULAR_SMOOTHSTEP;
++	c.sigma_degrees = 0;
++	REQUIRE(u_foveation_angular_config_valid(&c));
++}
++
++TEST_CASE("Tracked alternatives preserve the broad legacy loss fallback", "[foveation][angular]")
++{
++	struct u_foveation_angular_target t = {
++	    1024, 512, {{0, 0, 512, 512, -.9f, .8f, .85f, -.8f}, {512, 0, 512, 512, -.8f, .9f, .85f, -.8f}}};
++	struct u_foveation_angular_config c = {.3f, 12, 27, 2, true, U_FOVEATION_ANGULAR_SMOOTHSTEP, 20};
++	struct u_foveation_angular_history h = {};
++	struct u_foveation_angular_recipe legacy = {}, alternative = {};
++	u_foveation_angular_build_recipe(&c, &t, &h, &legacy);
++	for (int shape = 1; shape <= 3; ++shape) {
++		c.shape = (enum u_foveation_angular_shape)shape;
++		u_foveation_angular_build_recipe(&c, &t, &h, &alternative);
++		REQUIRE(std::memcmp(&legacy, &alternative, sizeof(legacy)) == 0);
++		c.eye_tracked = false;
++		u_foveation_angular_build_recipe(&c, &t, &h, &alternative);
++		REQUIRE(std::memcmp(&legacy, &alternative, sizeof(legacy)) != 0);
++		c.eye_tracked = true;
++	}
++}
+diff --git a/tests/tests_metal_foveation_angular.mm b/tests/tests_metal_foveation_angular.mm
+new file mode 100644
+index 000000000..1a6488537
+--- /dev/null
++++ b/tests/tests_metal_foveation_angular.mm
+@@ -0,0 +1,117 @@
++// Copyright 2026, Nick Kennedy
++// SPDX-License-Identifier: LGPL-2.1-or-later
++#import <Metal/Metal.h>
++#include <openxr/openxr.h>
++#include "metal/m_metal_foveation_angular.h"
++#include "catch_amalgamated.hpp"
++#include <cmath>
++#include <cstring>
++#include "legacy_angular_map.inc"
++TEST_CASE("Angular runtime maps match legacy descriptors and coordinates", "[foveation][angular][metal]")
++{
++	id<MTLDevice> device = MTLCreateSystemDefaultDevice();
++	if (!device || ![device supportsRasterizationRateMapWithLayerCount:1]) {
++		[device release];
++		SKIP("Metal rate-map device required");
++	}
++	@autoreleasepool {
++		u_foveation_angular_config c = {.3f, 12, 27, 2, true, U_FOVEATION_ANGULAR_SMOOTHSTEP, 0};
++		gaze.outer = c.outer;
++		auto *cache = m_metal_foveation_angular_create((void *)device, &c);
++		REQUIRE(cache);
++		u_foveation_angular_target t = {
++		    1024, 512, {{0, 0, 512, 512, -.9f, .8f, .85f, -.8f}, {512, 0, 512, 512, -.8f, .9f, .85f, -.8f}}};
++		m_metal_foveation_angular_result out = {};
++		const auto initial = t;
++		for (unsigned k = 0; k < 80; ++k) {
++			if (k == 20) {
++				t.width = 768;
++				t.height = 384;
++				for (unsigned i = 0; i < 2; ++i) {
++					t.views[i].x = i * 384;
++					t.views[i].width = 384;
++					t.views[i].height = 384;
++				}
++			}
++			if (k == 40) {
++				t = initial;
++				for (unsigned i = 0; i < 2; ++i) {
++					t.views[i].x = 0;
++					t.views[i].width = 1024;
++				}
++				t.views[0].up = .7f;
++			}
++			if (k == 60)
++				t = initial;
++
++			bool valid = k < 40 || k > 70;
++			float yaw = std::round(20 * std::sin(k * .17f) / 2) * 2,
++			      pitch = std::round(12 * std::cos(k * .13f) / 2) * 2;
++			REQUIRE(m_metal_foveation_angular_lookup(cache, &t, valid, yaw, pitch, true, &out));
++			mw_gaze_foveation_params p = {};
++			p.width = t.width;
++			p.height = t.height;
++			for (unsigned i = 0; i < 2; ++i) {
++				auto &v = t.views[i];
++				p.rects[i] = {{v.x, v.y}, {v.width, v.height}};
++				p.fovs[i] = {v.left, v.right, v.up, v.down};
++			}
++			auto h = out.history;
++			id<MTLRasterizationRateMap> legacy =
++			    legacy_build(device, &p, h.have_gaze ? h.yaw : 0, h.have_gaze ? h.pitch : 0,
++			                 h.have_gaze ? 12 : 20, h.have_gaze ? 27 : 35);
++			REQUIRE(legacy);
++			REQUIRE(std::memcmp(&legacy_recipe, &out.recipe, sizeof(legacy_recipe)) == 0);
++			id<MTLRasterizationRateMap> actual = (id<MTLRasterizationRateMap>)out.map;
++			auto a = [actual physicalSizeForLayer:0], b = [legacy physicalSizeForLayer:0];
++			REQUIRE(a.width == b.width);
++			REQUIRE(a.height == b.height);
++			for (unsigned y = 0; y < 17; ++y)
++				for (unsigned x = 0; x < 33; ++x) {
++					MTLCoordinate2D q = {(float)x / 32 * t.width, (float)y / 16 * t.height};
++					auto u = [actual mapScreenToPhysicalCoordinates:q forLayer:0],
++					     v = [legacy mapScreenToPhysicalCoordinates:q forLayer:0];
++					REQUIRE(u.x == v.x);
++					REQUIRE(u.y == v.y);
++				}
++			[legacy release];
++		}
++		// A-B-A reuses the exact native object; full vertical FOV changes get a fresh map.
++		t.width = 1100;
++		REQUIRE(m_metal_foveation_angular_lookup(cache, &t, true, 0, 0, true, &out));
++		void *first = out.map;
++		uint32_t built = out.builds;
++		REQUIRE(m_metal_foveation_angular_lookup(cache, &t, true, 20, 10, true, &out));
++		REQUIRE(m_metal_foveation_angular_lookup(cache, &t, true, 0, 0, true, &out));
++		REQUIRE(out.map == first);
++		REQUIRE(out.builds == built + 1);
++		t.views[0].up -= .05f;
++		REQUIRE(m_metal_foveation_angular_lookup(cache, &t, true, 0, 0, true, &out));
++		REQUIRE(out.map != first);
++		// Failure preserves borrow and history; caller retains snapshots across eviction.
++		id<MTLRasterizationRateMap> held = [(id<MTLRasterizationRateMap>)out.map retain];
++		auto before = out;
++		t.width = 0;
++		REQUIRE_FALSE(m_metal_foveation_angular_lookup(cache, &t, true, 40, 40, true, &out));
++		REQUIRE(out.map == before.map);
++		t.width = 1024;
++		m_metal_foveation_angular_destroy(cache);
++		REQUIRE(held.screenSize.width == 1100);
++		cache = m_metal_foveation_angular_create((void *)device, &c);
++		REQUIRE(cache);
++		for (unsigned i = 0; i < 256; ++i) {
++			t.width = 1024 + i;
++			REQUIRE(m_metal_foveation_angular_lookup(cache, &t, false, 0, 0, true, &out));
++			REQUIRE(out.cache_count == i + 1);
++			REQUIRE(out.builds == i + 1);
++		}
++		t.width = 1280;
++		REQUIRE(m_metal_foveation_angular_lookup(cache, &t, false, 0, 0, true, &out));
++		REQUIRE(out.cache_count == 1);
++		REQUIRE(out.builds == 257);
++		m_metal_foveation_angular_destroy(cache);
++		REQUIRE(held.screenSize.width == 1100);
++		[held release];
++	}
++	[device release];
++}
+diff --git a/tests/tests_metal_foveation_cache.mm b/tests/tests_metal_foveation_cache.mm
+index 03479ebe3..c43364f3a 100644
+--- a/tests/tests_metal_foveation_cache.mm
++++ b/tests/tests_metal_foveation_cache.mm
+@@ -327,6 +327,7 @@
+ 	CHECK(same_map(submitted(cache, 1, 1), right));
+ 
+ 	comp_metal_foveation_cache_destroy(&cache);
++	CHECK(cache.live_entry_count == 0);
+ }
+ 
+ namespace {
+@@ -420,6 +421,7 @@
+ 	[layer release];
+ 
+ 	comp_metal_foveation_cache_destroy(&cache);
++	CHECK(cache.live_entry_count == 0);
+ }
+ 
+ } // namespace
+@@ -486,3 +488,125 @@
+ 		check_packed_layout(metal.device, views, make_state(-0.2f, 0.6f));
+ 	}
+ }
++
++TEST_CASE("Metal lookup maps do not select released-image reconstruction", "[metal][foveation]")
++{
++	MetalDevice metal;
++	if (metal.device == nil) {
++		SKIP("Metal rasterization-rate maps are unavailable on this device");
++	}
++	comp_metal_foveation_cache cache = {};
++	REQUIRE(comp_metal_foveation_cache_init(&cache, (__bridge void *)metal.device, kWidth, kHeight, 1, 3));
++	xrt_foveation_state state = make_state(-0.4f, 0.4f);
++	REQUIRE(comp_metal_foveation_cache_set(&cache, &state) == XRT_SUCCESS);
++	xrt_metal_foveation_view_layout views[2] = {kSideBySide[0], kSideBySide[1]};
++	xrt_metal_foveation_state borrowed = {}, image = {}, selected = {};
++	REQUIRE(comp_metal_foveation_cache_lookup_packed(&cache, views, 2, 0, &borrowed) == XRT_SUCCESS);
++	REQUIRE(borrowed.enabled);
++	REQUIRE(comp_metal_foveation_cache_bind_released_image(&cache, 0) == XRT_SUCCESS);
++	REQUIRE(comp_metal_foveation_cache_get_image(&cache, 0, 0, &image) == XRT_SUCCESS);
++	CHECK_FALSE(image.enabled);
++
++	REQUIRE(comp_metal_foveation_cache_get_packed(&cache, views, 2, 0, &selected) == XRT_SUCCESS);
++	REQUIRE(comp_metal_foveation_cache_bind_released_image(&cache, 1) == XRT_SUCCESS);
++	state = make_state(0.7f, -0.7f);
++	REQUIRE(comp_metal_foveation_cache_set(&cache, &state) == XRT_SUCCESS);
++	REQUIRE(comp_metal_foveation_cache_lookup_packed(&cache, views, 2, 0, &borrowed) == XRT_SUCCESS);
++	CHECK(borrowed.rasterization_rate_map != selected.rasterization_rate_map);
++	REQUIRE(comp_metal_foveation_cache_bind_released_image(&cache, 2) == XRT_SUCCESS);
++	REQUIRE(comp_metal_foveation_cache_get_image(&cache, 2, 0, &image) == XRT_SUCCESS);
++	CHECK(image.rasterization_rate_map == selected.rasterization_rate_map);
++
++	const void *borrowed_map = borrowed.rasterization_rate_map;
++	views[0].flags = 0x80u;
++	CHECK(comp_metal_foveation_cache_lookup_packed(&cache, views, 2, 0, &image) == XRT_ERROR_INVALID_ARGUMENT);
++	views[0].flags = 0;
++	REQUIRE(comp_metal_foveation_cache_bind_released_image(&cache, 2) == XRT_SUCCESS);
++	REQUIRE(comp_metal_foveation_cache_get_image(&cache, 2, 0, &image) == XRT_SUCCESS);
++	CHECK(image.rasterization_rate_map == selected.rasterization_rate_map);
++	for (uint32_t i = 0; i < COMP_METAL_FOVEATION_CACHE_MAX_LOOKUP_ENTRIES + 2; ++i) {
++		views[0].width = kWidth / 2 - i - 1;
++		REQUIRE(comp_metal_foveation_cache_get_packed(&cache, views, 2, 0, &image) == XRT_SUCCESS);
++	}
++	// Selecting queries and lookup-list eviction do not free a borrowed result.
++	CHECK([(id<MTLRasterizationRateMap>)borrowed_map screenSize].width == kWidth);
++	REQUIRE(comp_metal_foveation_cache_get_image(&cache, 0, 0, &image) == XRT_SUCCESS);
++	CHECK_FALSE(image.enabled);
++	REQUIRE(comp_metal_foveation_cache_get_image(&cache, 1, 0, &image) == XRT_SUCCESS);
++	CHECK(image.rasterization_rate_map == selected.rasterization_rate_map);
++	comp_metal_foveation_cache_destroy(&cache);
++	CHECK(cache.live_entry_count == 0);
++}
++
++TEST_CASE("Metal intermediate map extents are part of the lookup identity")
++{
++	MetalDevice metal;
++	if (metal.device == nil) {
++		SKIP("Metal rasterization-rate maps are unavailable on this device");
++	}
++	comp_metal_foveation_cache cache = {};
++	REQUIRE(comp_metal_foveation_cache_init(&cache, (__bridge void *)metal.device, kWidth, kHeight, 1, 1));
++	xrt_foveation_state policy = make_state(-0.4f, 0.4f);
++	REQUIRE(comp_metal_foveation_cache_set(&cache, &policy) == XRT_SUCCESS);
++	xrt_metal_foveation_view_layout views[2] = {kSideBySide[0], kSideBySide[1]};
++	xrt_metal_foveation_state selected = {}, borrowed = {}, image = {};
++	REQUIRE(comp_metal_foveation_cache_get_packed(&cache, views, 2, 0, &selected) == XRT_SUCCESS);
++	REQUIRE(comp_metal_foveation_cache_lookup_extent(&cache, views, 2, 0, kWidth * 2, kHeight * 2, &borrowed) ==
++	        XRT_SUCCESS);
++	CHECK(borrowed.rasterization_rate_map != selected.rasterization_rate_map);
++	CHECK([(id<MTLRasterizationRateMap>)borrowed.rasterization_rate_map screenSize].width == kWidth * 2);
++	REQUIRE(comp_metal_foveation_cache_bind_released_image(&cache, 0) == XRT_SUCCESS);
++	REQUIRE(comp_metal_foveation_cache_get_image(&cache, 0, 0, &image) == XRT_SUCCESS);
++	CHECK(image.rasterization_rate_map == selected.rasterization_rate_map);
++	CHECK(comp_metal_foveation_cache_lookup_extent(&cache, views, 2, 0, 0, kHeight, &borrowed) ==
++	      XRT_ERROR_INVALID_ARGUMENT);
++	CHECK(comp_metal_foveation_cache_lookup_extent(&cache, views, 2, 0, 16385, kHeight, &borrowed) ==
++	      XRT_ERROR_INVALID_ARGUMENT);
++	CHECK(comp_metal_foveation_cache_lookup_extent(&cache, views, 2, 0, kWidth / 4, kHeight, &borrowed) ==
++	      XRT_ERROR_INVALID_ARGUMENT);
++	policy.enabled = false;
++	REQUIRE(comp_metal_foveation_cache_set(&cache, &policy) == XRT_SUCCESS);
++	REQUIRE(comp_metal_foveation_cache_lookup_extent(&cache, views, 2, 0, kWidth * 2, kHeight * 2, &borrowed) ==
++	        XRT_SUCCESS);
++	CHECK_FALSE(borrowed.enabled);
++	CHECK(borrowed.physical_width == kWidth * 2);
++	CHECK(borrowed.physical_height == kHeight * 2);
++	comp_metal_foveation_cache_destroy(&cache);
++	CHECK(cache.live_entry_count == 0);
++}
++
++TEST_CASE("Metal borrowed maps have independent per-layer lifetimes")
++{
++	MetalDevice metal;
++	if (metal.device == nil) {
++		SKIP("Metal rasterization-rate maps are unavailable on this device");
++	}
++	comp_metal_foveation_cache cache = {};
++	REQUIRE(comp_metal_foveation_cache_init(&cache, (__bridge void *)metal.device, kWidth, kHeight, 2, 1));
++	xrt_foveation_state policy = make_state(-0.4f, 0.4f);
++	REQUIRE(comp_metal_foveation_cache_set(&cache, &policy) == XRT_SUCCESS);
++	xrt_metal_foveation_view_layout views[2] = {kSideBySide[0], kSideBySide[1]};
++	xrt_metal_foveation_state a = {}, b = {}, image = {};
++	REQUIRE(comp_metal_foveation_cache_lookup_packed(&cache, views, 2, 0, &a) == XRT_SUCCESS);
++	policy = make_state(0.7f, -0.7f);
++	REQUIRE(comp_metal_foveation_cache_set(&cache, &policy) == XRT_SUCCESS);
++	REQUIRE(comp_metal_foveation_cache_lookup_packed(&cache, views, 2, 1, &b) == XRT_SUCCESS);
++	CHECK(a.rasterization_rate_map != b.rasterization_rate_map);
++	CHECK([(id<MTLRasterizationRateMap>)a.rasterization_rate_map screenSize].width == kWidth);
++	policy.enabled = false;
++	REQUIRE(comp_metal_foveation_cache_set(&cache, &policy) == XRT_SUCCESS);
++	CHECK(cache.live_entry_count == 2);
++	REQUIRE(comp_metal_foveation_cache_lookup_packed(&cache, views, 2, 1, &b) == XRT_SUCCESS);
++	CHECK_FALSE(b.enabled);
++	CHECK(cache.live_entry_count == 1);
++	CHECK([(id<MTLRasterizationRateMap>)a.rasterization_rate_map screenSize].width == kWidth);
++	REQUIRE(comp_metal_foveation_cache_bind_released_image(&cache, 0) == XRT_SUCCESS);
++	for (uint32_t layer = 0; layer < 2; ++layer) {
++		REQUIRE(comp_metal_foveation_cache_get_image(&cache, 0, layer, &image) == XRT_SUCCESS);
++		CHECK_FALSE(image.enabled);
++	}
++	REQUIRE(comp_metal_foveation_cache_lookup_packed(&cache, views, 2, 0, &a) == XRT_SUCCESS);
++	CHECK_FALSE(a.enabled);
++	CHECK(cache.live_entry_count == 0);
++	comp_metal_foveation_cache_destroy(&cache);
++}

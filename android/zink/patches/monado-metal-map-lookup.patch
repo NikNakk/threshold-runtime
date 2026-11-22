@@ -1,0 +1,799 @@
+diff --git a/doc/macos-openxr-foveation.md b/doc/macos-openxr-foveation.md
+index 2fd98a127..65f3ea86d 100644
+--- a/doc/macos-openxr-foveation.md
++++ b/doc/macos-openxr-foveation.md
+@@ -129,6 +129,40 @@ clients such as Chromium: the XR process can publish the small numeric recipe
+ while the GPU process reconstructs an equivalent `MTLRasterizationRateMap`
+ on the same Metal device.
+ 
++### Non-selecting lookup (experimental version 4)
++
++The isolated Threshold integration adds `xrLookupFoveationMetalStateMNDX` with
++the same arguments/output chains as `xrGetFoveationMetalStateMNDX`. It queries
++the current policy without selecting the map for subsequent released images.
++This lets an intermediate renderer borrow a runtime map and reconstruct its
++output itself without asking the compositor to reconstruct that output again.
++The existing Get entry point retains its selecting semantics.
++
++A successful lookup retains one independent result per array layer until the
++next successful lookup for that layer or swapchain destruction. A failed lookup
++preserves the prior borrowed result and compositor selection. Selecting queries,
++policy changes and lookup-list eviction do not invalidate that borrowed result.
++The returned map remains process-local. `xrLookupFoveationMetalStateForExtentMNDX`
++adds target width/height arguments (1..16384 per axis) for intermediate scenes.
++View rectangles are checked against that extent, and dimensions are part of the
++cache key. No extra swapchain images are allocated. Both lookup entry points
++share the per-layer borrow lifetime and leave compositor selections unchanged.
++
++An opt-in Wine bridge DXMT provider now consumes the extent query. Packed-stereo
++fixed and simulated-gaze tests draw a 768x384 intermediate, reconstruct a
++1024x512 ordinary final output, check pixels, and recreate the session. Native
++cache tests independently verify that borrowing at another extent leaves the
++released-image selection unchanged. This is an isolated candidate, not deployed
++or validated on physical hardware.
++
++Native Metal cache tests cover ordinary release after lookup, unchanged prior
++selection after successful/failed lookup, retained maps during eviction, and
++cleanup. An isolated service probe also passes v4 advertisement/dispatch,
++packed and single-view lookup, invalid-rectangle rejection, legacy selecting Get
++compatibility, and a client-retained snapshot across swapchain destruction.
++The legacy selecting GLES fixture passes 80 frames with simulated gaze. These
++are offscreen tests, with no headset validation or deployment.
++
+ ### Per-image map association
+ 
+ The compositor must sample each submitted image with exactly the map that image
+@@ -138,12 +172,13 @@ repeated frames, video playback) while eye tracking keeps moving the runtime
+ state on.
+ 
+ Each Metal swapchain therefore keeps a cache of immutable, reference-counted
+-map entries with three kinds of owner:
++map entries with four kinds of owner:
+ 
+ - a lookup list for the current revision (bounded, so entries for one
+   revision are reused rather than rebuilt);
+ - a per-array-layer **selection**: exactly the map most recently returned to
+   the application by `xrGetFoveationMetalStateMNDX` for that layer;
++- an independent per-array-layer borrow for non-selecting lookups;
+ - a per-**(image index, array layer)** **binding**.
+ 
+ The concrete swapchain's `release_image` binds every layer's selection to the
+diff --git a/doc/macos-port-tracker.md b/doc/macos-port-tracker.md
+index 3dca2c9e8..055da4476 100644
+--- a/doc/macos-port-tracker.md
++++ b/doc/macos-port-tracker.md
+@@ -7,6 +7,13 @@ SPDX-License-Identifier: BSL-1.0
+ 
+ # macOS Port Tracker
+ 
++The isolated Threshold [Metal foveation v4 lookup](macos-openxr-foveation.md#non-selecting-lookup-experimental-version-4)
++separates borrowed intermediate maps from released-image selection. Offscreen
++cache and DXMT packed-stereo provider tests pass, including different scene/output
++extents and moving simulated gaze.
++This candidate is not deployed to the installed runtime.
++
++
+ The [17 November Sense confirmation retry](macos-pssense-occlusion.md#recorded-prior-reproduction-and-confirmation-retry-17-november)
+ addresses a recorded live-prior confirmation loop. The follow-up also refreshes
+ alignment after filter resets. Offline recovery and focused tests improve/pass;
+diff --git a/doc/macos-port.md b/doc/macos-port.md
+index 6c5747476..7a5177a8b 100644
+--- a/doc/macos-port.md
++++ b/doc/macos-port.md
+@@ -6,6 +6,13 @@ SPDX-License-Identifier: BSL-1.0
+ 
+ # macOS / PS VR2 Port Status
+ 
++The isolated Threshold [Metal foveation v4 lookup](macos-openxr-foveation.md#non-selecting-lookup-experimental-version-4)
++separates borrowed intermediate maps from released-image selection. Offscreen
++cache and DXMT packed-stereo provider tests pass, including different scene/output
++extents and moving simulated gaze.
++This candidate is not deployed to the installed runtime.
++
++
+ The [17 November Sense confirmation investigation](macos-pssense-occlusion.md#recorded-prior-reproduction-and-confirmation-retry-17-november)
+ reproduces in-view controller losses using recorded live priors. A tentative-track
+ refine retry and a [filter-reset alignment refresh](macos-pssense-occlusion.md#lit-gap-diagnosis-stale-alignment-after-a-filter-reset-17-november)
+diff --git a/src/external/openxr_includes/openxr/XR_MNDX_foveation_metal.h b/src/external/openxr_includes/openxr/XR_MNDX_foveation_metal.h
+index 92387078d..356df98a1 100644
+--- a/src/external/openxr_includes/openxr/XR_MNDX_foveation_metal.h
++++ b/src/external/openxr_includes/openxr/XR_MNDX_foveation_metal.h
+@@ -19,7 +19,7 @@ extern "C" {
+ #endif
+ 
+ #define XR_MNDX_foveation_metal 1
+-#define XR_MNDX_foveation_metal_SPEC_VERSION 3
++#define XR_MNDX_foveation_metal_SPEC_VERSION 4
+ #define XR_MNDX_FOVEATION_METAL_EXTENSION_NAME "XR_MNDX_foveation_metal"
+ #define XR_MNDX_FOVEATION_METAL_RATE_SAMPLE_COUNT 16
+ #define XR_MNDX_FOVEATION_METAL_MAP_BOUNDARY_COUNT 129
+@@ -141,6 +141,36 @@ typedef XrResult (XRAPI_PTR *PFN_xrGetFoveationMetalStateMNDX)(
+     uint32_t arrayLayer,
+     XrFoveationMetalStateMNDX* state);
+ 
++/*!
++ * Spec version 4: borrow the same map without selecting it for composition.
++ * This supports intermediate stay-warped rendering followed by ordinary final
++ * output. Successful and failed lookups never change a layer's compositor
++ * selection or an existing released-image binding. A borrowed map remains
++ * alive until the next successful lookup for this array layer or swapchain
++ * destruction; selecting queries have an independent lifetime. The caller
++ * must retain the Metal object for use beyond that boundary.
++ *
++ * Arguments and packed-view/image-layout chains match the selecting query.
++ * This entry point uses the swapchain extent. For intermediate targets use
++ * xrLookupFoveationMetalStateForExtentMNDX.
++ */
++typedef XrResult (XRAPI_PTR *PFN_xrLookupFoveationMetalStateMNDX)(
++    XrSwapchain swapchain,
++    uint32_t viewIndex,
++    uint32_t arrayLayer,
++    XrFoveationMetalStateMNDX* state);
++
++/*!
++ * Version 4: non-selecting lookup at a scene target's extent, independent of
++ * the swapchain extent. width/height must be 1..16384; view rectangles are in
++ * target pixels. The policy/view indices still belong to this swapchain.
++ * Same per-array-layer borrowed lifetime as xrLookupFoveationMetalStateMNDX.
++ * No target images are allocated and no compositor selection is changed.
++ */
++typedef XrResult (XRAPI_PTR *PFN_xrLookupFoveationMetalStateForExtentMNDX)(
++    XrSwapchain swapchain, uint32_t viewIndex, uint32_t arrayLayer,
++    uint32_t width, uint32_t height, XrFoveationMetalStateMNDX* state);
++
+ #ifdef __cplusplus
+ }
+ #endif
+diff --git a/src/xrt/compositor/client/comp_metal_client.m b/src/xrt/compositor/client/comp_metal_client.m
+index 8080aba26..123fd4f41 100644
+--- a/src/xrt/compositor/client/comp_metal_client.m
++++ b/src/xrt/compositor/client/comp_metal_client.m
+@@ -423,6 +423,18 @@
+ 	return comp_metal_foveation_cache_get_packed(&sc->foveation, views, view_count, array_layer, out_state);
+ }
+ 
++static xrt_result_t
++client_metal_swapchain_lookup_packed_foveation_state(struct xrt_swapchain_metal *xscm,
++                                                  const struct xrt_metal_foveation_view_layout *views,
++                                                  uint32_t view_count,
++                                                  uint32_t array_layer,
++                                                  uint32_t width, uint32_t height,
++                                                  struct xrt_metal_foveation_state *out_state)
++{
++	struct client_metal_swapchain *sc = (struct client_metal_swapchain *)xscm;
++	return comp_metal_foveation_cache_lookup_extent(&sc->foveation, views, view_count, array_layer, width, height, out_state);
++}
++
+ static xrt_result_t
+ client_metal_swapchain_get_image_foveation_state(struct xrt_swapchain_metal *xscm,
+                                                  uint32_t image_index,
+@@ -683,6 +695,7 @@
+ 	    XRT_FOVEATION_CAPABILITY_FIXED | XRT_FOVEATION_CAPABILITY_DYNAMIC | XRT_FOVEATION_CAPABILITY_EYE_TRACKED;
+ 	sc->base.get_foveation_metal_state = client_metal_swapchain_get_foveation_state;
+ 	sc->base.get_foveation_metal_packed_state = client_metal_swapchain_get_packed_foveation_state;
++	sc->base.lookup_foveation_metal_packed_state = client_metal_swapchain_lookup_packed_foveation_state;
+ 	sc->base.get_foveation_metal_image_state = client_metal_swapchain_get_image_foveation_state;
+ 	sc->base.base.reference.count = 1;
+ 	sc->base.base.image_count = xscn->base.image_count;
+diff --git a/src/xrt/compositor/client/comp_metal_direct_swapchain.m b/src/xrt/compositor/client/comp_metal_direct_swapchain.m
+index b1f88b7e7..50e7158d4 100644
+--- a/src/xrt/compositor/client/comp_metal_direct_swapchain.m
++++ b/src/xrt/compositor/client/comp_metal_direct_swapchain.m
+@@ -174,6 +174,18 @@
+ 	return comp_metal_foveation_cache_get_packed(&sc->foveation, views, view_count, array_layer, out_state);
+ }
+ 
++static xrt_result_t
++metal_direct_swapchain_lookup_packed_foveation_state(struct xrt_swapchain_metal *xscm,
++                                                  const struct xrt_metal_foveation_view_layout *views,
++                                                  uint32_t view_count,
++                                                  uint32_t array_layer,
++                                                  uint32_t width, uint32_t height,
++                                                  struct xrt_metal_foveation_state *out_state)
++{
++	struct metal_direct_swapchain *sc = (struct metal_direct_swapchain *)xscm;
++	return comp_metal_foveation_cache_lookup_extent(&sc->foveation, views, view_count, array_layer, width, height, out_state);
++}
++
+ static xrt_result_t
+ metal_direct_swapchain_get_image_foveation_state(struct xrt_swapchain_metal *xscm,
+                                                  uint32_t image_index,
+@@ -405,6 +417,7 @@
+ 	    XRT_FOVEATION_CAPABILITY_FIXED | XRT_FOVEATION_CAPABILITY_DYNAMIC | XRT_FOVEATION_CAPABILITY_EYE_TRACKED;
+ 	sc->base.get_foveation_metal_state = metal_direct_swapchain_get_foveation_state;
+ 	sc->base.get_foveation_metal_packed_state = metal_direct_swapchain_get_packed_foveation_state;
++	sc->base.lookup_foveation_metal_packed_state = metal_direct_swapchain_lookup_packed_foveation_state;
+ 	sc->base.get_foveation_metal_image_state = metal_direct_swapchain_get_image_foveation_state;
+ 	sc->base.base.reference.count = 1;
+ 	sc->base.base.image_count = xsccp.image_count;
+diff --git a/src/xrt/compositor/client/comp_metal_foveation_cache.h b/src/xrt/compositor/client/comp_metal_foveation_cache.h
+index 854a8bc23..3c770027e 100644
+--- a/src/xrt/compositor/client/comp_metal_foveation_cache.h
++++ b/src/xrt/compositor/client/comp_metal_foveation_cache.h
+@@ -20,12 +20,13 @@ extern "C" {
+ /*!
+  * Per-swapchain Metal foveation map cache.
+  *
+- * Entries are immutable once built and reference counted. Three kinds of
++ * Entries are immutable once built and reference counted. Four kinds of
+  * owner hold references:
+  *
+  * - the lookup list, which only contains entries for the current revision;
+  * - the per-array-layer selection, which is exactly the map most recently
+- *   returned to the application for that layer;
++ *   returned by a selecting query for that layer;
++ * - the independent per-array-layer borrow returned by non-selecting lookups;
+  * - the per-(image, array layer) binding, which is the selection that was in
+  *   effect when that image was successfully released.
+  *
+@@ -52,6 +53,9 @@ struct comp_metal_foveation_cache
+ 	//! [array_size] entries most recently returned to the application.
+ 	void **selected;
+ 
++	//! Independent per-layer lifetime for non-selecting map lookups.
++	void **borrowed;
++
+ 	//! [image_count * array_size] entries bound on image release.
+ 	void **image_entries;
+ 
+@@ -100,6 +104,27 @@ comp_metal_foveation_cache_get_packed(struct comp_metal_foveation_cache *cache,
+                                       uint32_t array_layer,
+                                       struct xrt_metal_foveation_state *out_state);
+ 
++/*!
++ * Borrow a packed map without changing the compositor selection. The most
++ * recent successful lookup for a layer owns its result until the next
++ * successful lookup for that layer or swapchain destruction. Failed lookups
++ * preserve both the existing borrowed map and the compositor selection.
++ */
++xrt_result_t
++comp_metal_foveation_cache_lookup_packed(struct comp_metal_foveation_cache *cache,
++                                         const struct xrt_metal_foveation_view_layout *views,
++                                         uint32_t view_count,
++                                         uint32_t array_layer,
++                                         struct xrt_metal_foveation_state *out_state);
++
++//! Non-selecting lookup at an intermediate target extent (1..16384 per axis).
++xrt_result_t
++comp_metal_foveation_cache_lookup_extent(struct comp_metal_foveation_cache *cache,
++                                         const struct xrt_metal_foveation_view_layout *views,
++                                         uint32_t view_count, uint32_t array_layer,
++                                         uint32_t width, uint32_t height,
++                                         struct xrt_metal_foveation_state *out_state);
++
+ /*!
+  * Bind the current selection of every array layer to @p image_index. Call
+  * after the image has been successfully released to the compositor.
+diff --git a/src/xrt/compositor/client/comp_metal_foveation_cache.m b/src/xrt/compositor/client/comp_metal_foveation_cache.m
+index 3d6a7cbcc..7a532eb5a 100644
+--- a/src/xrt/compositor/client/comp_metal_foveation_cache.m
++++ b/src/xrt/compositor/client/comp_metal_foveation_cache.m
+@@ -23,6 +23,7 @@
+ 	uint32_t view_index;
+ 	bool packed;
+ 	uint32_t packed_view_count;
++	uint32_t target_width, target_height;
+ 	struct xrt_metal_foveation_view_layout packed_views[XRT_MAX_VIEWS];
+ 	struct m_metal_foveation_map map;
+ 	//! Lookup-list link, only meaningful while the list holds a reference.
+@@ -249,9 +250,9 @@
+ static bool
+ same_packed_layout(const struct comp_metal_foveation_cache_entry *entry,
+                    const struct xrt_metal_foveation_view_layout *views,
+-                   uint32_t view_count)
++                   uint32_t view_count, uint32_t width, uint32_t height)
+ {
+-	return entry->packed && entry->packed_view_count == view_count &&
++	return entry->target_width == width && entry->target_height == height && entry->packed && entry->packed_view_count == view_count &&
+ 	       memcmp(entry->packed_views, views, view_count * sizeof(*views)) == 0;
+ }
+ 
+@@ -308,9 +309,11 @@
+ 	cache->image_count = image_count;
+ 	cache->revision = 1;
+ 	cache->selected = calloc(array_size, sizeof(void *));
++	cache->borrowed = calloc(array_size, sizeof(void *));
+ 	cache->image_entries = calloc((size_t)image_count * array_size, sizeof(void *));
+-	if (cache->selected == NULL || cache->image_entries == NULL || os_mutex_init(&cache->mutex) != 0) {
++	if (cache->selected == NULL || cache->borrowed == NULL || cache->image_entries == NULL || os_mutex_init(&cache->mutex) != 0) {
+ 		free(cache->selected);
++		free(cache->borrowed);
+ 		free(cache->image_entries);
+ 		memset(cache, 0, sizeof(*cache));
+ 		return false;
+@@ -330,10 +333,15 @@
+ 	os_mutex_lock(&cache->mutex);
+ 	clear_image_bindings(cache);
+ 	clear_selections(cache);
++	for (uint32_t layer = 0; layer < cache->array_size; ++layer) {
++		slot_assign(cache, &cache->borrowed[layer], NULL);
++	}
+ 	clear_lookup_entries(cache);
+ 	assert(cache->live_entry_count == 0);
+ 	free(cache->image_entries);
+ 	free(cache->selected);
++	free(cache->borrowed);
++	cache->borrowed = NULL;
+ 	cache->image_entries = NULL;
+ 	cache->selected = NULL;
+ 	void *device = cache->metal_device;
+@@ -437,15 +445,40 @@
+ 	return XRT_SUCCESS;
+ }
+ 
+-xrt_result_t
+-comp_metal_foveation_cache_get_packed(struct comp_metal_foveation_cache *cache,
++static void
++query_entry(struct comp_metal_foveation_cache *cache, uint32_t layer,
++            struct comp_metal_foveation_cache_entry *entry,
++            struct xrt_metal_foveation_state *out_state, bool select)
++{
++	if (select) {
++		select_entry(cache, layer, entry, out_state);
++		return;
++	}
++	slot_assign(cache, &cache->borrowed[layer], entry);
++	if (entry != NULL) {
++		fill_native_state(entry, out_state);
++	} else {
++		fill_disabled_state(cache, out_state);
++	}
++}
++
++static xrt_result_t
++query_failure(struct comp_metal_foveation_cache *cache, uint32_t layer,
++              xrt_result_t result, bool select)
++{
++	return select ? select_failure(cache, layer, result) : result;
++}
++
++static xrt_result_t
++cache_get_packed(struct comp_metal_foveation_cache *cache,
+                                       const struct xrt_metal_foveation_view_layout *views,
+                                       uint32_t view_count,
+                                       uint32_t array_layer,
+-                                      struct xrt_metal_foveation_state *out_state)
++                                      struct xrt_metal_foveation_state *out_state,
++                                      bool select, uint32_t width, uint32_t height)
+ {
+ 	if (cache == NULL || cache->metal_device == NULL || views == NULL || out_state == NULL || view_count == 0 ||
+-	    view_count > XRT_MAX_VIEWS || array_layer >= cache->array_size) {
++	    view_count > XRT_MAX_VIEWS || array_layer >= cache->array_size || width == 0 || height == 0 || width > 16384 || height > 16384) {
+ 		return XRT_ERROR_INVALID_ARGUMENT;
+ 	}
+ 
+@@ -453,7 +486,9 @@
+ 	const uint32_t revision = cache->revision;
+ 	const struct xrt_foveation_state state = cache->state;
+ 	if (!state.enabled) {
+-		select_entry(cache, array_layer, NULL, out_state);
++		query_entry(cache, array_layer, NULL, out_state, select);
++		out_state->physical_width = width;
++		out_state->physical_height = height;
+ 		os_mutex_unlock(&cache->mutex);
+ 		return XRT_SUCCESS;
+ 	}
+@@ -463,9 +498,9 @@
+ 		if (layout->view_index >= state.view_count || !state.views[layout->view_index].center_valid ||
+ 		    layout->width == 0 || layout->height == 0 || layout->offset_x < 0 || layout->offset_y < 0 ||
+ 		    (layout->flags & ~XRT_METAL_FOVEATION_VIEW_VERTICAL_FLIP) != 0 ||
+-		    (uint64_t)layout->offset_x + layout->width > cache->logical_width ||
+-		    (uint64_t)layout->offset_y + layout->height > cache->logical_height) {
+-			xrt_result_t xret = select_failure(cache, array_layer, XRT_ERROR_INVALID_ARGUMENT);
++		    (uint64_t)layout->offset_x + layout->width > width ||
++		    (uint64_t)layout->offset_y + layout->height > height) {
++			xrt_result_t xret = query_failure(cache, array_layer, XRT_ERROR_INVALID_ARGUMENT, select);
+ 			os_mutex_unlock(&cache->mutex);
+ 			return xret;
+ 		}
+@@ -473,8 +508,8 @@
+ 
+ 	for (struct comp_metal_foveation_cache_entry *entry = (struct comp_metal_foveation_cache_entry *)cache->entries;
+ 	     entry != NULL; entry = entry->next) {
+-		if (same_packed_layout(entry, views, view_count)) {
+-			select_entry(cache, array_layer, entry, out_state);
++		if (same_packed_layout(entry, views, view_count, width, height)) {
++			query_entry(cache, array_layer, entry, out_state, select);
+ 			os_mutex_unlock(&cache->mutex);
+ 			return XRT_SUCCESS;
+ 		}
+@@ -494,42 +529,72 @@
+ 			local_v = 1.0f - local_v;
+ 		}
+ 		const float target_u =
+-		    ((float)layout->offset_x + local_u * (float)layout->width) / (float)cache->logical_width;
++		    ((float)layout->offset_x + local_u * (float)layout->width) / (float)width;
+ 		const float target_v =
+-		    ((float)layout->offset_y + local_v * (float)layout->height) / (float)cache->logical_height;
++		    ((float)layout->offset_y + local_v * (float)layout->height) / (float)height;
+ 		zones_x[i] = (uint32_t)fminf((float)(M_METAL_FOVEATION_ZONE_COUNT - 1),
+ 		                             floorf(clampf01(target_u) * (float)M_METAL_FOVEATION_ZONE_COUNT));
+ 		zones_y[i] = (uint32_t)fminf((float)(M_METAL_FOVEATION_ZONE_COUNT - 1),
+ 		                             floorf(clampf01(target_v) * (float)M_METAL_FOVEATION_ZONE_COUNT));
+-		scales_x[i] = (float)layout->width / (float)cache->logical_width;
+-		scales_y[i] = (float)layout->height / (float)cache->logical_height;
++		scales_x[i] = (float)layout->width / (float)width;
++		scales_y[i] = (float)layout->height / (float)height;
+ 	}
+ 
+ 	const struct u_foveation_profile profile = profile_from_state(&state);
+ 	struct comp_metal_foveation_cache_entry *entry = entry_alloc(cache);
+ 	if (entry == NULL) {
+-		xrt_result_t xret = select_failure(cache, array_layer, XRT_ERROR_ALLOCATION);
++		xrt_result_t xret = query_failure(cache, array_layer, XRT_ERROR_ALLOCATION, select);
+ 		os_mutex_unlock(&cache->mutex);
+ 		return xret;
+ 	}
+-	if (!m_metal_foveation_map_build_for_zones(cache->metal_device, cache->logical_width, cache->logical_height,
++	if (!m_metal_foveation_map_build_for_zones(cache->metal_device, width, height,
+ 	                                           zones_x, zones_y, scales_x, scales_y, view_count, &profile,
+ 	                                           &entry->map)) {
+ 		entry_free_unbuilt(cache, entry);
+-		xrt_result_t xret = select_failure(cache, array_layer, XRT_ERROR_NOT_IMPLEMENTED);
++		xrt_result_t xret = query_failure(cache, array_layer, XRT_ERROR_NOT_IMPLEMENTED, select);
+ 		os_mutex_unlock(&cache->mutex);
+ 		return xret;
+ 	}
+ 	entry->revision = revision;
+ 	entry->packed = true;
++	entry->target_width = width;
++	entry->target_height = height;
+ 	entry->packed_view_count = view_count;
+ 	memcpy(entry->packed_views, views, view_count * sizeof(*views));
+ 	lookup_insert(cache, entry);
+-	select_entry(cache, array_layer, entry, out_state);
++	query_entry(cache, array_layer, entry, out_state, select);
+ 	os_mutex_unlock(&cache->mutex);
+ 	return XRT_SUCCESS;
+ }
+ 
++xrt_result_t
++comp_metal_foveation_cache_get_packed(struct comp_metal_foveation_cache *cache,
++                                      const struct xrt_metal_foveation_view_layout *views,
++                                      uint32_t view_count, uint32_t array_layer,
++                                      struct xrt_metal_foveation_state *out_state)
++{
++	return cache_get_packed(cache, views, view_count, array_layer, out_state, true, cache ? cache->logical_width : 0, cache ? cache->logical_height : 0);
++}
++
++xrt_result_t
++comp_metal_foveation_cache_lookup_packed(struct comp_metal_foveation_cache *cache,
++                                         const struct xrt_metal_foveation_view_layout *views,
++                                         uint32_t view_count, uint32_t array_layer,
++                                         struct xrt_metal_foveation_state *out_state)
++{
++	return cache_get_packed(cache, views, view_count, array_layer, out_state, false, cache ? cache->logical_width : 0, cache ? cache->logical_height : 0);
++}
++
++xrt_result_t
++comp_metal_foveation_cache_lookup_extent(struct comp_metal_foveation_cache *cache,
++                                         const struct xrt_metal_foveation_view_layout *views,
++                                         uint32_t view_count, uint32_t array_layer,
++                                         uint32_t width, uint32_t height,
++                                         struct xrt_metal_foveation_state *out_state)
++{
++	return cache_get_packed(cache, views, view_count, array_layer, out_state, false, width, height);
++}
++
+ xrt_result_t
+ comp_metal_foveation_cache_bind_released_image(struct comp_metal_foveation_cache *cache, uint32_t image_index)
+ {
+diff --git a/src/xrt/compositor/client/comp_metal_service_swapchain.m b/src/xrt/compositor/client/comp_metal_service_swapchain.m
+index 705d1c219..4734d51da 100644
+--- a/src/xrt/compositor/client/comp_metal_service_swapchain.m
++++ b/src/xrt/compositor/client/comp_metal_service_swapchain.m
+@@ -214,6 +214,18 @@
+ 	return comp_metal_foveation_cache_get_packed(&sc->foveation, views, view_count, array_layer, out_state);
+ }
+ 
++static xrt_result_t
++metal_service_swapchain_lookup_packed_foveation_state(struct xrt_swapchain_metal *xscm,
++                                                   const struct xrt_metal_foveation_view_layout *views,
++                                                   uint32_t view_count,
++                                                   uint32_t array_layer,
++                                                  uint32_t width, uint32_t height,
++                                                   struct xrt_metal_foveation_state *out_state)
++{
++	struct metal_service_swapchain *sc = (struct metal_service_swapchain *)xscm;
++	return comp_metal_foveation_cache_lookup_extent(&sc->foveation, views, view_count, array_layer, width, height, out_state);
++}
++
+ static xrt_result_t
+ metal_service_swapchain_get_image_foveation_state(struct xrt_swapchain_metal *xscm,
+                                                   uint32_t image_index,
+@@ -449,6 +461,7 @@
+ 	    XRT_FOVEATION_CAPABILITY_FIXED | XRT_FOVEATION_CAPABILITY_DYNAMIC | XRT_FOVEATION_CAPABILITY_EYE_TRACKED;
+ 	sc->base.get_foveation_metal_state = metal_service_swapchain_get_foveation_state;
+ 	sc->base.get_foveation_metal_packed_state = metal_service_swapchain_get_packed_foveation_state;
++	sc->base.lookup_foveation_metal_packed_state = metal_service_swapchain_lookup_packed_foveation_state;
+ 	sc->base.get_foveation_metal_image_state = metal_service_swapchain_get_image_foveation_state;
+ 	sc->base.base.reference.count = 1;
+ 	sc->base.base.image_count = image_count;
+@@ -641,6 +654,7 @@
+ 	    XRT_FOVEATION_CAPABILITY_FIXED | XRT_FOVEATION_CAPABILITY_DYNAMIC | XRT_FOVEATION_CAPABILITY_EYE_TRACKED;
+ 	sc->base.get_foveation_metal_state = metal_service_swapchain_get_foveation_state;
+ 	sc->base.get_foveation_metal_packed_state = metal_service_swapchain_get_packed_foveation_state;
++	sc->base.lookup_foveation_metal_packed_state = metal_service_swapchain_lookup_packed_foveation_state;
+ 	sc->base.get_foveation_metal_image_state = metal_service_swapchain_get_image_foveation_state;
+ 	sc->base.base.reference.count = 1;
+ 	sc->base.base.image_count = xsccp.image_count;
+diff --git a/src/xrt/include/xrt/xrt_compositor.h b/src/xrt/include/xrt/xrt_compositor.h
+index aca6177b8..817e0d812 100644
+--- a/src/xrt/include/xrt/xrt_compositor.h
++++ b/src/xrt/include/xrt/xrt_compositor.h
+@@ -2216,6 +2216,13 @@ struct xrt_swapchain_metal
+ 	                                                 uint32_t array_layer,
+ 	                                                 struct xrt_metal_foveation_state *out_state);
+ 
++	//! Borrow a packed map without changing any released-image selection.
++	xrt_result_t (*lookup_foveation_metal_packed_state)(struct xrt_swapchain_metal *xscm,
++	                                                    const struct xrt_metal_foveation_view_layout *views,
++	                                                    uint32_t view_count, uint32_t array_layer,
++                                                    uint32_t width, uint32_t height,
++	                                                    struct xrt_metal_foveation_state *out_state);
++
+ 	/*!
+ 	 * Return the map that was bound to image_index/array_layer when that
+ 	 * image was last successfully released. The compositor uses this to
+@@ -2281,6 +2288,19 @@ xrt_swapchain_metal_get_packed_foveation_state(struct xrt_swapchain_metal *xscm,
+ 	return xscm->get_foveation_metal_packed_state(xscm, views, view_count, array_layer, out_state);
+ }
+ 
++static inline xrt_result_t
++xrt_swapchain_metal_lookup_packed_foveation_state(struct xrt_swapchain_metal *xscm,
++                                                  const struct xrt_metal_foveation_view_layout *views,
++                                                  uint32_t view_count, uint32_t array_layer,
++                                                  uint32_t width, uint32_t height,
++                                                  struct xrt_metal_foveation_state *out_state)
++{
++	if (xscm->lookup_foveation_metal_packed_state == NULL) {
++		return XRT_ERROR_NOT_IMPLEMENTED;
++	}
++	return xscm->lookup_foveation_metal_packed_state(xscm, views, view_count, array_layer, width, height, out_state);
++}
++
+ static inline xrt_result_t
+ xrt_swapchain_metal_get_image_foveation_state(struct xrt_swapchain_metal *xscm,
+                                               uint32_t image_index,
+diff --git a/src/xrt/state_trackers/oxr/oxr_api_foveation.c b/src/xrt/state_trackers/oxr/oxr_api_foveation.c
+index f1a0c51b0..5066804f1 100644
+--- a/src/xrt/state_trackers/oxr/oxr_api_foveation.c
++++ b/src/xrt/state_trackers/oxr/oxr_api_foveation.c
+@@ -504,17 +504,19 @@ oxr_xrGetFoveationEyeTrackedStateMETA(XrSession session, XrFoveationEyeTrackedSt
+ 
+ 
+ #ifdef OXR_HAVE_MNDX_foveation_metal
+-XRAPI_ATTR XrResult XRAPI_CALL
+-oxr_xrGetFoveationMetalStateMNDX(XrSwapchain swapchain,
++static XrResult
++foveation_metal_state(XrSwapchain swapchain,
+                                  uint32_t viewIndex,
+                                  uint32_t arrayLayer,
+-                                 XrFoveationMetalStateMNDX *state)
++                                 XrFoveationMetalStateMNDX *state,
++                                 bool select, uint32_t width, uint32_t height)
+ {
+ 	OXR_TRACE_MARKER();
+ 
+ 	struct oxr_swapchain *sc;
+ 	struct oxr_logger log;
+-	OXR_VERIFY_SWAPCHAIN_AND_INIT_LOG(&log, swapchain, sc, "xrGetFoveationMetalStateMNDX");
++	OXR_VERIFY_SWAPCHAIN_AND_INIT_LOG(&log, swapchain, sc,
++	                                 select ? "xrGetFoveationMetalStateMNDX" : "xrLookupFoveationMetalStateMNDX");
+ 	OXR_VERIFY_SESSION_NOT_LOST(&log, sc->sess);
+ 	OXR_VERIFY_ARG_TYPE_AND_NOT_NULL(&log, state, XR_TYPE_FOVEATION_METAL_STATE_MNDX);
+ 
+@@ -527,6 +529,14 @@ oxr_xrGetFoveationMetalStateMNDX(XrSwapchain swapchain,
+ 		                 arrayLayer, sc->array_layer_count);
+ 	}
+ 
++	if (select || (width == 0 && height == 0)) {
++		width = sc->width;
++		height = sc->height;
++	}
++	if (width == 0 || height == 0 || width > 16384 || height > 16384) {
++		return oxr_error(&log, XR_ERROR_VALIDATION_FAILURE, "Invalid Metal lookup target extent");
++	}
++
+ 	struct xrt_device *head = GET_STATIC_XDEV_BY_ROLE(sc->sess->sys, head);
+ 	if (head == NULL || head->hmd == NULL || viewIndex >= head->hmd->view_count) {
+ 		return oxr_error(&log, XR_ERROR_VALIDATION_FAILURE, "viewIndex %u is not valid for this system",
+@@ -573,8 +583,8 @@ oxr_xrGetFoveationMetalStateMNDX(XrSwapchain swapchain,
+ 			if (view->viewIndex >= head->hmd->view_count || view->imageRect.offset.x < 0 ||
+ 			    view->imageRect.offset.y < 0 || view->imageRect.extent.width <= 0 ||
+ 			    view->imageRect.extent.height <= 0 ||
+-			    (uint64_t)view->imageRect.offset.x + (uint32_t)view->imageRect.extent.width > sc->width ||
+-			    (uint64_t)view->imageRect.offset.y + (uint32_t)view->imageRect.extent.height > sc->height) {
++			    (uint64_t)view->imageRect.offset.x + (uint32_t)view->imageRect.extent.width > width ||
++			    (uint64_t)view->imageRect.offset.y + (uint32_t)view->imageRect.extent.height > height) {
+ 				return oxr_error(&log, XR_ERROR_VALIDATION_FAILURE,
+ 				                 "Invalid packed Metal foveation view %u", i);
+ 			}
+@@ -587,10 +597,20 @@ oxr_xrGetFoveationMetalStateMNDX(XrSwapchain swapchain,
+ 			    .flags = layout_flags,
+ 			};
+ 		}
+-		xret = xrt_swapchain_metal_get_packed_foveation_state(xscm, layouts, packed->viewCount, arrayLayer,
+-		                                                      &native);
+-	} else {
++		if (select) {
++			xret = xrt_swapchain_metal_get_packed_foveation_state(xscm, layouts, packed->viewCount, arrayLayer,
++			                                                      &native);
++		} else {
++			xret = xrt_swapchain_metal_lookup_packed_foveation_state(xscm, layouts, packed->viewCount,
++			                                                         arrayLayer, width, height, &native);
++		}
++	} else if (select) {
+ 		xret = xrt_swapchain_metal_get_foveation_state(xscm, viewIndex, arrayLayer, &native);
++	} else {
++		const struct xrt_metal_foveation_view_layout layout = {
++		    .view_index = viewIndex, .width = width, .height = height,
++		};
++		xret = xrt_swapchain_metal_lookup_packed_foveation_state(xscm, &layout, 1, arrayLayer, width, height, &native);
+ 	}
+ 	if (xret == XRT_ERROR_NOT_IMPLEMENTED) {
+ 		return oxr_error(&log, XR_ERROR_FEATURE_UNSUPPORTED,
+@@ -622,4 +642,26 @@ oxr_xrGetFoveationMetalStateMNDX(XrSwapchain swapchain,
+ 	}
+ 	return oxr_session_success_result(sc->sess);
+ }
++XRAPI_ATTR XrResult XRAPI_CALL
++oxr_xrGetFoveationMetalStateMNDX(XrSwapchain swapchain, uint32_t viewIndex, uint32_t arrayLayer,
++                                 XrFoveationMetalStateMNDX *state)
++{
++	return foveation_metal_state(swapchain, viewIndex, arrayLayer, state, true, 0, 0);
++}
++
++XRAPI_ATTR XrResult XRAPI_CALL
++oxr_xrLookupFoveationMetalStateMNDX(XrSwapchain swapchain, uint32_t viewIndex, uint32_t arrayLayer,
++                                    XrFoveationMetalStateMNDX *state)
++{
++	return foveation_metal_state(swapchain, viewIndex, arrayLayer, state, false, 0, 0);
++}
++XRAPI_ATTR XrResult XRAPI_CALL
++oxr_xrLookupFoveationMetalStateForExtentMNDX(XrSwapchain swapchain, uint32_t viewIndex, uint32_t arrayLayer,
++                                            uint32_t width, uint32_t height, XrFoveationMetalStateMNDX *state)
++{
++	if (width == 0 || height == 0) {
++		return XR_ERROR_VALIDATION_FAILURE;
++	}
++	return foveation_metal_state(swapchain, viewIndex, arrayLayer, state, false, width, height);
++}
+ #endif // OXR_HAVE_MNDX_foveation_metal
+diff --git a/src/xrt/state_trackers/oxr/oxr_api_funcs.h b/src/xrt/state_trackers/oxr/oxr_api_funcs.h
+index 5f442636d..fead1b664 100644
+--- a/src/xrt/state_trackers/oxr/oxr_api_funcs.h
++++ b/src/xrt/state_trackers/oxr/oxr_api_funcs.h
+@@ -452,6 +452,18 @@ oxr_xrGetFoveationMetalStateMNDX(XrSwapchain swapchain,
+                                  uint32_t viewIndex,
+                                  uint32_t arrayLayer,
+                                  XrFoveationMetalStateMNDX *state);
++
++XRAPI_ATTR XrResult XRAPI_CALL
++oxr_xrLookupFoveationMetalStateMNDX(XrSwapchain swapchain,
++                                 uint32_t viewIndex,
++                                 uint32_t arrayLayer,
++                                 XrFoveationMetalStateMNDX *state);
++
++XRAPI_ATTR XrResult XRAPI_CALL
++oxr_xrLookupFoveationMetalStateForExtentMNDX(XrSwapchain swapchain,
++                                 uint32_t viewIndex,
++                                 uint32_t arrayLayer,
++                                 uint32_t width, uint32_t height, XrFoveationMetalStateMNDX *state);
+ #endif
+ 
+ #ifdef OXR_HAVE_FB_foveation
+diff --git a/src/xrt/state_trackers/oxr/oxr_api_negotiate.c b/src/xrt/state_trackers/oxr/oxr_api_negotiate.c
+index cb66aacb9..faf3a8e76 100644
+--- a/src/xrt/state_trackers/oxr/oxr_api_negotiate.c
++++ b/src/xrt/state_trackers/oxr/oxr_api_negotiate.c
+@@ -306,6 +306,8 @@ handle_non_null(struct oxr_instance *inst, struct oxr_logger *log, const char *n
+ 
+ #ifdef OXR_HAVE_MNDX_foveation_metal
+ 	ENTRY_IF_EXT(xrGetFoveationMetalStateMNDX, MNDX_foveation_metal);
++	ENTRY_IF_EXT(xrLookupFoveationMetalStateMNDX, MNDX_foveation_metal);
++	ENTRY_IF_EXT(xrLookupFoveationMetalStateForExtentMNDX, MNDX_foveation_metal);
+ #endif
+ 
+ #ifdef OXR_HAVE_FB_passthrough
+diff --git a/tests/tests_metal_foveation_cache.mm b/tests/tests_metal_foveation_cache.mm
+index 03479ebe3..1ae2bc2af 100644
+--- a/tests/tests_metal_foveation_cache.mm
++++ b/tests/tests_metal_foveation_cache.mm
+@@ -327,6 +327,7 @@
+ 	CHECK(same_map(submitted(cache, 1, 1), right));
+ 
+ 	comp_metal_foveation_cache_destroy(&cache);
++	CHECK(cache.live_entry_count == 0);
+ }
+ 
+ namespace {
+@@ -420,6 +421,7 @@
+ 	[layer release];
+ 
+ 	comp_metal_foveation_cache_destroy(&cache);
++	CHECK(cache.live_entry_count == 0);
+ }
+ 
+ } // namespace
+@@ -486,3 +488,80 @@
+ 		check_packed_layout(metal.device, views, make_state(-0.2f, 0.6f));
+ 	}
+ }
++
++TEST_CASE("Metal lookup maps do not select released-image reconstruction", "[metal][foveation]")
++{
++	MetalDevice metal;
++	REQUIRE(metal.device != nil);
++	comp_metal_foveation_cache cache = {};
++	REQUIRE(comp_metal_foveation_cache_init(&cache, (__bridge void *)metal.device, kWidth, kHeight, 1, 3));
++	xrt_foveation_state state = make_state(-0.4f, 0.4f);
++	REQUIRE(comp_metal_foveation_cache_set(&cache, &state) == XRT_SUCCESS);
++	xrt_metal_foveation_view_layout views[2] = {kSideBySide[0], kSideBySide[1]};
++	xrt_metal_foveation_state borrowed = {}, image = {}, selected = {};
++	REQUIRE(comp_metal_foveation_cache_lookup_packed(&cache, views, 2, 0, &borrowed) == XRT_SUCCESS);
++	REQUIRE(borrowed.enabled);
++	REQUIRE(comp_metal_foveation_cache_bind_released_image(&cache, 0) == XRT_SUCCESS);
++	REQUIRE(comp_metal_foveation_cache_get_image(&cache, 0, 0, &image) == XRT_SUCCESS);
++	CHECK_FALSE(image.enabled);
++
++	REQUIRE(comp_metal_foveation_cache_get_packed(&cache, views, 2, 0, &selected) == XRT_SUCCESS);
++	REQUIRE(comp_metal_foveation_cache_bind_released_image(&cache, 1) == XRT_SUCCESS);
++	state = make_state(0.7f, -0.7f);
++	REQUIRE(comp_metal_foveation_cache_set(&cache, &state) == XRT_SUCCESS);
++	REQUIRE(comp_metal_foveation_cache_lookup_packed(&cache, views, 2, 0, &borrowed) == XRT_SUCCESS);
++	CHECK(borrowed.rasterization_rate_map != selected.rasterization_rate_map);
++	REQUIRE(comp_metal_foveation_cache_bind_released_image(&cache, 2) == XRT_SUCCESS);
++	REQUIRE(comp_metal_foveation_cache_get_image(&cache, 2, 0, &image) == XRT_SUCCESS);
++	CHECK(image.rasterization_rate_map == selected.rasterization_rate_map);
++
++	const void *borrowed_map = borrowed.rasterization_rate_map;
++	views[0].flags = 0x80u;
++	CHECK(comp_metal_foveation_cache_lookup_packed(&cache, views, 2, 0, &image) == XRT_ERROR_INVALID_ARGUMENT);
++	views[0].flags = 0;
++	REQUIRE(comp_metal_foveation_cache_bind_released_image(&cache, 2) == XRT_SUCCESS);
++	REQUIRE(comp_metal_foveation_cache_get_image(&cache, 2, 0, &image) == XRT_SUCCESS);
++	CHECK(image.rasterization_rate_map == selected.rasterization_rate_map);
++	for (uint32_t i = 0; i < COMP_METAL_FOVEATION_CACHE_MAX_LOOKUP_ENTRIES + 2; ++i) {
++		views[0].width = kWidth / 2 - i - 1;
++		REQUIRE(comp_metal_foveation_cache_get_packed(&cache, views, 2, 0, &image) == XRT_SUCCESS);
++	}
++	// Selecting queries and lookup-list eviction do not free a borrowed result.
++	CHECK([(id<MTLRasterizationRateMap>)borrowed_map screenSize].width == kWidth);
++	REQUIRE(comp_metal_foveation_cache_get_image(&cache, 0, 0, &image) == XRT_SUCCESS);
++	CHECK_FALSE(image.enabled);
++	REQUIRE(comp_metal_foveation_cache_get_image(&cache, 1, 0, &image) == XRT_SUCCESS);
++	CHECK(image.rasterization_rate_map == selected.rasterization_rate_map);
++	comp_metal_foveation_cache_destroy(&cache);
++	CHECK(cache.live_entry_count == 0);
++}
++
++TEST_CASE("Metal intermediate map extents are part of the lookup identity")
++{
++	MetalDevice metal;
++	REQUIRE(metal.device != nil);
++	comp_metal_foveation_cache cache = {};
++	REQUIRE(comp_metal_foveation_cache_init(&cache, (__bridge void *)metal.device, kWidth, kHeight, 1, 1));
++	xrt_foveation_state policy = make_state(-0.4f, 0.4f);
++	REQUIRE(comp_metal_foveation_cache_set(&cache, &policy) == XRT_SUCCESS);
++	xrt_metal_foveation_view_layout views[2] = {kSideBySide[0], kSideBySide[1]};
++	xrt_metal_foveation_state selected = {}, borrowed = {}, image = {};
++	REQUIRE(comp_metal_foveation_cache_get_packed(&cache, views, 2, 0, &selected) == XRT_SUCCESS);
++	REQUIRE(comp_metal_foveation_cache_lookup_extent(&cache, views, 2, 0, kWidth * 2, kHeight * 2, &borrowed) == XRT_SUCCESS);
++	CHECK(borrowed.rasterization_rate_map != selected.rasterization_rate_map);
++	CHECK([(id<MTLRasterizationRateMap>)borrowed.rasterization_rate_map screenSize].width == kWidth * 2);
++	REQUIRE(comp_metal_foveation_cache_bind_released_image(&cache, 0) == XRT_SUCCESS);
++	REQUIRE(comp_metal_foveation_cache_get_image(&cache, 0, 0, &image) == XRT_SUCCESS);
++	CHECK(image.rasterization_rate_map == selected.rasterization_rate_map);
++	CHECK(comp_metal_foveation_cache_lookup_extent(&cache, views, 2, 0, 0, kHeight, &borrowed) == XRT_ERROR_INVALID_ARGUMENT);
++	CHECK(comp_metal_foveation_cache_lookup_extent(&cache, views, 2, 0, 16385, kHeight, &borrowed) == XRT_ERROR_INVALID_ARGUMENT);
++	CHECK(comp_metal_foveation_cache_lookup_extent(&cache, views, 2, 0, kWidth / 4, kHeight, &borrowed) == XRT_ERROR_INVALID_ARGUMENT);
++	policy.enabled = false;
++	REQUIRE(comp_metal_foveation_cache_set(&cache, &policy) == XRT_SUCCESS);
++	REQUIRE(comp_metal_foveation_cache_lookup_extent(&cache, views, 2, 0, kWidth * 2, kHeight * 2, &borrowed) == XRT_SUCCESS);
++	CHECK_FALSE(borrowed.enabled);
++	CHECK(borrowed.physical_width == kWidth * 2);
++	CHECK(borrowed.physical_height == kHeight * 2);
++	comp_metal_foveation_cache_destroy(&cache);
++	CHECK(cache.live_entry_count == 0);
++}

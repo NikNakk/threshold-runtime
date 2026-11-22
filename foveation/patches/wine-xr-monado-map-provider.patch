@@ -1,0 +1,495 @@
+diff --git a/docs/dxmt-gaze-foveation.md b/docs/dxmt-gaze-foveation.md
+index 3ebea2e..73b9e45 100644
+--- a/docs/dxmt-gaze-foveation.md
++++ b/docs/dxmt-gaze-foveation.md
+@@ -296,3 +296,28 @@ scissor rectangles in logical coordinates, so the time came from drawing less.
+ Reverted; the default runtimes never had it. Whether targets allocated at the
+ physical size would work, as Apple's own use of rate maps does, is untested.
+ 
++
++## Runtime-owned map provider candidate (19 November 2026)
++
++`MWXR_FOVEATION_PROVIDER=monado` with `MWXR_GAZE_FOVEATION=1` uses the additive
++Monado v4 non-selecting target-extent lookup instead of the angular bridge map.
++It requires `DXMT_RATE_MAP_POSITION=1`, `DXMT_RATE_MAP_READ=1` and
++`DXMT_STAY_WARPED=external`; incompatible settings or a missing lookup are
++rejected. Fixed controls use `MWXR_GAZE_FOVEATION_FIXED=1`. Gaze-loss policy
++belongs to Monado. Shader translation, map/image layout and final reconstruction
++remain in DXMT; ordinary final images never select compositor reconstruction.
++
++Provider preparation/binding precedes native image acquisition so a failed map
++query cannot leave a hidden acquired image. The helper retains a map snapshot
++independently of the runtime borrow. Desktop tests inject lookup errors, invalid
++and disabled maps and check retry, unchanged output index and native acquire
++counts. They also cover session recreation, resolution changes, simulated gaze
++loss/recovery and opt-in 2x/4x depth/MSAA scene resolves. These are isolated
++candidate tests; defaults and installed game profiles are unchanged.
++
++The provider hot path now applies a fixed profile once per swapchain. Tracked
++profiles still refresh per frame. `MWXR_FOVEATION_TRACE=1` enables detailed map
++and validity diagnostics; production mode does not query META state solely for
++logging. An unchanged map keeps its existing retained snapshot. These changes
++preserve the selected profile and map layout rather than trading quality for
++lower CPU-side acquisition time.
+diff --git a/src/in_process/foveation_d3d11.h b/src/in_process/foveation_d3d11.h
+index 153b4d0..093212f 100644
+--- a/src/in_process/foveation_d3d11.h
++++ b/src/in_process/foveation_d3d11.h
+@@ -30,6 +30,18 @@ typedef struct XrFoveationMetalStateMNDX {
+ } XrFoveationMetalStateMNDX;
+ typedef XrResult (XRAPI_PTR *PFN_xrGetFoveationMetalStateMNDX)(XrSwapchain, uint32_t, uint32_t,
+                                                             XrFoveationMetalStateMNDX *);
++// Additive Monado v4 lookup: target extents do not select final-image reconstruction.
++#define XR_TYPE_FOVEATION_METAL_PACKED_STATE_MNDX ((XrStructureType)0x7fff5058)
++typedef struct { uint32_t viewIndex; XrRect2Di imageRect; } XrFoveationMetalViewMNDX;
++typedef struct {
++    XrStructureType type; void *next;
++    uint32_t viewCount; const XrFoveationMetalViewMNDX *views;
++    uint32_t horizontalSampleCount, verticalSampleCount;
++    float horizontalSampleRates[16], verticalSampleRates[16];
++    uint32_t boundaryCount; float x[129], y[129];
++} XrFoveationMetalPackedStateMNDX;
++typedef XrResult (XRAPI_PTR *PFN_xrLookupFoveationMetalStateForExtentMNDX)(
++    XrSwapchain, uint32_t, uint32_t, uint32_t, uint32_t, XrFoveationMetalStateMNDX *);
+ // MWXR_GAZE_FOVEATION: once per frame for the projection swapchain. Returns a borrowed
+ // MTLRasterizationRateMap over the whole packed target (0: render ordinary).
+ struct mw_gaze_foveation_params {
+@@ -39,6 +51,7 @@ struct mw_gaze_foveation_params {
+     XrFovf fovs[2];
+     uint64_t map;
+     XrResult result;
++    uint32_t view_indices[2];
+ };
+ struct mw_foveation_params {
+     XrSwapchain swapchain;
+@@ -47,3 +60,64 @@ struct mw_foveation_params {
+     uint64_t map;
+     XrResult result;
+ };
++
++// Additive Monado v5 angular profile ABI (BSL-1.0, Nick Kennedy).
++#define XR_TYPE_FOVEATION_METAL_ANGULAR_PROFILE_CREATE_INFO_MNDX ((XrStructureType)0x7fff505a)
++#define XR_TYPE_FOVEATION_METAL_ANGULAR_LOOKUP_INFO_MNDX ((XrStructureType)0x7fff505b)
++#define XR_TYPE_FOVEATION_METAL_ANGULAR_DIAGNOSTICS_MNDX ((XrStructureType)0x7fff505c)
++typedef struct XrFoveationMetalAngularProfileCreateInfoMNDX {
++ XrStructureType type; const void*  next;
++ float peripheralRate; /* finite, .1..1 */
++ float coreAngleDegrees; /* >=1 */
++ float transitionAngleDegrees; /* >=core+1 */
++ float gazeStepDegrees; /* .25..10 */
++ XrBool32 eyeTracked;
++} XrFoveationMetalAngularProfileCreateInfoMNDX;
++typedef struct XrFoveationMetalAngularViewMNDX {
++ XrRect2Di imageRect;
++ XrFovf fov;
++} XrFoveationMetalAngularViewMNDX;
++typedef struct XrFoveationMetalAngularLookupInfoMNDX {
++ XrStructureType type; const void*  next;
++ uint32_t width, height; /* 1..16384 */
++ uint32_t referenceViewIndex;
++ XrFoveationMetalAngularViewMNDX views[2]; /* actual render FOVs, may overlap */
++} XrFoveationMetalAngularLookupInfoMNDX;
++typedef struct XrFoveationMetalAngularDiagnosticsMNDX {
++ XrStructureType type; void*  next;
++ XrBool32 gazeValid, hasGaze;
++ float yawDegrees, pitchDegrees;
++ uint32_t buildCount, cacheCount;
++ float horizontalSampleRates[64], verticalSampleRates[32];
++} XrFoveationMetalAngularDiagnosticsMNDX;
++/* Runtime-owned native Metal object; borrowed until next successful lookup on
++ * this profile or profile destruction. Retain for longer use. No compositor
++ * selection or swapchain state changes. Failure preserves history and borrow.
++ * state.next may point to angular diagnostics only; previous structs unchanged.
++ * Normalized runtime gaze of referenceViewIndex is interpreted through views[0]
++ * render FOV, matching the legacy DXMT angular policy. No raw gaze ray exposed.
++ */
++typedef XrResult (XRAPI_PTR *PFN_xrLookupFoveationMetalAngularStateMNDX)(
++ XrFoveationProfileFB profile, const XrFoveationMetalAngularLookupInfoMNDX* info,
++ XrFoveationMetalStateMNDX* state);
++
++/* Version 6: optional shape chain on AngularProfileCreateInfoMNDX. Absent
++ * means legacy smoothstep, preserving every v5 field and default. Gaussian
++ * sigma is in degrees (.25..180); gaze filtering/cache/rendering are unchanged.
++ * Gaussian-core uses the existing active core (20 degrees for fixed mode).
++ * Missing tracked gaze uses the original 20/35 smoothstep until valid/held
++ * gaze is available. Fixed-mode alternatives retain their selected shape.
++ */
++#define XR_TYPE_FOVEATION_METAL_ANGULAR_SHAPE_CREATE_INFO_MNDX ((XrStructureType)0x7fff505d)
++typedef enum XrFoveationMetalAngularShapeMNDX {
++ XR_FOVEATION_METAL_ANGULAR_SHAPE_SMOOTHSTEP_MNDX = 0,
++ XR_FOVEATION_METAL_ANGULAR_SHAPE_GAUSSIAN_CLAMPED_MNDX = 1,
++ XR_FOVEATION_METAL_ANGULAR_SHAPE_GAUSSIAN_FLOOR_MNDX = 2,
++ XR_FOVEATION_METAL_ANGULAR_SHAPE_GAUSSIAN_CORE_MNDX = 3,
++ XR_FOVEATION_METAL_ANGULAR_SHAPE_MAX_ENUM_MNDX = 0x7fffffff
++} XrFoveationMetalAngularShapeMNDX;
++typedef struct XrFoveationMetalAngularShapeCreateInfoMNDX {
++ XrStructureType type; const void*  next;
++ XrFoveationMetalAngularShapeMNDX shape;
++ float sigmaDegrees;
++} XrFoveationMetalAngularShapeCreateInfoMNDX;
+diff --git a/src/in_process/graphics.cpp b/src/in_process/graphics.cpp
+index 9b3e107..2b017ac 100644
+--- a/src/in_process/graphics.cpp
++++ b/src/in_process/graphics.cpp
+@@ -335,26 +335,20 @@ extern "C" XrResult mw_pe_cleanup_instance(wine_XrInstance *instance)
+     if (active_session && active_session->instance == instance) return xrDestroySession((XrSession)active_session);
+     return XR_SUCCESS;
+ }
+-// Acquired indices are released in FIFO order; only a copy fallback needs them.
+-extern "C" XrResult WINAPI xrAcquireSwapchainImage(XrSwapchain swapchain, const XrSwapchainImageAcquireInfo *info,
+-                                                   uint32_t *index)
++// Prepare implicit Monado selection before acquiring an image. A provider or
++// binding failure must not turn a successful native acquire into a failed API
++// call while leaving an image hidden in the native/bridge FIFO.
++static XrResult prepare_gaze_frame_map(XrSwapchain swapchain)
+ {
+-    if (wine_swapchain_from_handle(swapchain)->session->vulkan) return mw_vk_acquire(swapchain, info, index);
+     auto *wrapper = wine_swapchain_from_handle(swapchain);
+     auto *state = (SwapState *)wrapper->graphics;
+-    struct xrAcquireSwapchainImage_params params = {swapchain, info, index};
+-    NTSTATUS status = UNIX_CALL(xrAcquireSwapchainImage, &params);
+-    XrResult result = call_result(status, params.result);
+-    if (XR_SUCCEEDED(result) && state->acquired && state->acquired_count < state->count)
+-        state->acquired[(state->acquired_head + state->acquired_count++) % state->count] = *index;
+-    // Once per frame, before the application records the passes for this image.
+     auto *session = (SessionState *)wrapper->session->graphics;
+     const bool eye_swapchain = session->eye_swapchains[1] &&
+                                (swapchain == session->eye_swapchains[0] || swapchain == session->eye_swapchains[1]);
+-    if (XR_SUCCEEDED(result) && wrapper->session->instance->gaze_foveation &&
++    if (wrapper->session->instance->gaze_foveation &&
+         (swapchain == session->gaze_swapchain || eye_swapchain)) {
+         mw_gaze_foveation_params gaze = {session->gaze_swapchain, wrapper->info.width, wrapper->info.height,
+-            {session->gaze_rects[0], session->gaze_rects[1]}, {session->gaze_fovs[0], session->gaze_fovs[1]}, 0, XR_SUCCESS};
++            {session->gaze_rects[0], session->gaze_rects[1]}, {session->gaze_fovs[0], session->gaze_fovs[1]}, 0, XR_SUCCESS, {0, 1}};
+         // One swapchain per eye (UEVR's Synchronized Sequential): the engine draws one eye per
+         // frame, and UEVR acquires that eye's swapchain once it has drawn it, so the next frame
+         // draws the other eye. While the acquires alternate, the map is that other eye's alone;
+@@ -364,7 +358,10 @@ extern "C" XrResult WINAPI xrAcquireSwapchainImage(XrSwapchain swapchain, const
+             session->alternations = eye != session->last_eye ? session->alternations + 1 : 0;
+             session->last_eye = eye;
+             const int mode = session->alternations >= 8 ? 1 : 0;
+-            if (mode) gaze.fovs[0] = gaze.fovs[1] = session->gaze_fovs[1 - eye];
++            if (mode) {
++                gaze.fovs[0] = gaze.fovs[1] = session->gaze_fovs[1 - eye];
++                gaze.view_indices[0] = gaze.view_indices[1] = 1 - eye;
++            }
+             if (mode != session->eye_mode_logged) {
+                 session->eye_mode_logged = mode;
+                 fprintf(stderr, "wineopenxr: gaze foveation per eye: %s\n",
+@@ -401,9 +398,43 @@ extern "C" XrResult WINAPI xrAcquireSwapchainImage(XrSwapchain swapchain, const
+             }
+         }
+         follow_scene_size(session, gaze);
+-        if (!UNIX_CALL(mw_gaze_foveation, &gaze) && gaze.map != session->gaze_map &&
+-            SUCCEEDED(session->interop->set_frame_rate_map((void *)gaze.map)))
+-            session->gaze_map = gaze.map;
++        NTSTATUS status = UNIX_CALL(mw_gaze_foveation, &gaze);
++        if (wrapper->session->instance->monado_foveation_provider && (status || XR_FAILED(gaze.result))) {
++            session->interop->set_frame_rate_map(nullptr);
++            session->gaze_map = 0;
++            fprintf(stderr, "wineopenxr: Monado map provider failed: status=%lx result=%d\n", (long)status, gaze.result);
++            return XR_FAILED(gaze.result) ? gaze.result : XR_ERROR_RUNTIME_FAILURE;
++        }
++        if (!status && gaze.map != session->gaze_map) {
++            HRESULT hr = session->interop->set_frame_rate_map((void *)gaze.map);
++            if (FAILED(hr) && wrapper->session->instance->monado_foveation_provider) return XR_ERROR_RUNTIME_FAILURE;
++            if (SUCCEEDED(hr)) session->gaze_map = gaze.map;
++        }
++    }
++    return XR_SUCCESS;
++}
++
++// Acquired indices are released in FIFO order; only a copy fallback needs them.
++extern "C" XrResult WINAPI xrAcquireSwapchainImage(XrSwapchain swapchain, const XrSwapchainImageAcquireInfo *info,
++                                                   uint32_t *index)
++{
++    if (wine_swapchain_from_handle(swapchain)->session->vulkan) return mw_vk_acquire(swapchain, info, index);
++    auto *wrapper = wine_swapchain_from_handle(swapchain);
++    auto *state = (SwapState *)wrapper->graphics;
++    const bool monado = wrapper->session->instance->monado_foveation_provider;
++    if (monado) {
++        XrResult prepared = prepare_gaze_frame_map(swapchain);
++        if (XR_FAILED(prepared)) return prepared;
++    }
++    struct xrAcquireSwapchainImage_params params = {swapchain, info, index};
++    NTSTATUS status = UNIX_CALL(xrAcquireSwapchainImage, &params);
++    XrResult result = call_result(status, params.result);
++    if (XR_SUCCEEDED(result) && state->acquired && state->acquired_count < state->count)
++        state->acquired[(state->acquired_head + state->acquired_count++) % state->count] = *index;
++    // Retain the legacy provider's ordering. Monado selection was prepared above.
++    if (XR_SUCCEEDED(result) && !monado) {
++        XrResult prepared = prepare_gaze_frame_map(swapchain);
++        if (XR_FAILED(prepared)) return prepared;
+     }
+     return result;
+ }
+diff --git a/src/in_process/graphics_native.m b/src/in_process/graphics_native.m
+index 569ad4c..c00786b 100644
+--- a/src/in_process/graphics_native.m
++++ b/src/in_process/graphics_native.m
+@@ -249,8 +249,9 @@ XrResult wine_xrReleaseSwapchainImage(XrSwapchain swapchain, const XrSwapchainIm
+ #include <math.h>
+ static struct {
+     wine_XrSession *session; XrSession host_session; XrFoveationProfileFB profile;
+-    int eye_tracked, configured, force_fixed, test;
++    int eye_tracked, configured, force_fixed, test, runtime_valid, runtime_trace;
+     float outer, core, edge, step, yaw, pitch; int have_gaze, mode; unsigned invalid_calls, built; uint64_t calls;
++    id<MTLRasterizationRateMap> runtime_map;
+     NSMutableDictionary *maps; uint64_t current; int valid_logged;
+     uint32_t logged_width, logged_height; int32_t logged_extent;
+ } gaze;
+@@ -261,7 +262,7 @@ static void gaze_forget_session(wine_XrSession *session)
+ {
+     if (gaze.session != session) return;
+     if (gaze.profile) g_xr_host_instance_dispatch_table.p_xrDestroyFoveationProfileFB(gaze.profile);
+-    @autoreleasepool { [gaze.maps release]; }
++    @autoreleasepool { [gaze.maps release]; [gaze.runtime_map release]; }
+     memset(&gaze, 0, sizeof(gaze));
+ }
+ static float gaze_rate(float delta, float core, float edge, float outer)
+@@ -366,6 +367,143 @@ static void gaze_push_kosmickrisp(const struct mw_gaze_foveation_params *p, floa
+     [layer release];
+     return map;
+ }
++// Angular v5: the bridge passes render geometry; Monado owns gaze filtering,
++// profile evaluation and the map cache. No FB swapchain update/selecting query.
++static int32_t runtime_angular_foveation(struct mw_gaze_foveation_params *p, wine_XrSession *session,
++                                        id<MTLDevice> device)
++{
++    @autoreleasepool {
++        if (gaze.session != session || gaze.host_session != session->host_session) {
++            [gaze.maps release]; [gaze.runtime_map release]; memset(&gaze, 0, sizeof(gaze));
++            gaze.session = session; gaze.host_session = session->host_session;
++            const char *fixed = getenv("MWXR_GAZE_FOVEATION_FIXED"), *trace = getenv("MWXR_FOVEATION_TRACE");
++            gaze.force_fixed = fixed && !strcmp(fixed, "1");
++            gaze.runtime_trace = trace && !strcmp(trace, "1");
++            gaze.outer=.3f; gaze.core=12.f; gaze.edge=27.f; gaze.step=2.f;
++            const char *text=getenv("MWXR_GAZE_FOVEATION");
++            if(text) sscanf(text,"%f,%f,%f,%f",&gaze.outer,&gaze.core,&gaze.edge,&gaze.step);
++            gaze.outer=fmaxf(.1f,fminf(1.f,gaze.outer)); gaze.step=fmaxf(.25f,fminf(10.f,gaze.step));
++            gaze.core=fmaxf(1.f,gaze.core); gaze.edge=fmaxf(gaze.core+1.f,gaze.edge);
++            fprintf(stderr,"wineopenxr: Monado angular map provider active (%s)\n",gaze.force_fixed?"fixed":"runtime gaze");
++        }
++        if(!gaze.profile) {
++            XrFoveationMetalAngularProfileCreateInfoMNDX angular = {
++                XR_TYPE_FOVEATION_METAL_ANGULAR_PROFILE_CREATE_INFO_MNDX, NULL,
++                gaze.outer,gaze.core,gaze.edge,gaze.step,!gaze.force_fixed};
++            XrFoveationMetalAngularShapeCreateInfoMNDX shape = {
++                XR_TYPE_FOVEATION_METAL_ANGULAR_SHAPE_CREATE_INFO_MNDX,NULL,XR_FOVEATION_METAL_ANGULAR_SHAPE_SMOOTHSTEP_MNDX,15.f};
++            const char *name=getenv("MWXR_ANGULAR_PROFILE"), *sigma=getenv("MWXR_ANGULAR_SIGMA_DEGREES");
++            if (name && strcmp(name,"smoothstep")) {
++                if (!strcmp(name,"gaussian-clamped")) shape.shape=XR_FOVEATION_METAL_ANGULAR_SHAPE_GAUSSIAN_CLAMPED_MNDX;
++                else if (!strcmp(name,"gaussian-floor")) shape.shape=XR_FOVEATION_METAL_ANGULAR_SHAPE_GAUSSIAN_FLOOR_MNDX;
++                else if (!strcmp(name,"gaussian-core")) shape.shape=XR_FOVEATION_METAL_ANGULAR_SHAPE_GAUSSIAN_CORE_MNDX;
++                else { p->result=XR_ERROR_VALIDATION_FAILURE; return 0; }
++                if (sigma) {
++                    char *end=NULL; shape.sigmaDegrees=strtof(sigma,&end);
++                    if (end==sigma || *end || !isfinite(shape.sigmaDegrees)) { p->result=XR_ERROR_VALIDATION_FAILURE; return 0; }
++                }
++                angular.next=&shape;
++            }
++            if (sigma && (!name || !strcmp(name,"smoothstep"))) { p->result=XR_ERROR_VALIDATION_FAILURE; return 0; }
++            fprintf(stderr,"wineopenxr: angular shape=%s sigma=%.6g degrees\n",name?name:"smoothstep",shape.sigmaDegrees);
++            XrFoveationProfileCreateInfoFB info = {XR_TYPE_FOVEATION_PROFILE_CREATE_INFO_FB,&angular};
++            p->result=g_xr_host_instance_dispatch_table.p_xrCreateFoveationProfileFB(session->host_session,&info,&gaze.profile);
++            if(XR_FAILED(p->result)) return 0;
++        }
++        XrFoveationMetalAngularLookupInfoMNDX info={XR_TYPE_FOVEATION_METAL_ANGULAR_LOOKUP_INFO_MNDX};
++        info.width=p->width; info.height=p->height; info.referenceViewIndex=p->view_indices[0];
++        for(unsigned i=0;i<2;++i) { info.views[i].imageRect=p->rects[i]; info.views[i].fov=p->fovs[i]; }
++        XrFoveationMetalAngularDiagnosticsMNDX diag={XR_TYPE_FOVEATION_METAL_ANGULAR_DIAGNOSTICS_MNDX};
++        XrFoveationMetalStateMNDX state={XR_TYPE_FOVEATION_METAL_STATE_MNDX,gaze.runtime_trace?&diag:NULL};
++        PFN_xrLookupFoveationMetalAngularStateMNDX lookup=session->instance->native_lookup_foveation_extent;
++        p->result=lookup(gaze.profile,&info,&state); if(XR_FAILED(p->result)) return 0;
++        id<MTLRasterizationRateMap> map=state.foveationEnabled?(id<MTLRasterizationRateMap>)state.rasterizationRateMap:nil;
++        if(state.foveationEnabled && (!map || map.device.registryID!=device.registryID || map.layerCount!=1 ||
++            map.screenSize.width!=p->width || map.screenSize.height!=p->height)) { p->result=XR_ERROR_GRAPHICS_DEVICE_INVALID; return 0; }
++        int changed=map!=gaze.runtime_map;
++        if(changed) { [map retain]; [gaze.runtime_map release]; gaze.runtime_map=map; }
++        p->map=(uint64_t)map;
++        if(gaze.runtime_trace && (!gaze.calls || changed || gaze.runtime_valid!=(int)diag.gazeValid ||
++            gaze.logged_width!=p->width || gaze.logged_height!=p->height)) {
++            fprintf(stderr,"wineopenxr: Monado map provider target=%ux%u physical=%ux%u revision=%u gaze=%s valid=%d angular=1 held=%u builds=%u\n",
++                p->width,p->height,state.physicalWidth,state.physicalHeight,state.revision,
++                gaze.force_fixed?"fixed":"runtime",(int)diag.gazeValid,diag.hasGaze,diag.buildCount);
++            gaze.runtime_valid=diag.gazeValid; gaze.logged_width=p->width; gaze.logged_height=p->height;
++        }
++        ++gaze.calls;
++    }
++    return 0;
++}
++// Runtime-owned policy and map construction. This path never calls the
++// selecting Get transport: DXMT reconstructs the final ordinary output itself.
++static int32_t runtime_gaze_foveation(struct mw_gaze_foveation_params *p, wine_XrSwapchain *swap,
++                                     wine_XrSession *session, id<MTLDevice> device)
++{
++    @autoreleasepool {
++        if (gaze.session != session || gaze.host_session != session->host_session) {
++            [gaze.maps release]; [gaze.runtime_map release];
++            memset(&gaze, 0, sizeof(gaze));
++            gaze.session = session; gaze.host_session = session->host_session;
++            const char *fixed = getenv("MWXR_GAZE_FOVEATION_FIXED");
++            gaze.force_fixed = fixed && !strcmp(fixed, "1");
++            const char *trace = getenv("MWXR_FOVEATION_TRACE");
++            gaze.runtime_trace = trace && !strcmp(trace, "1");
++            fprintf(stderr, "wineopenxr: Monado map provider active (%s)\n", gaze.force_fixed ? "fixed" : "runtime gaze");
++        }
++        if (!gaze.profile) {
++            XrFoveationEyeTrackedProfileCreateInfoMETA eye = {XR_TYPE_FOVEATION_EYE_TRACKED_PROFILE_CREATE_INFO_META};
++            XrFoveationLevelProfileCreateInfoFB level = {XR_TYPE_FOVEATION_LEVEL_PROFILE_CREATE_INFO_FB,
++                gaze.force_fixed ? NULL : &eye, XR_FOVEATION_LEVEL_HIGH_FB, 0.f, XR_FOVEATION_DYNAMIC_DISABLED_FB};
++            XrFoveationProfileCreateInfoFB info = {XR_TYPE_FOVEATION_PROFILE_CREATE_INFO_FB, &level};
++            p->result = g_xr_host_instance_dispatch_table.p_xrCreateFoveationProfileFB(session->host_session, &info, &gaze.profile);
++            if (XR_FAILED(p->result)) return 0;
++        }
++        // Fixed policy has no per-frame input to refresh. Applying it again
++        // would repeat FOV/transport work without changing a map. Tracked
++        // policy still refreshes every frame until the runtime samples it as
++        // part of its frame lifecycle.
++        if (!gaze.force_fixed || !swap->monado_profile_applied) {
++            XrSwapchainStateFoveationFB update = {XR_TYPE_SWAPCHAIN_STATE_FOVEATION_FB, NULL, 0, gaze.profile};
++            p->result = g_xr_host_instance_dispatch_table.p_xrUpdateSwapchainFB(swap->host_swapchain,
++                                                                            (const XrSwapchainStateBaseHeaderFB *)&update);
++            if (XR_FAILED(p->result)) return 0;
++            swap->monado_profile_applied = 1;
++        }
++        XrFoveationMetalViewMNDX views[2] = {{p->view_indices[0], p->rects[0]}, {p->view_indices[1], p->rects[1]}};
++        XrFoveationMetalPackedStateMNDX packed = {0};
++        packed.type = XR_TYPE_FOVEATION_METAL_PACKED_STATE_MNDX; packed.viewCount = 2; packed.views = views;
++        XrFoveationMetalStateMNDX state = {XR_TYPE_FOVEATION_METAL_STATE_MNDX, &packed};
++        PFN_xrLookupFoveationMetalStateForExtentMNDX lookup = session->instance->native_lookup_foveation_extent;
++        p->result = lookup(swap->host_swapchain, 0, 0, p->width, p->height, &state);
++        if (XR_FAILED(p->result)) return 0;
++        id<MTLRasterizationRateMap> map = state.foveationEnabled ? (id<MTLRasterizationRateMap>)state.rasterizationRateMap : nil;
++        if (state.foveationEnabled && (!map || map.device.registryID != device.registryID || map.layerCount != 1 ||
++            map.screenSize.width != p->width || map.screenSize.height != p->height)) {
++            p->result = XR_ERROR_GRAPHICS_DEVICE_INVALID;
++            return 0;
++        }
++        int gaze_valid = -1;
++        if (gaze.runtime_trace && !gaze.force_fixed) {
++            XrFoveationEyeTrackedStateMETA eye_state = {XR_TYPE_FOVEATION_EYE_TRACKED_STATE_META};
++            if (XR_SUCCEEDED(g_xr_host_instance_dispatch_table.p_xrGetFoveationEyeTrackedStateMETA(session->host_session, &eye_state)))
++                gaze_valid = !!(eye_state.flags & XR_FOVEATION_EYE_TRACKED_STATE_VALID_BIT_META);
++        }
++        // Own a snapshot across future policy updates/lookups and the PE call.
++        const int changed = map != gaze.runtime_map;
++        if (changed) { [map retain]; [gaze.runtime_map release]; gaze.runtime_map = map; }
++        p->map = (uint64_t)map;
++        if (gaze.runtime_trace && (gaze.calls == 0 || changed || gaze_valid != gaze.runtime_valid || gaze.logged_width != p->width || gaze.logged_height != p->height)) {
++            gaze.logged_width = p->width; gaze.logged_height = p->height;
++            fprintf(stderr, "wineopenxr: Monado map provider target=%ux%u physical=%ux%u revision=%u gaze=%s valid=%d\n",
++                    p->width, p->height, state.physicalWidth, state.physicalHeight, state.revision,
++                    gaze.force_fixed ? "fixed" : "runtime", gaze_valid);
++            gaze.runtime_valid = gaze_valid;
++        }
++        ++gaze.calls;
++    }
++    return 0;
++}
++
+ int32_t mw_gaze_foveation_call(void *args)
+ {
+     struct mw_gaze_foveation_params *p = args;
+@@ -374,7 +512,14 @@ int32_t mw_gaze_foveation_call(void *args)
+     wine_XrSession *session = swap->session;
+     id<MTLDevice> device = (id<MTLDevice>)session->metal_device;
+     if (!session->instance->gaze_foveation || !device || !p->width || !p->height ||
+-        ![device supportsRasterizationRateMapWithLayerCount:1]) return 0;
++        ![device supportsRasterizationRateMapWithLayerCount:1]) {
++        if (session->instance->monado_foveation_provider) p->result = XR_ERROR_FEATURE_UNSUPPORTED;
++        return 0;
++    }
++    if (session->instance->monado_foveation_provider == 2)
++        return runtime_angular_foveation(p, session, device);
++    if (session->instance->monado_foveation_provider)
++        return runtime_gaze_foveation(p, swap, session, device);
+     @autoreleasepool {
+         if (gaze.session != session || gaze.host_session != session->host_session) {
+             if (gaze.profile && gaze.host_session == session->host_session)
+diff --git a/src/in_process/openxr.c b/src/in_process/openxr.c
+index 8a5d951..0d54480 100644
+--- a/src/in_process/openxr.c
++++ b/src/in_process/openxr.c
+@@ -120,7 +120,7 @@ XrResult wine_xrCreateInstance(const XrInstanceCreateInfo *info, XrInstance *ins
+         pthread_mutex_unlock(&instance_mutex);
+         return XR_ERROR_FEATURE_UNSUPPORTED;
+     }
+-    const char *native_names[16];
++    const char *native_names[20];
+     uint32_t native_count = 0;
+     if (wrapper->d3d11_enabled || wrapper->vulkan_enabled || wrapper->vulkan2_enabled) native_names[native_count++] = XR_KHR_METAL_ENABLE_EXTENSION_NAME;
+     if (wrapper->win32_time_enabled) native_names[native_count++] = native_timespec_extension;
+@@ -144,6 +144,32 @@ XrResult wine_xrCreateInstance(const XrInstanceCreateInfo *info, XrInstance *ins
+         fprintf(stderr, "wineopenxr: gaze foveation %s\n",
+                 wrapper->gaze_foveation == 1 ? "requested from the runtime" : "fixed (runtime has no foveation state)");
+     }
++    const char *provider = getenv("MWXR_FOVEATION_PROVIDER");
++    if (provider && (!strcmp(provider, "monado") || !strcmp(provider, "monado-angular"))) {
++        const char *positions = getenv("DXMT_RATE_MAP_POSITION"), *reads = getenv("DXMT_RATE_MAP_READ");
++        const char *stay = getenv("DXMT_STAY_WARPED");
++        // The final imported image is excluded from mapped passes only when
++        // the read/layout integration is active. Reject incomplete settings.
++        if (!positions || strcmp(positions, "1") || !reads || strcmp(reads, "1") || !stay || strcmp(stay, "external")) {
++            fprintf(stderr, "wineopenxr: Monado provider requires DXMT_RATE_MAP_POSITION=1 DXMT_RATE_MAP_READ=1 DXMT_STAY_WARPED=external\n");
++            pthread_mutex_unlock(&instance_mutex);
++            return XR_ERROR_FEATURE_UNSUPPORTED;
++        }
++        // Preserve application-owned explicit transport; this provider is only
++        // the bridge's opt-in implicit scene map source.
++        if (!wrapper->d3d11_enabled || wrapper->foveation_extensions || wrapper->foveation_d3d11_enabled ||
++            wrapper->gaze_foveation != 1 || !native_extension_present(XR_MNDX_FOVEATION_METAL_EXTENSION_NAME)) {
++            pthread_mutex_unlock(&instance_mutex);
++            return XR_ERROR_FEATURE_UNSUPPORTED;
++        }
++        const char *fixed = getenv("MWXR_GAZE_FOVEATION_FIXED");
++        if ((!fixed || strcmp(fixed, "1")) && !native_extension_present("XR_META_foveation_eye_tracked")) {
++            pthread_mutex_unlock(&instance_mutex);
++            return XR_ERROR_EXTENSION_NOT_PRESENT;
++        }
++        native_names[native_count++] = XR_MNDX_FOVEATION_METAL_EXTENSION_NAME;
++        wrapper->monado_foveation_provider = !strcmp(provider, "monado-angular") ? 2 : 1;
++    }
+     XrInstanceCreateInfo native_info = *info;
+     native_info.enabledExtensionCount = native_count;
+     native_info.enabledExtensionNames = native_count ? native_names : NULL;
+@@ -156,6 +182,18 @@ XrResult wine_xrCreateInstance(const XrInstanceCreateInfo *info, XrInstance *ins
+         if (wrapper->foveation_d3d11_enabled)
+             xrGetInstanceProcAddr(*instance, "xrGetFoveationMetalStateMNDX",
+                                  (PFN_xrVoidFunction *)&wrapper->native_get_foveation_metal);
++        if (wrapper->monado_foveation_provider) {
++            result = xrGetInstanceProcAddr(*instance, wrapper->monado_foveation_provider == 2 ?
++                "xrLookupFoveationMetalAngularStateMNDX" : "xrLookupFoveationMetalStateForExtentMNDX",
++                                          (PFN_xrVoidFunction *)&wrapper->native_lookup_foveation_extent);
++            if (XR_FAILED(result) || !wrapper->native_lookup_foveation_extent) {
++                xrDestroyInstance(*instance);
++                *instance = XR_NULL_HANDLE;
++                live_instance = XR_NULL_HANDLE;
++                pthread_mutex_unlock(&instance_mutex);
++                return XR_ERROR_FUNCTION_UNSUPPORTED;
++            }
++        }
+         if (wrapper->win32_time_enabled) {
+             xrGetInstanceProcAddr(*instance, "xrConvertTimespecTimeToTimeKHR",
+                                   (PFN_xrVoidFunction *)&wrapper->native_timespec_to_time);
+diff --git a/src/in_process/openxr_loader.h b/src/in_process/openxr_loader.h
+index f15889b..0b21740 100644
+--- a/src/in_process/openxr_loader.h
++++ b/src/in_process/openxr_loader.h
+@@ -58,6 +58,8 @@ typedef struct { XrInstance host_instance; void *required_metal_device; uint32_t
+     uint32_t visibility_mask_enabled; // XR_KHR_visibility_mask, passed through natively
+     uint32_t foveation_extensions, foveation_d3d11_enabled;
+     void *native_get_foveation_metal;
++    void *native_lookup_foveation_extent;
++    uint32_t monado_foveation_provider;
+     uint32_t gaze_foveation; // MWXR_GAZE_FOVEATION: bridge-built rate maps centred on Monado gaze
+ } wine_XrInstance;
+ typedef struct { XrSession host_session; wine_XrInstance *instance; void *metal_device;
+@@ -67,6 +69,7 @@ typedef struct { XrSession host_session; wine_XrInstance *instance; void *metal_
+ // uses an explicit graphics copy fallback (native MTLTexture objects).
+ typedef struct { XrSwapchain host_swapchain; wine_XrSession *session; XrSwapchainCreateInfo info;
+     void *graphics; void *copy_source, *copy_target;
++    uint32_t monado_profile_applied; // fixed implicit policy is installed once per swapchain
+     void *capture_texture; // native MTLTexture being released, for MWXR_CAPTURE_DIR
+ } wine_XrSwapchain;
+ static inline wine_XrInstance *wine_instance_from_handle(XrInstance h) { return (wine_XrInstance *)h; }

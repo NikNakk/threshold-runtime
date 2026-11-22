@@ -1,0 +1,35 @@
+{
+  "device" : "Apple M5",
+  "rows" : [
+    {
+      "cached_lookup_ns" : 256.20749999999998,
+      "sigma_degrees" : 0,
+      "recipe_us" : 3.4806937499999999,
+      "profile" : "smoothstep",
+      "cold_lookup_median_us" : 62.417000000000002
+    },
+    {
+      "cached_lookup_ns" : 261.63042000000002,
+      "sigma_degrees" : 28.862548828125,
+      "recipe_us" : 4.0623832999999996,
+      "profile" : "gaussian-clamped",
+      "cold_lookup_median_us" : 62.209000000000003
+    },
+    {
+      "cached_lookup_ns" : 263.04000000000002,
+      "sigma_degrees" : 20.897552490234375,
+      "recipe_us" : 4.0314874999999999,
+      "profile" : "gaussian-floor",
+      "cold_lookup_median_us" : 48.082999999999998
+    },
+    {
+      "cached_lookup_ns" : 261.19,
+      "sigma_degrees" : 8.2643661499023438,
+      "recipe_us" : 4.071625,
+      "profile" : "gaussian-core",
+      "cold_lookup_median_us" : 46.375
+    }
+  ],
+  "note" : "Single-process CPU wall timing. No IPC or GPU commands. Recipe only on cache miss; hits do not evaluate Gaussian\/trig functions.",
+  "sink" : 45301.53125
+}

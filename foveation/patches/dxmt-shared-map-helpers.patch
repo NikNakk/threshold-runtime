@@ -1,0 +1,119 @@
+diff --git a/meson.build b/meson.build
+index e10c901..075881f 100644
+--- a/meson.build
++++ b/meson.build
+@@ -116,7 +116,7 @@ xcrun = find_program('xcrun')
+ 
+ metalir_generator = generator(xcrun,
+   output    : [ '@BASENAME@.air'],
+-  arguments : [ '-sdk', 'macosx', 'metal', '-o', '@OUTPUT@', '-c', '@INPUT@', '@EXTRA_ARGS@'],
++  arguments : [ '-sdk', 'macosx', 'metal', '-fmodules-cache-path=' + meson.project_build_root() / 'metal-module-cache', '-o', '@OUTPUT@', '-c', '@INPUT@', '@EXTRA_ARGS@'],
+ )
+ 
+ metallib_generator = generator(xcrun,
+diff --git a/meson.options b/meson.options
+index 715b176..b8f0214 100644
+--- a/meson.options
++++ b/meson.options
+@@ -8,4 +8,5 @@ option('wine_builtin_dll', type : 'boolean', value : true)
+ option('enable_tests', type : 'boolean', value : false)
+ option('enable_nvapi', type : 'boolean', value : false)
+ option('enable_nvngx', type : 'boolean', value : false)
+-option('enable_d3d12', type : 'boolean', value : false)
+\ No newline at end of file
++option('enable_d3d12', type : 'boolean', value : false)
++option('threshold_foveation_root', type : 'string', value : '', description : 'Optional Threshold shared Metal foveation library prefix for native bridge')
+diff --git a/src/winemetal/unix/meson.build b/src/winemetal/unix/meson.build
+index 3f20c2b..ce427f5 100644
+--- a/src/winemetal/unix/meson.build
++++ b/src/winemetal/unix/meson.build
+@@ -23,12 +23,23 @@ winemetal_unix_ld_args = [
+   '-lsqlite3',
+ ]
+ winemetal_unix_link_depends = []
++threshold_foveation_args = []
++threshold_foveation_root = get_option('threshold_foveation_root')
++if threshold_foveation_root != ''
++  threshold_foveation_library = threshold_foveation_root / 'lib/libthreshold_foveation.dylib'
++  if not fs.is_file(threshold_foveation_library)
++    error('Build the shared foveation library for the native bridge architecture first')
++  endif
++  threshold_foveation_args = ['-DTHRESHOLD_SHARED_FOVEATION=1', '-I' + threshold_foveation_root / 'include']
++  winemetal_unix_ld_args += [threshold_foveation_library, '-Wl,-rpath,' + threshold_foveation_root / 'lib']
++  winemetal_unix_link_depends += threshold_foveation_library
++endif
+ 
+ shared_library('winemetal', winemetal_unix_src,
+   name_prefix         : '',
+   dependencies        : [ airconv_dep_darwin ],
+   include_directories : dxmt_include_path,
+-  c_args              : ['-ObjC'],
++  c_args              : ['-ObjC'] + threshold_foveation_args,
+   link_args           : winemetal_unix_ld_args,
+   native              : true,
+   name_suffix         : 'so',
+diff --git a/src/winemetal/unix/winemetal_unix.c b/src/winemetal/unix/winemetal_unix.c
+index b278472..67953d6 100644
+--- a/src/winemetal/unix/winemetal_unix.c
++++ b/src/winemetal/unix/winemetal_unix.c
+@@ -15,6 +15,9 @@
+ #include "../winemetal_thunks.h"
+ #include "../airconv_thunks.h"
+ #include "winemetal_fixed_psvr2_profile.h"
++#ifdef THRESHOLD_SHARED_FOVEATION
++#include <threshold_foveation.h>
++#endif
+ 
+ typedef int NTSTATUS;
+ #define STATUS_SUCCESS 0
+@@ -29,6 +32,41 @@ execute_on_main(dispatch_block_t block) {
+   }
+ }
+ 
++#ifdef THRESHOLD_SHARED_FOVEATION
++static NTSTATUS
++_MTLDevice_retainRasterizationRateMap(void *args) {
++  struct unixcall_mtldevice_retainobject *params = args;
++  params->ret = 0;
++  struct tf_metal_map_info info;
++  if (tf_abi_version() != TF_ABI_VERSION ||
++      tf_metal_get_map_info((void *)params->object, 0, &info) || info.layer_count != 1)
++    return STATUS_SUCCESS;
++  id<MTLRasterizationRateMap> map = (id<MTLRasterizationRateMap>)params->object;
++  if (map.device != (id<MTLDevice>)params->device) return STATUS_SUCCESS;
++  if (params->info.ptr) {
++    const struct WMTSize *size = params->info.ptr;
++    if (info.logical_width != size->width || info.logical_height != size->height)
++      return STATUS_SUCCESS;
++  }
++  params->ret = (obj_handle_t)[map retain];
++  return STATUS_SUCCESS;
++}
++
++static NTSTATUS
++_MTLDevice_rateMapInversePositions(void *args) {
++  struct unixcall_rate_map_inverse_positions *p = args;
++  p->ret = 0;
++  struct tf_metal_map_info info;
++  if (tf_abi_version() != TF_ABI_VERSION ||
++      tf_metal_get_map_info((void *)p->map, 0, &info) || info.layer_count != 1)
++    return STATUS_SUCCESS;
++  id<MTLRasterizationRateMap> map = (id<MTLRasterizationRateMap>)p->map;
++  if (map.device != (id<MTLDevice>)p->device) return STATUS_SUCCESS;
++  p->logical_size = (struct WMTSize){info.logical_width, info.logical_height, 1};
++  p->ret = (obj_handle_t)tf_metal_copy_coordinate_buffer(map, 0);
++  return STATUS_SUCCESS;
++}
++#else
+ static NTSTATUS
+ _MTLDevice_retainRasterizationRateMap(void *args) {
+   struct unixcall_mtldevice_retainobject *params = args;
+@@ -102,6 +140,8 @@ _MTLDevice_rateMapInversePositions(void *args) {
+   return STATUS_SUCCESS;
+ }
+ 
++#endif
++
+ // Bounded fixed-centre prototype; reuse the existing map/position transport.
+ static NTSTATUS
+ _MTLDevice_newStereoRateMap(void *args) {

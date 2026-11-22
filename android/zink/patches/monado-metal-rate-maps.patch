@@ -1,0 +1,301 @@
+diff --git a/meson.options b/meson.options
+index 1dce628ea34..1ba190bc38b 100644
+--- a/meson.options
++++ b/meson.options
+@@ -936,3 +936,5 @@ option(
+   value : true,
+   description : 'Build panfrost Rust components.'
+ )
++
++option('threshold-foveation-root', type : 'string', value : '', description : 'Optional Threshold shared Metal foveation library prefix')
+diff --git a/src/kosmickrisp/bridge/meson.build b/src/kosmickrisp/bridge/meson.build
+index 29ce0c96efb..deaec3f4c8b 100644
+--- a/src/kosmickrisp/bridge/meson.build
++++ b/src/kosmickrisp/bridge/meson.build
+@@ -65,6 +65,18 @@ if host_machine.system() == 'darwin'
+   )
+ endif
+ 
++threshold_foveation_dep = declare_dependency()
++threshold_foveation_root = get_option('threshold-foveation-root')
++if host_machine.system() == 'darwin' and threshold_foveation_root != ''
++  threshold_foveation_dep = declare_dependency(
++    dependencies : meson.get_compiler('c').find_library('threshold_foveation', dirs : [threshold_foveation_root / 'lib'], required : true),
++    include_directories : include_directories(threshold_foveation_root / 'include'),
++    compile_args : ['-DTHRESHOLD_SHARED_FOVEATION=1'],
++    link_args : ['-Wl,-rpath,' + threshold_foveation_root / 'lib'],
++  )
++  mtl_bridge_dependencies += threshold_foveation_dep
++endif
++
+ libmtl_bridge = static_library(
+   'mtl_bridge',
+   [mtl_bridge_files],
+@@ -77,4 +89,5 @@ libmtl_bridge = static_library(
+ 
+ idep_mtl_bridge = declare_dependency(
+   link_with : libmtl_bridge,
++  dependencies : threshold_foveation_dep,
+ )
+diff --git a/src/kosmickrisp/bridge/mtl_rate_map.h b/src/kosmickrisp/bridge/mtl_rate_map.h
+index 836fecbc1d5..37cd8d4a887 100644
+--- a/src/kosmickrisp/bridge/mtl_rate_map.h
++++ b/src/kosmickrisp/bridge/mtl_rate_map.h
+@@ -29,4 +29,6 @@ void mtl_rate_map_copy_parameters(mtl_rate_map *map, mtl_buffer *buffer,
+ void mtl_render_pass_descriptor_set_rate_map(
+    mtl_render_pass_descriptor *descriptor, mtl_rate_map *map);
+ 
++mtl_rate_map *mtl_texture_copy_rate_map(mtl_texture *texture);
++
+ #endif /* MTL_RATE_MAP_H */
+diff --git a/src/kosmickrisp/bridge/mtl_rate_map.m b/src/kosmickrisp/bridge/mtl_rate_map.m
+index 8df64545a6c..30c3fc2aa97 100644
+--- a/src/kosmickrisp/bridge/mtl_rate_map.m
++++ b/src/kosmickrisp/bridge/mtl_rate_map.m
+@@ -7,6 +7,8 @@
+ 
+ #include <Metal/MTL4RenderPass.h>
+ #include <Metal/MTLDevice.h>
++#include <Metal/MTLTexture.h>
++#include <objc/runtime.h>
+ #include <Metal/MTLRasterizationRate.h>
+ 
+ mtl_rate_map *
+@@ -72,3 +74,50 @@
+          (id<MTLRasterizationRateMap>)map;
+    }
+ }
++
++#ifdef THRESHOLD_SHARED_FOVEATION
++#include <threshold_foveation.h>
++
++__attribute__((visibility("default"))) int
++kk_metal_foveation_set_texture(void *texture, void *map)
++{
++   return tf_metal_set_texture_map(texture, map);
++}
++
++mtl_rate_map *
++mtl_texture_copy_rate_map(mtl_texture *texture)
++{
++   return tf_metal_copy_texture_map(texture);
++}
++#else
++static char rate_map_key;
++
++static id<MTLTexture>
++rate_map_root(id<MTLTexture> texture)
++{
++   while (texture.parentTexture)
++      texture = texture.parentTexture;
++   return texture;
++}
++
++__attribute__((visibility("default"))) int
++kk_metal_foveation_set_texture(void *texture, void *map)
++{
++   if (!texture)
++      return -1;
++   id<MTLTexture> root = rate_map_root((id<MTLTexture>)texture);
++   id<MTLRasterizationRateMap> rate = (id<MTLRasterizationRateMap>)map;
++   if (rate && (rate.device != root.device || rate.layerCount != 1 ||
++                rate.screenSize.width != root.width || rate.screenSize.height != root.height))
++      return -1;
++   objc_setAssociatedObject(root, &rate_map_key, rate, OBJC_ASSOCIATION_RETAIN);
++   return 0;
++}
++
++mtl_rate_map *
++mtl_texture_copy_rate_map(mtl_texture *texture)
++{
++   return [objc_getAssociatedObject(rate_map_root((id<MTLTexture>)texture), &rate_map_key) retain];
++}
++
++#endif
+diff --git a/src/kosmickrisp/bridge/stubs/mtl_rate_map.c b/src/kosmickrisp/bridge/stubs/mtl_rate_map.c
+index 76c41fb2571..2076503ee89 100644
+--- a/src/kosmickrisp/bridge/stubs/mtl_rate_map.c
++++ b/src/kosmickrisp/bridge/stubs/mtl_rate_map.c
+@@ -39,3 +39,5 @@ mtl_render_pass_descriptor_set_rate_map(mtl_render_pass_descriptor *descriptor,
+                                         mtl_rate_map *map)
+ {
+ }
++
++mtl_rate_map *mtl_texture_copy_rate_map(mtl_texture *texture) { return NULL; }
+diff --git a/src/kosmickrisp/vulkan/kk_cmd_copy.c b/src/kosmickrisp/vulkan/kk_cmd_copy.c
+index ed6913dbeef..b1640cd9260 100644
+--- a/src/kosmickrisp/vulkan/kk_cmd_copy.c
++++ b/src/kosmickrisp/vulkan/kk_cmd_copy.c
+@@ -7,6 +7,7 @@
+ 
+ #include "kk_cmd_buffer.h"
+ #include "kk_fdm.h"
++#include "kosmickrisp/bridge/mtl_rate_map.h"
+ 
+ #include "kk_bo.h"
+ #include "kk_buffer.h"
+@@ -364,6 +365,14 @@ kk_CmdCopyImage2(VkCommandBuffer commandBuffer,
+    VK_FROM_HANDLE(kk_cmd_buffer, cmd, commandBuffer);
+    VK_FROM_HANDLE(kk_image, src, pCopyImageInfo->srcImage);
+    VK_FROM_HANDLE(kk_image, dst, pCopyImageInfo->dstImage);
++   void *src_map = mtl_texture_copy_rate_map(src->planes[0].mtl_handle);
++   void *dst_map = mtl_texture_copy_rate_map(dst->planes[0].mtl_handle);
++   if (src_map || dst_map) {
++      if (src_map) mtl_release(src_map);
++      if (dst_map) mtl_release(dst_map);
++      vk_command_buffer_set_error(&cmd->vk, VK_ERROR_FEATURE_NOT_PRESENT);
++      return;
++   }
+    kk_fdm_note_use(&src->vk, "copy source");
+    kk_fdm_note_use(&dst->vk, "copy destination");
+ 
+diff --git a/src/kosmickrisp/vulkan/kk_fdm.c b/src/kosmickrisp/vulkan/kk_fdm.c
+index 895cbdff31b..ddf7f8962b4 100644
+--- a/src/kosmickrisp/vulkan/kk_fdm.c
++++ b/src/kosmickrisp/vulkan/kk_fdm.c
+@@ -4,6 +4,9 @@
+  */
+ 
+ #include "kk_fdm.h"
++#ifdef THRESHOLD_SHARED_FOVEATION
++#include <threshold_foveation.h>
++#endif
+ 
+ #include "kk_bo.h"
+ #include "kk_debug.h"
+@@ -663,6 +666,75 @@ kk_fdm_publish(struct kk_cmd_buffer *cmd, struct kk_image *density,
+    image->rate_params_serial = density->fdm.serial;
+ }
+ 
++static uint64_t
++kk_metal_foveation_setup(struct kk_cmd_buffer *cmd,
++                         mtl_render_pass_descriptor *descriptor,
++                         VkExtent2D screen)
++{
++   struct kk_rendering_state *render = &cmd->state.gfx.render;
++   if (!debug_get_bool_option("KK_METAL_FOVEATION", false))
++      return 0;
++   void *map = NULL;
++   for (uint32_t i = 0; i < render->color_att_count && !map; i++) {
++      struct kk_image_view *views[] = {render->color_att[i].iview, render->color_att[i].resolve_iview};
++      for (uint32_t j = 0; j < ARRAY_SIZE(views) && !map; j++)
++         if (views[j])
++            map = mtl_texture_copy_rate_map(views[j]->planes[0].mtl_handle_render);
++   }
++   if (!map)
++      return 0;
++   struct kk_image_view *view = render->color_att[0].iview;
++   if (render->color_att_count != 1 || !view || render->samples != 1 ||
++       render->view_mask || render->layer_count != 1 ||
++       render->color_att[0].resolve_mode != VK_RESOLVE_MODE_NONE ||
++       view->vk.base_mip_level || view->vk.base_array_layer || view->vk.layer_count != 1 ||
++       view->vk.image->extent.width != screen.width ||
++       view->vk.image->extent.height != screen.height) {
++      mesa_loge("kk-monado: unsupported render pass targets a rate-mapped image");
++      mtl_release(map);
++      vk_command_buffer_set_error(&cmd->vk, VK_ERROR_FEATURE_NOT_PRESENT);
++      return 0;
++   }
++   uint64_t bytes = mtl_rate_map_parameter_size(map);
++   struct kk_fdm_params *params = calloc(1, sizeof(*params));
++   struct kk_device *dev = kk_cmd_buffer_device(cmd);
++   if (!params || bytes > KK_RATE_PARAMS_SIZE_B - KK_RATE_PARAMS_HEADER_B) {
++      free(params);
++      mtl_release(map);
++      vk_command_buffer_set_error(&cmd->vk, VK_ERROR_OUT_OF_HOST_MEMORY);
++      return 0;
++   }
++   VkResult result = kk_alloc_bo(dev, &dev->vk.base, KK_RATE_PARAMS_SIZE_B, 0, &params->bo);
++   if (result != VK_SUCCESS) {
++      free(params);
++      mtl_release(map);
++      vk_command_buffer_set_error(&cmd->vk, result);
++      return 0;
++   }
++   params->dev = dev;
++   params->refs = 1;
++   struct kk_rate_params_header *header = params->bo->cpu;
++   memset(header, 0, KK_RATE_PARAMS_HEADER_B);
++   mtl_rate_map_copy_parameters(map, params->bo->map, KK_RATE_PARAMS_HEADER_B);
++   header->layers = 1;
++   header->screen[0] = screen.width;
++   header->screen[1] = screen.height;
++   mtl_rate_map_physical_size(map, 0, &header->physical[0][0], &header->physical[0][1]);
++   header->valid = 1;
++   mtl_render_pass_descriptor_set_rate_map(descriptor, map);
++   mtl_release(map);
++   kk_fdm_cmd_ref(cmd, params);
++   uint64_t address = params->bo->gpu;
++   if (kk_fdm_debug()) {
++      static unsigned logged;
++      if (logged++ < 8)
++         mesa_logi("kk-monado: rate mapped pass %ux%u physical %ux%u", screen.width,
++                   screen.height, header->physical[0][0], header->physical[0][1]);
++   }
++   kk_fdm_params_unref(params);
++   return address;
++}
++
+ void
+ kk_fdm_setup_rendering(struct kk_cmd_buffer *cmd,
+                        const VkRenderingInfo *pRenderingInfo,
+@@ -675,10 +747,11 @@ kk_fdm_setup_rendering(struct kk_cmd_buffer *cmd,
+    struct kk_image *density = NULL;
+    kk_fdm_scan_offsets(cmd);
+ 
++   const VkRenderingFragmentDensityMapAttachmentInfoEXT *fdm_info =
++      vk_find_struct_const(pRenderingInfo->pNext,
++                           RENDERING_FRAGMENT_DENSITY_MAP_ATTACHMENT_INFO_EXT);
++   bool explicit_fdm_present = fdm_info != NULL || gfx->fdm.carry;
+    if (KK_EXPERIMENTAL(FDM_RATE)) {
+-      const VkRenderingFragmentDensityMapAttachmentInfoEXT *fdm_info =
+-         vk_find_struct_const(pRenderingInfo->pNext,
+-                              RENDERING_FRAGMENT_DENSITY_MAP_ATTACHMENT_INFO_EXT);
+       if (fdm_info && fdm_info->imageView != VK_NULL_HANDLE) {
+          VK_FROM_HANDLE(kk_image_view, view, fdm_info->imageView);
+          density = container_of(view->vk.image, struct kk_image, vk);
+@@ -784,6 +857,12 @@ kk_fdm_setup_rendering(struct kk_cmd_buffer *cmd,
+          kk_fdm_publish(cmd, density, render->stencil_att.resolve_iview);
+       }
+    }
++#ifdef THRESHOLD_SHARED_FOVEATION
++   if (tf_select_source(explicit_fdm_present, true, false) == TF_SOURCE_RUNTIME)
++#else
++   if (!explicit_fdm_present)
++#endif
++      params = kk_metal_foveation_setup(cmd, descriptor, screen);
+    simple_mtx_unlock(&kk_fdm_lock);
+ 
+    struct kk_descriptor_state *desc = &gfx->descriptors;
+diff --git a/src/kosmickrisp/vulkan/kk_shader.c b/src/kosmickrisp/vulkan/kk_shader.c
+index 72d449ccdf0..299d9c30480 100644
+--- a/src/kosmickrisp/vulkan/kk_shader.c
++++ b/src/kosmickrisp/vulkan/kk_shader.c
+@@ -198,9 +198,10 @@ kk_populate_fs_key(struct kk_fs_key *key,
+    key->ms_input_fetch = KK_EXPERIMENTAL(MS_INPUT_FETCH);
+    key->tile_resolve = KK_EXPERIMENTAL(TILE_RESOLVE);
+    key->fdm_frag_coord =
+-      KK_EXPERIMENTAL(FDM_RATE) &&
+-      (state->pipeline_flags &
+-       VK_PIPELINE_CREATE_2_RENDERING_FRAGMENT_DENSITY_MAP_ATTACHMENT_BIT_EXT);
++      debug_get_bool_option("KK_METAL_FOVEATION", false) ||
++      (KK_EXPERIMENTAL(FDM_RATE) &&
++       (state->pipeline_flags &
++        VK_PIPELINE_CREATE_2_RENDERING_FRAGMENT_DENSITY_MAP_ATTACHMENT_BIT_EXT));
+    if (key->custom_resolve && state->ial) {
+       key->input_color_count = state->ial->color_attachment_count;
+       memcpy(key->input_color_map, state->ial->color_map,
+@@ -945,9 +946,10 @@ kk_lower_nir(struct kk_device *dev, nir_shader *nir, bool emulated_stage,
+    } else if (nir->info.stage == MESA_SHADER_FRAGMENT) {
+       NIR_PASS(_, nir, kk_nir_lower_fs_multiview, state->mv->view_mask);
+ 
+-      if (KK_EXPERIMENTAL(FDM_RATE) && state && state->rp &&
+-          (state->pipeline_flags &
+-           VK_PIPELINE_CREATE_2_RENDERING_FRAGMENT_DENSITY_MAP_ATTACHMENT_BIT_EXT))
++      if (debug_get_bool_option("KK_METAL_FOVEATION", false) ||
++          (KK_EXPERIMENTAL(FDM_RATE) && state && state->rp &&
++           (state->pipeline_flags &
++            VK_PIPELINE_CREATE_2_RENDERING_FRAGMENT_DENSITY_MAP_ATTACHMENT_BIT_EXT)))
+          NIR_PASS(_, nir, nir_shader_lower_instructions, kk_is_frag_coord,
+                   kk_lower_fdm_frag_coord, NULL);
+ 
