@@ -33,7 +33,8 @@ def main():
     cache.parent.mkdir(parents=True, exist_ok=True)
     if not cache.exists():
         source = str(args.source.resolve()) if args.source.exists() else lock['repository']
-        run(['git', 'clone', '--no-hardlinks', '--branch', lock['tag'], source, cache])
+        run(['git', 'clone', '--no-hardlinks', '--branch', lock.get('ref') or lock['tag'], source, cache])
+    run(['git', '-C', cache, 'checkout', '--quiet', '--detach', lock['commit']])
     if git(cache, 'rev-parse', 'HEAD') != lock['commit']:
         raise SystemExit('Dependency checkout does not match the locked commit')
     if git(cache, 'status', '--porcelain'):

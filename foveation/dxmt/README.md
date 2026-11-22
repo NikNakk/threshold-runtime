@@ -22,13 +22,13 @@ the older foveation branch. They cherry-pick cleanly:
 | `eea53ec` | Relayout before loading/blending over an image rendered with another map |
 | `93fc562` | Report scene target sizes per frame |
 
-The shared-helper adapter and build changes are saved in
-[`dxmt-shared-map-helpers.patch`](../patches/dxmt-shared-map-helpers.patch).
-`integrate.sh` recreates the combination from the existing local DXMT repository
-and initialized submodules, refusing to overwrite an existing output. The local
-base repository must remain available because the new clone shares Git objects.
+The combination, with the shared-helper adapter and build changes, is the
+`integration/shared-foveation` branch of `NikNakk/dxmt` (pinned in
+`../integration.json`). `integrate.sh` checks it out with initialized
+submodules, refusing to overwrite an existing output. A clone made from the
+local repository shares its Git objects, so that repository must stay available.
 
-The patch also puts Metal's compiler module cache inside the build directory;
+The adapter commit also puts Metal's compiler module cache inside the build directory;
 the original default cache path was outside the writable workspace.
 
 ## Reproduce

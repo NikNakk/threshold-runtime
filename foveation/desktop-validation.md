@@ -41,8 +41,10 @@ identities. There are two Monado combinations:
 - The complete KK/GLES fixture also requires the unified native-buffer/IOSurface
   work already present in the local Monado base `0a78d70db`. The composed local
   integration is `5b2b36f49`, tree `c2d9dfa875b7ff2e84c0ce3dd94b45185c145037`.
-  That prerequisite is not yet on the remote maintained branch. The lookup PR
-  stays separate from that larger body of work.
+  Since 22 November that prerequisite and the full stack are published as
+  `integration/foveation-full-stack`; the pinned
+  `integration/foveation-shared-profiles` adds the threshold-foveation profile
+  mathematics on top. The lookup PR stays separate from that larger body of work.
 
 The first maintained-only combined run passed DXMT but failed GLES during KK
 compositor readback. The composed source restores the passing GLES route.
@@ -54,13 +56,12 @@ validated. The local prerequisite can be composed reproducibly:
 python3 foveation/monado/integrate.py --output build/monado-foveation-composed
 ```
 
-This clones the local `~/Code/monado-2` prerequisite, stages only the foveation
-patch and verifies the resulting tree against the lock. It does not publish the
-prerequisite or alter the original checkout. Build arm64 service/native and
+This checks the pinned branch commit out of the local `~/Code/monado-2` (or the
+fork) and verifies its tree. It does not alter the original checkout. Build arm64 service/native and
 x86_64 client outputs from the same composed source and feature configuration.
 
-The Wine provider and DXMT changes are saved as patches and committed on their
-local integration branches. Their build/staging recipe is in
+The Wine provider and DXMT changes are branches in their own repositories,
+pinned in `integration.json`. Their build/staging recipe is in
 [the provider notes](dxmt/monado-provider.md). Both driver architectures use the
 same pinned universal helper install.
 

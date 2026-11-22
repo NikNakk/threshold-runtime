@@ -23,8 +23,8 @@ overwrite an existing directory:
   EGL import/export/shared-event series: `b598022b`, `6512fad4`, `7dd363ca`,
   `daaf36e8`, `415b90ac`.
 - Persistent shader cache: `92a75c67`.
-- New, uncommitted driver work is preserved in
-  [`monado-metal-rate-maps.patch`](../../android/zink/patches/monado-metal-rate-maps.patch).
+- Shared external rate maps: `83c465e00a85` on `NikNakk/mesa`
+  `integration/kk-shared-foveation`, which `android/zink/integrate.sh` checks out.
 
 These series cherry-pick cleanly onto the newer integration base. The older
 `experiments/wine-implicit-foveation` branch is deliberately separate: it builds
@@ -88,16 +88,14 @@ The Steam test modes found in this workspace were `XRIZER_FAKE_GAZE` and
 `MWXR_GAZE_FOVEATION_TEST`. Those synthesize gaze in their respective bridges;
 the inspected Monado simulated HMD did not expose an eye-gaze input.
 
-For this test, [`monado-simulated-eye-gaze.patch`](../../android/zink/patches/monado-simulated-eye-gaze.patch)
-adds an opt-in synthetic gaze input and eye role to Monado's simulated HMD.
+For this test, the simulated eye gaze on the pinned Monado foveation branch
+(originally `archive/simulated-eye-gaze-patch`) adds an opt-in synthetic gaze input and eye role to Monado's simulated HMD.
 `XRT_SIMULATED_EYE_GAZE=1` sweeps yaw and pitch relative to the head. It defaults
 off and is only in the isolated source/build, not the installed runtime.
 
 ```sh
-git clone --shared "$HOME/Code/monado-2" build/monado-quest-gaze
-git -C build/monado-quest-gaze apply "$PWD/android/zink/patches/monado-simulated-eye-gaze.patch"
-# Optional additive v4 borrow-only lookup, preserving the v3 GLES selecting query:
-git -C build/monado-quest-gaze apply "$PWD/android/zink/patches/monado-metal-map-lookup.patch"
+# Includes the simulated gaze and the additive v4 borrow-only lookup.
+python3 foveation/sources.py monado --output build/monado-quest-gaze
 cmake -S build/monado-quest-gaze -B build/monado-quest-gaze-build -G Ninja \
   -DCMAKE_BUILD_TYPE=RelWithDebInfo -DXRT_FEATURE_CLIENT_DEBUG_GUI=OFF \
   -DXRT_HAVE_BIGCERES=OFF -DXRT_BUILD_DRIVER_RIFT=OFF -DXRT_BUILD_DRIVER_RIFT_SENSOR=OFF \

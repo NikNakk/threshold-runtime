@@ -51,7 +51,9 @@ def main():
             parser.error(f'Installed library receipt mismatch: {name}')
     integration = json.loads((ROOT / 'foveation/integration.json').read_text())
     source_tree = subprocess.check_output(['git', '-C', str(args.source), 'write-tree'], text=True).strip()
-    allowed = {integration['monado']['full_stack_tree']}
+    pinned = integration['sources']['monado']['commit']
+    allowed = {subprocess.check_output(['git', '-C', str(args.source), 'rev-parse', pinned + '^{tree}'],
+                                       text=True).strip()}
     if not args.kk_icd: allowed.add(integration['monado']['lookup_tree'])
     if source_tree not in allowed or subprocess.run(['git', '-C', str(args.source), 'diff', '--quiet']).returncode:
         parser.error('Monado source differs from the tested integration lock; KK/GLES requires the unified-buffer prerequisite')

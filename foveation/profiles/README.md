@@ -257,7 +257,7 @@ shape chain preserves existing v5 struct/lookup ABI; older clients/defaults do
 not need to pass it. These selectors affect the Monado angular path; they do
 not silently reconfigure GL/GLES/Vulkan applications using standard FB or FDM.
 
-The source locks and reproducible patches are in [integration.json](../integration.json).
+The source branches and commits are pinned in [integration.json](../integration.json).
 The [provider integration](../dxmt/monado-provider.md) describes the complete
 build/source composition. Reproduce this analysis with:
 

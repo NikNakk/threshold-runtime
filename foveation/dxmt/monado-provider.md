@@ -64,15 +64,15 @@ behaviour, gaze latency and performance remain separate validation work.
 ## Reproduce the candidate
 
 All work is in isolated sources/builds. Nothing is installed or enabled in a
-game profile. The Monado base is `0a78d70db4346f4e32cbd61c60f92ff450b7f853` plus
-`android/zink/patches/monado-metal-map-lookup.patch`; the optional simulated gaze
-patch is separate. Build both the arm64 service and x86_64 runtime with the FB,
+game profile. The Monado source is the pinned foveation branch
+(`python3 foveation/sources.py monado`), which includes the lookup and the
+opt-in simulated gaze on base `0a78d70db4346f4e32cbd61c60f92ff450b7f853`. Build both the arm64 service and x86_64 runtime with the FB,
 META and MNDX foveation gates enabled. The existing GLES notes describe that
 configuration; the tested builds are `build/monado-quest-gaze-build` and
 `build/monado-scene-maps-x86_64`.
 
-The Wine bridge base is `30bb848f29b9d822b9635a077db744efb5db2c20`, with the
-adapter saved in `foveation/patches/wine-xr-monado-map-provider.patch`:
+The Wine bridge source is the `integration/monado-rate-maps` branch of
+`NikNakk/macos-wine-xr` (base `30bb848f29b9d822b9635a077db744efb5db2c20`):
 
 ```sh
 foveation/dxmt/integrate_monado_provider.sh

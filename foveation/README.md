@@ -3,10 +3,30 @@
 The shared implementation lives in the private standalone repository
 [`NikNakk/threshold-foveation`](https://github.com/NikNakk/threshold-foveation).
 This directory contains dependency locking, driver adapters and integration tests.
-[`dependency.json`](dependency.json) pins `v0.1.0` at
-`4e023306b6cc0e9a6bfc96c3beeda694b3dac59f` (C ABI 1). The local source checkout
+[`dependency.json`](dependency.json) pins 0.2.0 (`profiles-api2` at
+`ffe411571a9c`, C ABI 1, API level 2; drivers built against 0.1 run unchanged
+on it). The local source checkout
 is `../threshold-foveation`; builds use an independent, verified clean checkout
 under `build/dependencies/`. No source is copied into the driver trees.
+
+Integration sources are branches in their own repositories, pinned in
+[`integration.json`](integration.json); no patches are carried here.
+`python3 foveation/sources.py monado|dxmt|wine_xr|mesa [--output DIR]` checks a
+pinned commit out from the local repository (or the fork on GitHub), verifies it
+is on its branch, and refuses to overwrite an existing directory:
+
+| Component | Branch | Commit |
+| --- | --- | --- |
+| Monado | `NikNakk/monado` `integration/foveation-shared-profiles` | `1ee48a9e33ec` |
+| DXMT | `NikNakk/dxmt` `integration/shared-foveation` | `3f03b52234ac` |
+| Wine bridge | `NikNakk/macos-wine-xr` `integration/monado-rate-maps` | `d59b7615b87c` |
+| KosmicKrisp | `NikNakk/mesa` `integration/kk-shared-foveation` | `83c465e00a85` |
+
+The DXMT, Wine bridge and KosmicKrisp trees are identical to the ones the former
+patches produced. Monado's pin adds the shared profile mathematics on top of the
+former full-stack tree (`integration/foveation-full-stack`, `f2b8c8733`). The
+older single-commit lookup and simulated-gaze patches are preserved as
+`archive/foveation-metal-map-lookup-patch` and `archive/simulated-eye-gaze-patch`.
 
 This is the first consolidation step for GLES/Zink/KosmicKrisp and DXMT. It is
 an experimental versioned C ABI, not a replacement renderer. KosmicKrisp's
@@ -100,11 +120,11 @@ once both adapters exercise the same contract; a common shader compiler is not
 required.
 
 Monado v3 `xrGetFoveationMetalStateMNDX` also selects the map for the next
-released image. The isolated Monado patch now adds the experimental v4
+released image. The Monado foveation branch adds the experimental v4
 `xrLookupFoveationMetalStateMNDX`, which borrows a map without selecting it for
 compositor reconstruction. Cache tests cover selection independence and retained
 map lifetimes. An isolated service probe also passes public v4 discovery, packed
-and single-view lookup, invalid-rectangle rejection and legacy Get compatibility. See [the transport patch](../android/zink/patches/monado-metal-map-lookup.patch).
+and single-view lookup, invalid-rectangle rejection and legacy Get compatibility. It is on the Monado branches above and in [PR #10](https://github.com/NikNakk/monado/pull/10).
 The extent lookup also accepts intermediate target dimensions, and the
 opt-in Wine bridge provider now uses it for DXMT. Fixed and moving-gaze
 packed-stereo fixtures pass with scene-size detection and ordinary final images.
@@ -189,9 +209,8 @@ library-only x86_64 tests. The next opt-in provider step is documented
 
 ## Monado lookup candidate
 
-The additive transport patch applies to the isolated Monado base `0a78d70db`.
-It can be applied alongside the separate simulated-eye-gaze patch; it does not
-require synthetic gaze for fixed maps. The installed runtime is not modified.
+The lookup and simulated eye gaze are both on the pinned Monado branch
+(`python3 foveation/sources.py monado`); fixed maps do not need synthetic gaze. The installed runtime is not modified.
 After building the candidate service/runtime and its cache tests:
 
 ```sh

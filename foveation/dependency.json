@@ -1,8 +1,9 @@
 {
-  "schema": "threshold-runtime/foveation-dependency-1",
+  "schema": "threshold-runtime/foveation-dependency-2",
   "repository": "https://github.com/NikNakk/threshold-foveation.git",
-  "tag": "v0.1.0",
-  "version": "0.1.0",
-  "commit": "4e023306b6cc0e9a6bfc96c3beeda694b3dac59f",
-  "abi": 1
+  "ref": "profiles-api2",
+  "version": "0.2.0",
+  "commit": "ffe411571a9c436a689004c66dd36dabe693a11b",
+  "abi": 1,
+  "api_level": 2
 }
