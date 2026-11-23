@@ -3,11 +3,11 @@
   "shared_library": {
     "schema": "threshold-runtime/foveation-dependency-2",
     "repository": "https://github.com/NikNakk/threshold-foveation.git",
-    "ref": "profiles-api2",
-    "version": "0.2.0",
-    "commit": "ffe411571a9c436a689004c66dd36dabe693a11b",
+    "tag": "v0.4.0",
+    "version": "0.4.0",
+    "commit": "12a9f733b01a1b3a8f77ca04378270a1ff1a7f1d",
     "abi": 1,
-    "api_level": 2
+    "api_level": 4
   },
   "monado": {
     "pull_request": "https://github.com/NikNakk/monado/pull/10",
@@ -24,10 +24,10 @@
     "monado": {
       "repository": "https://github.com/NikNakk/monado.git",
       "local_source": "~/Code/monado-2",
-      "branch": "integration/foveation-shared-profiles",
-      "commit": "1ee48a9e33ecd3b8e3ca90b6903133aa85e9713b",
+      "branch": "integration/foveation-image-maps",
+      "commit": "75033ab3460c2c6538e4d8efdee1a690b2f5415e",
       "output": "build/monado-foveation-composed",
-      "notes": "Full foveation stack on 0a78d70db with threshold-foveation profile maths. Its ancestor f2b8c8733 (integration/foveation-full-stack) is the former monado-foveation-maintained.patch tree d01f6a583f90."
+      "notes": "Foveation stack with threshold-foveation profile maths (integration/foveation-shared-profiles), MNDX_foveation_metal version 7 image maps and per-view and process profiles (API levels 3-4), the 23 November review fixes and the integration branch's CI fixes. Its ancestor f2b8c8733 (integration/foveation-full-stack) is the former monado-foveation-maintained.patch tree d01f6a583f90."
     },
     "dxmt": {
       "repository": "https://github.com/NikNakk/dxmt.git",
@@ -49,6 +49,14 @@
       "output": "build/wine-xr-monado-maps",
       "notes": "Monado map provider on 30bb848."
     },
+    "threshold_wine_xr": {
+      "repository": "https://github.com/NikNakk/threshold-wine-xr.git",
+      "local_source": "~/Code/threshold-wine-xr",
+      "branch": "monado-rate-maps",
+      "commit": "6d9cb7c3bfe8f29fd61d66233e90c631484f6b21",
+      "output": "build/threshold-wine-xr-monado-maps",
+      "notes": "NotProton's Wine OpenXR bridge: the Monado map provider, angular policy delegated to Monado, and image maps for Vulkan applications, chosen per session."
+    },
     "mesa": {
       "repository": "https://github.com/NikNakk/mesa.git",
       "local_source": "~/Code/alyx-native/workspace/kk-integration-20261115",
@@ -56,6 +64,14 @@
       "commit": "83c465e00a85316441460b7839fe6d51b8ec8e72",
       "output": "build/mesa-quest-gles",
       "notes": "KosmicKrisp GLES interop series plus shared external rate maps."
+    },
+    "kosmickrisp": {
+      "repository": "https://github.com/NikNakk/mesa.git",
+      "local_source": "~/Code/alyx-native/workspace/kk-integration-20261115",
+      "branch": "integration/kk-implicit-runtime-profiles",
+      "commit": "4ea862540cd3ff52db9c038e7745b70964e8c71f",
+      "output": "build/kk-runtime-profiles",
+      "notes": "Desktop KosmicKrisp for Wine (NotProton): implicit foveation from the runtime's image and process profiles, shared external rate maps, Zink Metal interop. Separate from the Quest GLES mesa pin above."
     }
   }
 }

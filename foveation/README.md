@@ -3,28 +3,35 @@
 The shared implementation lives in the private standalone repository
 [`NikNakk/threshold-foveation`](https://github.com/NikNakk/threshold-foveation).
 This directory contains dependency locking, driver adapters and integration tests.
-[`dependency.json`](dependency.json) pins 0.2.0 (`profiles-api2` at
-`ffe411571a9c`, C ABI 1, API level 2; drivers built against 0.1 run unchanged
-on it). The local source checkout
+[`dependency.json`](dependency.json) pins release 0.4.0 (tag `v0.4.0` at
+`12a9f733b01a`, C ABI 1, API level 4; every level is additive, so drivers built
+against 0.1 or 0.2 run unchanged on it). The local source checkout
 is `../threshold-foveation`; builds use an independent, verified clean checkout
 under `build/dependencies/`. No source is copied into the driver trees.
 
 Integration sources are branches in their own repositories, pinned in
 [`integration.json`](integration.json); no patches are carried here.
-`python3 foveation/sources.py monado|dxmt|wine_xr|mesa [--output DIR]` checks a
+`python3 foveation/sources.py COMPONENT [--output DIR]` checks a
 pinned commit out from the local repository (or the fork on GitHub), verifies it
 is on its branch, and refuses to overwrite an existing directory:
 
 | Component | Branch | Commit |
 | --- | --- | --- |
-| Monado | `NikNakk/monado` `integration/foveation-shared-profiles` | `1ee48a9e33ec` |
-| DXMT | `NikNakk/dxmt` `integration/shared-foveation` | `3f03b52234ac` |
-| Wine bridge | `NikNakk/macos-wine-xr` `integration/monado-rate-maps` | `d59b7615b87c` |
-| KosmicKrisp | `NikNakk/mesa` `integration/kk-shared-foveation` | `83c465e00a85` |
+| `monado` | `NikNakk/monado` `integration/foveation-image-maps` | `75033ab3460c` |
+| `dxmt` | `NikNakk/dxmt` `integration/shared-foveation` | `3f03b52234ac` |
+| `wine_xr` (former bridge) | `NikNakk/macos-wine-xr` `integration/monado-rate-maps` | `d59b7615b87c` |
+| `threshold_wine_xr` (NotProton bridge) | `NikNakk/threshold-wine-xr` `monado-rate-maps` | `6d9cb7c3bfe8` |
+| `mesa` (Quest GLES) | `NikNakk/mesa` `integration/kk-shared-foveation` | `83c465e00a85` |
+| `kosmickrisp` (desktop, NotProton) | `NikNakk/mesa` `integration/kk-implicit-runtime-profiles` | `4ea862540cd3` |
 
-The DXMT, Wine bridge and KosmicKrisp trees are identical to the ones the former
-patches produced. Monado's pin adds the shared profile mathematics on top of the
+NotProton's foveation (DXMT, Vulkan through KosmicKrisp, OpenGL through Zink)
+builds from `monado`, `dxmt`, `threshold_wine_xr` and `kosmickrisp`. Monado's
+pin publishes rate maps and per-view profiles on Metal swapchain images
+(MNDX_foveation_metal version 7) and a two-eye process profile, on top of the
+shared profile mathematics (`integration/foveation-shared-profiles`) and the
 former full-stack tree (`integration/foveation-full-stack`, `f2b8c8733`). The
+DXMT, former bridge and Quest GLES trees are identical to the ones the former
+patches produced. The
 older single-commit lookup and simulated-gaze patches are preserved as
 `archive/foveation-metal-map-lookup-patch` and `archive/simulated-eye-gaze-patch`.
 

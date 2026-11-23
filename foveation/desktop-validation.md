@@ -42,9 +42,10 @@ identities. There are two Monado combinations:
   work already present in the local Monado base `0a78d70db`. The composed local
   integration is `5b2b36f49`, tree `c2d9dfa875b7ff2e84c0ce3dd94b45185c145037`.
   Since 22 November that prerequisite and the full stack are published as
-  `integration/foveation-full-stack`; the pinned
-  `integration/foveation-shared-profiles` adds the threshold-foveation profile
-  mathematics on top. The lookup PR stays separate from that larger body of work.
+  `integration/foveation-full-stack`; `integration/foveation-shared-profiles`
+  adds the threshold-foveation profile mathematics on top, and the pinned
+  `integration/foveation-image-maps` (23 November) adds image maps and profiles.
+  The suite's recorded results predate that pin. The lookup PR stays separate from that larger body of work.
 
 The first maintained-only combined run passed DXMT but failed GLES during KK
 compositor readback. The composed source restores the passing GLES route.
