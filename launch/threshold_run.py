@@ -68,8 +68,13 @@ def profiles_dir():
     explicit = os.environ.get('THRESHOLD_PROFILES')
     if explicit:
         return Path(explicit).expanduser()
-    user = HOME / 'Library/Application Support/ThresholdXR/Profiles'
-    return user if user.is_dir() else RUNTIME / 'profiles'
+    # Threshold XR's data folder; ThresholdXR (no space) is its earlier name, which the
+    # app migrates and leaves as a symlink.
+    for folder in ('Threshold XR', 'ThresholdXR'):
+        user = HOME / 'Library/Application Support' / folder / 'Profiles'
+        if user.is_dir():
+            return user
+    return RUNTIME / 'profiles'
 
 
 # --- Profiles ----------------------------------------------------------------
