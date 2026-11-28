@@ -5,6 +5,7 @@ typedef void *jobject;
 #include <openxr/openxr_platform.h>
 #include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 extern XrResult XRAPI_CALL xrGetInstanceProcAddr(XrInstance, const char *, PFN_xrVoidFunction *);
 extern int qxr_mock_fail_destroy;
@@ -73,6 +74,9 @@ int main(void) {
     // name), and only a GLES instance gets the adapter's entry points.
     XrInstance gles;
     extensions[1] = "XR_KHR_opengl_es_enable";
+    setenv("QXR_GLES_FOVEATION", "1", 1);
+    assert(create(&info, &gles) == XR_ERROR_EXTENSION_NOT_PRESENT && !gles);
+    unsetenv("QXR_GLES_FOVEATION");
     assert(create(&info, &gles) == XR_SUCCESS);
     assert(qxr_get_proc(gles, "xrGetOpenGLESGraphicsRequirementsKHR", &fn) == XR_SUCCESS && fn);
     assert(qxr_get_proc(gles, "xrGetVulkanGraphicsRequirementsKHR", &fn) == XR_ERROR_FUNCTION_UNSUPPORTED && !fn);

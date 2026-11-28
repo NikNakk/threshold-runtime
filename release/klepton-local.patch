@@ -1,0 +1,792 @@
+diff --git a/runtime/gfx/kl_glfb.c b/runtime/gfx/kl_glfb.c
+index 17c4dcc..e4ba3d3 100644
+--- a/runtime/gfx/kl_glfb.c
++++ b/runtime/gfx/kl_glfb.c
+@@ -37,6 +37,8 @@
+ // The flat door's zero-readback storage. IOSurfaceRef.h by name: the umbrella
+ // IOSurface.h is macOS-only, and visionOS ships only the Ref/Types split.
+ #include <IOSurface/IOSurfaceRef.h>
++#include <objc/message.h>   // klfb_zink_mtl_device asks an MTLTexture for its device
++#include <objc/runtime.h>
+ #include "kl_glfb.h"
+ #include "kl_cvmtl.h"      // native-format video frames as MTLTextures
+ #include "kl_present.h"
+@@ -96,6 +98,66 @@ static const char *kl_angle_dir(void) {
+     return ANGLE_VENDORED_DIR;
+ }
+ 
++// KL_GLFB_BACKEND=zink: Mesa's EGL/GLES with the Zink gallium driver over a
++// Vulkan ICD (KosmicKrisp on Metal) instead of ANGLE. ANGLE's Metal backend
++// stops at GLES 3.0; Zink reaches the ES 3.1/3.2 that Klepton tells guests it
++// has (multisampled textures, compute, multiview) once Mesa is asked to report
++// it — KosmicKrisp has no transform feedback or geometry shaders, so Mesa's own
++// version check stops at 2.0. See threshold-runtime docs/android/zink-gles-backend.md.
++//
++// KL_ZINK_DIR is the Mesa build (threshold-runtime android/zink/build.sh) or an
++// install with libEGL/libGLESv2 side by side. The Vulkan ICD comes from the
++// usual VK_DRIVER_FILES.
++#define EGL_PLATFORM_SURFACELESS_MESA 0x31DD
++#define EGL_CONTEXT_MAJOR_VERSION     0x3098
++#define EGL_CONTEXT_MINOR_VERSION     0x30FB
++
++static int klfb_zink(void) {
++    static int on = -1;
++    if (on < 0) {
++        const char *b = kl_env_str("KL_GLFB_BACKEND", NULL);
++        on = b && !strcmp(b, "zink");
++    }
++    return on;
++}
++int kl_glfb_backend_is_zink(void) { return klfb_zink(); }
++
++// The context every creation site asks for. ANGLE gets "ES 3" and answers 3.0;
++// Mesa answers exactly what is asked, so ask for the version it was told to report.
++static int32_t g_ctx_attrs[5] = { EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE, 0, EGL_NONE };
++
++// Mesa reads its configuration from the environment when EGL initializes, so it
++// is set here, before eglInitialize; anything the caller already set wins.
++static void klfb_zink_environment(const char *dir) {
++    char path[1024];
++    setenv("MESA_LOADER_DRIVER_OVERRIDE", "zink", 0);
++    snprintf(path, sizeof path, "%s/src/gallium/targets/dri", dir);
++    if (access(path, R_OK) != 0) snprintf(path, sizeof path, "%s", dir);
++    setenv("LIBGL_DRIVERS_PATH", path, 0);
++    setenv("MESA_GLES_VERSION_OVERRIDE", "3.2", 0);
++    const char *v = getenv("MESA_GLES_VERSION_OVERRIDE");
++    const char *glsl = !strcmp(v, "3.2") ? "320" : !strcmp(v, "3.1") ? "310" : !strcmp(v, "3.0") ? "300" : NULL;
++    if (glsl) setenv("MESA_GLSL_VERSION_OVERRIDE", glsl, 0);
++    // KosmicKrisp lacks EXT_custom_border_color, which Zink treats as a base
++    // requirement; this is KosmicKrisp's own experimental implementation.
++    setenv("MESA_KK_EXPERIMENTAL", "custom_border", 0);
++    int major = 3, minor = 2;
++    if (sscanf(v, "%d.%d", &major, &minor) != 2) { major = 3; minor = 2; }
++    g_ctx_attrs[0] = EGL_CONTEXT_MAJOR_VERSION; g_ctx_attrs[1] = major;
++    g_ctx_attrs[2] = EGL_CONTEXT_MINOR_VERSION; g_ctx_attrs[3] = minor;
++    g_ctx_attrs[4] = EGL_NONE;
++}
++
++// A Mesa build tree keeps the two libraries apart; an install puts them together.
++static void *zink_dlopen(const char *dir, const char *name, const char *build_subdir) {
++    char path[1024];
++    snprintf(path, sizeof path, "%s/%s/%s.dylib", dir, build_subdir, name);
++    void *h = dlopen(path, RTLD_NOW | RTLD_LOCAL);
++    if (h) return h;
++    snprintf(path, sizeof path, "%s/%s.dylib", dir, name);
++    return dlopen(path, RTLD_NOW | RTLD_LOCAL);
++}
++
+ // ANGLE arrives in two shapes and the port needs both: a bare dylib on macOS,
+ // and a .framework bundle on visionOS (ANGLE emits ios_framework_bundle for
+ // iOS-family targets, and an app may only load code from inside its bundle
+@@ -116,6 +178,10 @@ static void *angle_dlopen(const char *dir, const char *name) {
+ 
+ static void *g_egl_lib, *g_gles_lib;
+ static void *g_dpy, *g_surf, *g_ctx, *g_cfg;
++// Under Zink: the context-less query context (see klfb_q_begin).
++static void *(*a_eglGetCurrentContext)(void);
++static void *g_qctx, *g_qsurf;
++static pthread_mutex_t g_qlock = PTHREAD_MUTEX_INITIALIZER;
+ // Kept so per-thread contexts can be created later, after init has chosen a config.
+ static void *(*a_eglCreateContext)(void *, void *, void *, const int32_t *);
+ static void *(*a_eglCreatePbufferSurface)(void *, void *, const int32_t *);
+@@ -270,8 +336,26 @@ int kl_glfb_init(void) {
+     }
+ 
+     const char *dir = kl_angle_dir();
++    if (klfb_zink()) {
++        dir = kl_env_str("KL_ZINK_DIR", NULL);
++        if (!dir) {
++            fprintf(stderr, "  [glfb] KL_GLFB_BACKEND=zink needs KL_ZINK_DIR (the Mesa build) — "
++                            "staying on the null driver\n");
++            return 0;
++        }
++        klfb_zink_environment(dir);
++        // libGLESv2 first: libEGL resolves the GL dispatch through the image already loaded.
++        g_gles_lib = zink_dlopen(dir, "libGLESv2", "src/mesa/glapi/es2api");
++        g_egl_lib  = zink_dlopen(dir, "libEGL", "src/egl");
++        if (!g_egl_lib || !g_gles_lib) {
++            fprintf(stderr, "  [glfb] cannot load Mesa from %s\n         (%s)\n"
++                            "         staying on the null driver\n", dir, dlerror());
++            return 0;
++        }
++    } else {
+     g_egl_lib  = angle_dlopen(dir, "libEGL");
+     g_gles_lib = angle_dlopen(dir, "libGLESv2");
++    }
+     if (!g_egl_lib || !g_gles_lib) {
+         fprintf(stderr, "  [glfb] cannot load ANGLE from %s\n         (%s)\n"
+                         "         build it with 'make angle-debug' — that pulls and "
+@@ -284,6 +368,10 @@ int kl_glfb_init(void) {
+ 
+     void *(*eglGetPlatformDisplayEXT)(uint32_t, void *, const int32_t *) =
+         asym("eglGetPlatformDisplayEXT");
++    // Mesa exports only the EGL 1.5 core name (it takes EGLAttrib, which is
++    // pointer-sized; every attribute list passed here is NULL or empty-terminated
++    // at index 0 under Zink, so the width never matters).
++    if (!eglGetPlatformDisplayEXT && klfb_zink()) eglGetPlatformDisplayEXT = asym("eglGetPlatformDisplay");
+     unsigned (*eglInitialize)(void *, int32_t *, int32_t *) = asym("eglInitialize");
+     unsigned (*eglChooseConfig)(void *, const int32_t *, void **, int32_t, int32_t *) =
+         asym("eglChooseConfig");
+@@ -302,8 +390,9 @@ int kl_glfb_init(void) {
+         EGL_PLATFORM_ANGLE_TYPE_ANGLE, EGL_PLATFORM_ANGLE_TYPE_METAL_ANGLE,
+         EGL_NONE,
+     };
+-    g_dpy = eglGetPlatformDisplayEXT(EGL_PLATFORM_ANGLE_ANGLE, EGL_DEFAULT_DISPLAY,
+-                                     dpy_attrs);
++    g_dpy = klfb_zink()
++        ? eglGetPlatformDisplayEXT(EGL_PLATFORM_SURFACELESS_MESA, EGL_DEFAULT_DISPLAY, NULL)
++        : eglGetPlatformDisplayEXT(EGL_PLATFORM_ANGLE_ANGLE, EGL_DEFAULT_DISPLAY, dpy_attrs);
+     int32_t major = 0, minor = 0;
+     if (!g_dpy || !eglInitialize(g_dpy, &major, &minor)) {
+         fprintf(stderr, "  [glfb] eglInitialize failed\n");
+@@ -331,7 +420,10 @@ int kl_glfb_init(void) {
+     // readback path — and MakeCurrent gets its own retry below because a
+     // surface that CREATES but cannot go current would otherwise take the
+     // whole renderer down for what is only a display optimisation.
+-    if (g_flat_request) {
++    if (g_flat_request && klfb_zink())
++        fprintf(stderr, "  [glfb] flat surface: no IOSurface pbuffer under Zink yet — "
++                        "keeping the readback path\n");
++    if (g_flat_request && !klfb_zink()) {
+         void *(*mkclient)(void *, uint32_t, void *, void *, const int32_t *) =
+             asym("eglCreatePbufferFromClientBuffer");
+         if (mkclient) {
+@@ -385,8 +477,7 @@ int kl_glfb_init(void) {
+                     g_w, g_h);
+     }
+     if (!g_surf) g_surf = a_eglCreatePbufferSurface(g_dpy, cfg, surf_attrs);
+-    const int32_t ctx_attrs[] = { EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE };
+-    g_ctx  = a_eglCreateContext(g_dpy, cfg, EGL_NO_CONTEXT, ctx_attrs);
++    g_ctx  = a_eglCreateContext(g_dpy, cfg, EGL_NO_CONTEXT, g_ctx_attrs);
+     if (g_surf && g_ctx && g_flat_ios && !a_eglMakeCurrent(g_dpy, g_surf, g_surf, g_ctx)) {
+         // The IOSurface surface created but cannot go current: retire it and
+         // retry on an ordinary pbuffer before declaring the renderer down.
+@@ -436,7 +527,7 @@ int kl_glfb_init(void) {
+             fprintf(stderr, "  [glfb] no glDebugMessageCallback in this ANGLE\n");
+         }
+     }
+-    fprintf(stderr, "  [glfb] ANGLE %dx%d — %s\n", g_w, g_h,
++    fprintf(stderr, "  [glfb] %s %dx%d — %s\n", klfb_zink() ? "Zink" : "ANGLE", g_w, g_h,
+             a_glGetString ? (const char *)a_glGetString(GL_RENDERER) : "?");
+     fprintf(stderr, "  [glfb] %s\n",
+             a_glGetString ? (const char *)a_glGetString(GL_VERSION) : "?");
+@@ -464,6 +555,13 @@ int kl_glfb_init(void) {
+     // ran with no context: silently, since that is not an error, just nothing.
+     // Whoever asks next through kl_glfb_make_current gets it.
+     a_eglMakeCurrent(g_dpy, NULL, NULL, NULL);
++    if (klfb_zink()) {
++        a_eglGetCurrentContext = asym("eglGetCurrentContext");
++        const int32_t q_attrs[] = { EGL_WIDTH, 16, EGL_HEIGHT, 16, EGL_NONE };
++        g_qsurf = a_eglCreatePbufferSurface(g_dpy, g_cfg, q_attrs);
++        g_qctx  = g_qsurf ? a_eglCreateContext(g_dpy, g_cfg, g_ctx, g_ctx_attrs) : NULL;
++        if (!g_qctx) fprintf(stderr, "  [glfb] no query context: context-less GL queries will read nothing\n");
++    }
+     klfb_selftest();
+     return 1;
+ }
+@@ -549,9 +647,8 @@ void kl_glfb_make_current(void) {
+                             (unsigned long long)tid, (unsigned long long)g_root_owner);
+                 }
+                 const int32_t surf_attrs[] = { EGL_WIDTH, g_w, EGL_HEIGHT, g_h, EGL_NONE };
+-                const int32_t ctx_attrs[]  = { EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE };
+                 t->surf = a_eglCreatePbufferSurface(g_dpy, g_cfg, surf_attrs);
+-                t->ctx  = a_eglCreateContext(g_dpy, g_cfg, g_ctx, ctx_attrs);
++                t->ctx  = a_eglCreateContext(g_dpy, g_cfg, g_ctx, g_ctx_attrs);
+                 // NOT the root owner — this is a second, shared context, so
+                 // g_root_owner is left with the original holder.
+             }
+@@ -559,7 +656,6 @@ void kl_glfb_make_current(void) {
+             // SHARED: per-thread contexts — see the mode comment above for why
+             // the guest's FBOs break here.
+             const int32_t surf_attrs[] = { EGL_WIDTH, g_w, EGL_HEIGHT, g_h, EGL_NONE };
+-            const int32_t ctx_attrs[]  = { EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE };
+             t->surf = a_eglCreatePbufferSurface(g_dpy, g_cfg, surf_attrs);
+             // KL_GLFB_NOSHARE_OBJ=1 gives the thread its own context that shares
+             // *nothing*. The guest then renders with objects it cannot see, so the
+@@ -567,7 +663,7 @@ void kl_glfb_make_current(void) {
+             // the AGX abort needs object sharing at all, or merely a second thread
+             // issuing GL. Rendering correctness is not the point of this knob.
+             void *share = kl_env_on("KL_GLFB_NOSHARE_OBJ", 0) ? EGL_NO_CONTEXT : g_ctx;
+-            t->ctx  = a_eglCreateContext(g_dpy, g_cfg, share, ctx_attrs);
++            t->ctx  = a_eglCreateContext(g_dpy, g_cfg, share, g_ctx_attrs);
+         }
+         pthread_setspecific(g_tls_key, t);
+         fprintf(stderr, "  [glfb] thread %llu gets its own %s context\n",
+@@ -1416,7 +1512,13 @@ static void klfb_ShaderSource(uint32_t shader, int32_t count,
+                     }
+                 }
+             }
+-            char *rewritten = klfb_rewrite_glsl(buf, cap, shader);
++            // The rewrite lowers ES 3.1/3.2 sources to what ANGLE's ES 3.0 context
++            // accepts. Under Zink the context is the ES 3.2 the guest is told about,
++            // and lowering breaks real 3.1 features (Unity's GPU-skinning compute
++            // shaders); only the per-shader pin record is cleared.
++            char *rewritten = NULL;
++            if (klfb_zink()) klfb_pin_reset(shader);
++            else rewritten = klfb_rewrite_glsl(buf, cap, shader);
+             int stored = 0;
+             if (g_fb_nshaders < KLFB_MAX_SHADERS) {
+                 pthread_mutex_lock(&g_compile_lock);
+@@ -3040,11 +3142,48 @@ static int mtl_resolve(void) {
+         && a_eglQueryDeviceAttribEXT && a_glBindTexture_mtl;
+ }
+ 
++// Under Zink the Metal device is KosmicKrisp's. EGL has no query for it, so
++// export a 1x1 texture's MTLTexture (eglExportMetalTextureMESA, kk-zink fork)
++// and ask it for its device. The device outlives the texture.
++struct klfb_metal_texture { void *mtl_texture; uint32_t width, height, levels, samples; };
++static void *klfb_zink_mtl_device(void) {
++    int (*export_metal)(void *, void *, unsigned, struct klfb_metal_texture *) =
++        a_eglGetProcAddress ? a_eglGetProcAddress("eglExportMetalTextureMESA") : NULL;
++    void (*gen)(int32_t, uint32_t *) = asym("glGenTextures");
++    void (*del)(int32_t, const uint32_t *) = asym("glDeleteTextures");
++    void (*bind)(uint32_t, uint32_t) = asym("glBindTexture");
++    void (*storage)(uint32_t, int32_t, uint32_t, int32_t, int32_t) = asym("glTexStorage2D");
++    if (!export_metal || !gen || !del || !bind || !storage) {
++        fprintf(stderr, "  [glfb] this Mesa has no eglExportMetalTextureMESA — no MTLDevice to share\n");
++        return NULL;
++    }
++    // On the query context, unless this thread already has one current.
++    void *cur = a_eglGetCurrentContext ? a_eglGetCurrentContext() : NULL;
++    int q = !cur && g_qctx;
++    if (q) { pthread_mutex_lock(&g_qlock); a_eglMakeCurrent(g_dpy, g_qsurf, g_qsurf, g_qctx); cur = g_qctx; }
++    void *dev = NULL;
++    if (cur) {
++        uint32_t t = 0;
++        gen(1, &t);
++        bind(GL_TEXTURE_2D, t);
++        storage(GL_TEXTURE_2D, 1, GL_RGBA8, 1, 1);
++        struct klfb_metal_texture m = {0};
++        if (export_metal(g_dpy, cur, t, &m) == 0 && m.mtl_texture)
++            dev = ((void *(*)(void *, SEL))objc_msgSend)(m.mtl_texture, sel_registerName("device"));
++        bind(GL_TEXTURE_2D, 0);
++        del(1, &t);
++    }
++    if (q) { a_eglMakeCurrent(g_dpy, NULL, NULL, NULL); pthread_mutex_unlock(&g_qlock); }
++    if (!dev) fprintf(stderr, "  [glfb] Metal export failed — no MTLDevice to share\n");
++    return dev;
++}
++
+ void *kl_glfb_mtl_device(void) {
+     static void *dev;
+     static int tried;
+     if (tried) return dev;
+     tried = 1;
++    if (klfb_zink()) return dev = kl_glfb_init() ? klfb_zink_mtl_device() : NULL;
+     if (!kl_glfb_init() || !mtl_resolve()) return NULL;
+     intptr_t egl_dev = 0, mtl = 0;
+     if (!a_eglQueryDisplayAttribEXT ||
+@@ -6212,6 +6351,12 @@ static void klfb_DrawElementsBaseVertex(uint32_t mode, int32_t count, uint32_t t
+                                         const void *indices, int32_t basevertex) {
+     klfb_apply_vertex_bindings();
+     klfb_note_draw();
++    // Under Zink the context is ES 3.2, where the core entry point is valid.
++    if (klfb_zink() && g_real_DrawElementsBaseVertex) {
++        g_real_DrawElementsBaseVertex(mode, count, type, indices, basevertex);
++        klfb_draw_probe(count);
++        return;
++    }
+     static int resolved;
+     if (!resolved) {
+         resolved = 1;
+@@ -6259,6 +6404,11 @@ static void klfb_DrawRangeElementsBaseVertex(uint32_t mode, uint32_t start, uint
+     klfb_apply_vertex_bindings();
+     klfb_service_capture();
+     klfb_note_draw();
++    if (klfb_zink() && g_real_DrawRangeElementsBaseVertex) {   // core in ES 3.2
++        g_real_DrawRangeElementsBaseVertex(mode, start, end, count, type, indices, basevertex);
++        klfb_draw_probe(count);
++        return;
++    }
+     static int resolved;
+     if (!resolved) {
+         resolved = 1;
+@@ -6831,6 +6981,10 @@ static void klfb_GetInteger64v(uint32_t, int64_t *);
+ static void klfb_GetIntegeri_v(uint32_t, uint32_t, int32_t *);
+ static void klfb_GetInternalformativ(uint32_t, uint32_t, uint32_t, int32_t, int32_t *);
+ static void (*g_real_GetIntegerv)(uint32_t, int32_t *);
++static const uint8_t *(*g_real_GetString)(uint32_t);
++static const uint8_t *(*g_real_GetStringi)(uint32_t, uint32_t);
++static const uint8_t *klfb_GetString(uint32_t name);
++static const uint8_t *klfb_GetStringi(uint32_t name, uint32_t index);
+ static void (*g_real_GetFloatv)(uint32_t, float *);
+ static void (*g_real_GetBooleanv)(uint32_t, uint8_t *);
+ static void (*g_real_GetInteger64v)(uint32_t, int64_t *);
+@@ -7394,6 +7548,8 @@ static const struct { const char *name; void *thunk; void **real; } g_thunks[] =
+     // the hybrid query family — ours if the capability tables describe the
+     // pname, ANGLE's otherwise (see the gateway comment below)
+     {"glGetIntegerv", (void *)klfb_GetIntegerv, (void **)&g_real_GetIntegerv},
++    {"glGetString",   (void *)klfb_GetString,   (void **)&g_real_GetString},
++    {"glGetStringi",  (void *)klfb_GetStringi,  (void **)&g_real_GetStringi},
+     {"glGetFloatv",   (void *)klfb_GetFloatv,   (void **)&g_real_GetFloatv},
+     {"glGetBooleanv", (void *)klfb_GetBooleanv, (void **)&g_real_GetBooleanv},
+     {"glGetInteger64v", (void *)klfb_GetInteger64v, (void **)&g_real_GetInteger64v},
+@@ -7467,7 +7623,44 @@ static int glfb_state_pname(uint32_t p) {
+     return 0;
+ }
+ 
++// Unity (and other engines) read strings and limits before making any context
++// current. The null driver and kl_egl.c's tables answered those without a
++// context; Mesa answers nothing without one. Under Zink, a query issued on a
++// thread with no current context briefly binds a small query context that
++// shares with the root, so it gets Mesa's real answer.
++static int klfb_q_begin(void) {
++    if (!klfb_zink() || !g_qctx || !a_eglGetCurrentContext || a_eglGetCurrentContext()) return 0;
++    pthread_mutex_lock(&g_qlock);
++    if (a_eglMakeCurrent(g_dpy, g_qsurf, g_qsurf, g_qctx)) return 1;
++    pthread_mutex_unlock(&g_qlock);
++    return 0;
++}
++static void klfb_q_end(int bound) {
++    if (!bound) return;
++    a_eglMakeCurrent(g_dpy, NULL, NULL, NULL);
++    pthread_mutex_unlock(&g_qlock);
++}
++static const uint8_t *klfb_GetString(uint32_t name) {
++    int q = klfb_q_begin();
++    const uint8_t *r = g_real_GetString ? g_real_GetString(name) : NULL;
++    klfb_q_end(q);
++    return r ? r : (const uint8_t *)"";
++}
++static const uint8_t *klfb_GetStringi(uint32_t name, uint32_t index) {
++    int q = klfb_q_begin();
++    const uint8_t *r = g_real_GetStringi ? g_real_GetStringi(name, index) : NULL;
++    klfb_q_end(q);
++    return r ? r : (const uint8_t *)"";
++}
++
++// Under Zink the context really is the ES 3.2 the guest is told about, so the
++// limits, extensions and indexed state are Mesa's own: the tables in kl_egl.c
++// describe ANGLE's ES 3.0 and would understate (texture units, multiview) or
++// overstate what this driver does.
+ static void klfb_GetIntegerv(uint32_t pname, int32_t *params) {
++    if (klfb_zink() && g_real_GetIntegerv) {
++        int q = klfb_q_begin(); g_real_GetIntegerv(pname, params); klfb_q_end(q); return;
++    }
+     if (glfb_state_pname(pname)) {
+         if (g_real_GetIntegerv) g_real_GetIntegerv(pname, params);
+         return;
+@@ -7479,17 +7672,24 @@ static void klfb_GetIntegerv(uint32_t pname, int32_t *params) {
+     if (params) params[0] = 0;
+ }
+ static void klfb_GetFloatv(uint32_t pname, float *data) {
+-    if (kl_gl_cap_floatv(pname, data)) return;
++    if (!klfb_zink() && kl_gl_cap_floatv(pname, data)) return;
++    int q = klfb_q_begin();
+     if (g_real_GetFloatv) g_real_GetFloatv(pname, data);
++    klfb_q_end(q);
+ }
+ static void klfb_GetBooleanv(uint32_t pname, uint8_t *data) {
+     if (g_real_GetBooleanv) g_real_GetBooleanv(pname, data);   // no table: all state
+ }
+ static void klfb_GetInteger64v(uint32_t pname, int64_t *data) {
+-    if (kl_gl_cap_integer64v(pname, data)) return;
++    if (!klfb_zink() && kl_gl_cap_integer64v(pname, data)) return;
++    int q = klfb_q_begin();
+     if (g_real_GetInteger64v) g_real_GetInteger64v(pname, data);
++    klfb_q_end(q);
+ }
+ static void klfb_GetIntegeri_v(uint32_t target, uint32_t index, int32_t *data) {
++    if (klfb_zink() && g_real_GetIntegeri_v) {
++        int q = klfb_q_begin(); g_real_GetIntegeri_v(target, index, data); klfb_q_end(q); return;
++    }
+     // Indexed *binding* state is dynamic, like the pnames above.
+     switch (target) {
+     case 0x8A28: case 0x8A29: case 0x8A2A:          // UNIFORM_BUFFER_*
+@@ -7503,9 +7703,11 @@ static void klfb_GetIntegeri_v(uint32_t target, uint32_t index, int32_t *data) {
+ }
+ static void klfb_GetInternalformativ(uint32_t target, uint32_t internalformat,
+                                      uint32_t pname, int32_t bufSize, int32_t *params) {
+-    if (kl_gl_cap_internalformativ(target, internalformat, pname, bufSize, params)) return;
++    if (!klfb_zink() && kl_gl_cap_internalformativ(target, internalformat, pname, bufSize, params)) return;
++    int q = klfb_q_begin();
+     if (g_real_GetInternalformativ)
+         g_real_GetInternalformativ(target, internalformat, pname, bufSize, params);
++    klfb_q_end(q);
+ }
+ 
+ static const char *const g_keep_ours[] = {
+@@ -7513,6 +7715,7 @@ static const char *const g_keep_ours[] = {
+ };
+ 
+ static int keep_ours(const char *name) {
++    if (klfb_zink()) return 0;   // Mesa's version and extension strings are the truth here
+     for (size_t i = 0; i < sizeof g_keep_ours / sizeof g_keep_ours[0]; i++)
+         if (strcmp(g_keep_ours[i], name) == 0) return 1;
+     return 0;
+@@ -7575,9 +7778,8 @@ static void *klfb_selftest_thread(void *arg) {
+     if (!mkpb || !mkctx || !a_eglMakeCurrent) return NULL;
+ 
+     const int32_t surf_attrs[] = { EGL_WIDTH, 256, EGL_HEIGHT, 256, EGL_NONE };
+-    const int32_t ctx_attrs[]  = { EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE };
+     void *surf = mkpb(g_dpy, g_cfg, surf_attrs);
+-    void *ctx  = mkctx(g_dpy, g_cfg, g_ctx, ctx_attrs);
++    void *ctx  = mkctx(g_dpy, g_cfg, g_ctx, g_ctx_attrs);
+     fprintf(stderr, "  [glfb] selftest: surf=%p ctx=%p\n", surf, ctx);
+     if (!surf || !ctx) return NULL;
+     if (!a_eglMakeCurrent(g_dpy, surf, surf, ctx)) {
+@@ -7981,8 +8183,32 @@ static unsigned long klfb_probe_fbo(uint32_t fb, float *fbuf, uint8_t *bbuf,
+     // debug readback can afford the stall.
+     if (a_glFinish) a_glFinish();
+     r_BindFramebuffer(0x8CA8 /* READ_FRAMEBUFFER */, fb);
+-    if (r_CheckFramebufferStatus(0x8CA8) != 0x8CD5) {
++    uint32_t fb_status = r_CheckFramebufferStatus(0x8CA8);
++    if (fb_status != 0x8CD5) {
+         snprintf(note, note_n, "incomplete");
++        static int said;
++        if (said < 8) {
++            said++;
++            int32_t t = 0, n = 0;
++            r_GetFramebufferAttachmentParameteriv(0x8CA8, 0x8CE0, 0x8CD0, &t);
++            r_GetFramebufferAttachmentParameteriv(0x8CA8, 0x8CE0, 0x8CD1, &n);
++            int32_t lvl = -1, face = -1, w = -1, h = -1, smp = -1, ifmt = -1, fixed = -1;
++            r_GetFramebufferAttachmentParameteriv(0x8CA8, 0x8CE0, 0x8CD2, &lvl);
++            r_GetFramebufferAttachmentParameteriv(0x8CA8, 0x8CE0, 0x8CD3, &face);
++            static void (*q)(uint32_t, int32_t, uint32_t, int32_t *);
++            static void (*bt)(uint32_t, uint32_t);
++            if (!q) q = asym("glGetTexLevelParameteriv");
++            if (!bt) bt = asym("glBindTexture");
++            if (q && bt && t == 0x1702) {
++                bt(0x9100, (uint32_t)n);
++                q(0x9100, 0, 0x1000, &w); q(0x9100, 0, 0x1001, &h);
++                q(0x9100, 0, 0x9106, &smp); q(0x9100, 0, 0x1003, &ifmt); q(0x9100, 0, 0x9107, &fixed);
++                bt(0x9100, 0);
++            }
++            fprintf(stderr, "  [glfb] fbo%u incomplete: status 0x%x, color0 type 0x%x name %d level %d face 0x%x;"
++                    " as 2D_MULTISAMPLE: %dx%d samples %d ifmt 0x%x fixed %d\n",
++                    fb, fb_status, t, n, lvl, face, w, h, smp, ifmt, fixed);
++        }
+         return 0;
+     }
+     int32_t otype = 0, oname = 0;
+diff --git a/runtime/gfx/kl_glfb.h b/runtime/gfx/kl_glfb.h
+index bd7aed3..e28abe0 100644
+--- a/runtime/gfx/kl_glfb.h
++++ b/runtime/gfx/kl_glfb.h
+@@ -9,6 +9,8 @@
+ #include <stdio.h>
+ 
+ int  kl_glfb_enabled(void);
++// KL_GLFB_BACKEND=zink: Mesa Zink instead of ANGLE (see kl_glfb.c).
++int  kl_glfb_backend_is_zink(void);
+ int  kl_glfb_init(void);
+ void kl_glfb_set_size(int w, int h);
+ 
+diff --git a/runtime/gfx/kl_vulkan.c b/runtime/gfx/kl_vulkan.c
+index 58e499d..d4b4e18 100644
+--- a/runtime/gfx/kl_vulkan.c
++++ b/runtime/gfx/kl_vulkan.c
+@@ -1039,6 +1039,18 @@ static VkResult strict_device(VkPhysicalDevice phys, const VkDeviceCreateInfo *c
+     if (r == VK_SUCCESS) r = enumerate(phys, NULL, &count, props);
+     if (r == VK_SUCCESS && !portability && ext_supported(props, count, "VK_KHR_portability_subset"))
+         names[n++] = "VK_KHR_portability_subset";
++    if (r == VK_SUCCESS && kl_env_on("KL_VK_OPTIONAL_EXTERNAL_MEMORY_FD", 0) &&
++        !ext_supported(props, count, "VK_KHR_external_memory_fd")) {
++        uint32_t kept = 0;
++        for (uint32_t i = 0; i < n; i++) {
++            if (strcmp(names[i], "VK_KHR_external_memory_fd") == 0) {
++                VKI("omitting unsupported VK_KHR_external_memory_fd; FD recording unavailable\n");
++                continue;
++            }
++            names[kept++] = names[i];
++        }
++        n = kept;
++    }
+     VkDeviceCreateInfo copy = *ci;
+     VkPhysicalDeviceExtendedDynamicStateFeaturesEXT extra1;
+     VkPhysicalDeviceExtendedDynamicState3FeaturesEXT extra;
+diff --git a/runtime/guest/kl_guestpatch.c b/runtime/guest/kl_guestpatch.c
+index 4e0e038..62cdd9f 100644
+--- a/runtime/guest/kl_guestpatch.c
++++ b/runtime/guest/kl_guestpatch.c
+@@ -190,6 +190,13 @@ static const kl_gp_word k_vrc_multipass[] = {
+     { 0x76e0c, 0x2a0003f3, 0x52800013, "mov w19, w0 -> mov w19, #0  (MultiPass)" },
+ };
+ 
++// The same row for VRFS (com.immersification.vrfs, libUnityOpenXR.so sha256
++// bb911274d88a81bc...): NativeConfig_SetRenderMode is the exported symbol at
++// 0xbf540, the store is [x0, #0x88], and the instruction to pin is identical.
++static const kl_gp_word k_vrfs_multipass[] = {
++    { 0xbf544, 0x2a0003f3, 0x52800013, "mov w19, w0 -> mov w19, #0  (MultiPass)" },
++};
++
+ 
+ // (5) Unity's cross-context guard on every framebuffer bind.
+ //
+@@ -485,6 +492,9 @@ static const kl_gp_patch k_patches[] = {
+     { "vrchat-multipass", "libUnityOpenXR.so",
+       "the stereo rendering mode is MultiPass, because there is no multiview",
+       k_vrc_multipass, sizeof k_vrc_multipass / sizeof *k_vrc_multipass },
++    { "vrfs-multipass", "libUnityOpenXR.so",
++      "the stereo rendering mode is MultiPass, because there is no multiview",
++      k_vrfs_multipass, sizeof k_vrfs_multipass / sizeof *k_vrfs_multipass },
+     { "vrchat-under-construction", "libil2cpp.so",
+       "the VRCFlowManager wall coroutine completes instead of hanging",
+       k_vrc_wall, sizeof k_vrc_wall / sizeof *k_vrc_wall },
+diff --git a/runtime/jni/kl_jni_android.c b/runtime/jni/kl_jni_android.c
+index 070fbf9..c91c2be 100644
+--- a/runtime/jni/kl_jni_android.c
++++ b/runtime/jni/kl_jni_android.c
+@@ -16,6 +16,7 @@
+ #include <unistd.h>
+ #include <dirent.h>
+ #include <sys/stat.h>
++#include <sys/statvfs.h>
+ #include "klepton.h"
+ #include "kl_jni.h"
+ #include "kl_fault.h"
+@@ -454,6 +455,15 @@ static klj_val klj_Intent_addCategory(void *env, void *self, const klj_val *a, i
+     return (klj_val){.l = self};
+ }
+ 
++// Intent.setClassName(package, class) — another builder; the target is only
++// logged, since nothing here starts activities or services from an Intent.
++static klj_val klj_Intent_setClassName(void *env, void *self, const klj_val *a, int n) {
++    (void)env;
++    const char *pkg = n > 0 ? klj_str(a[0].l) : NULL, *cls = n > 1 ? klj_str(a[1].l) : NULL;
++    KLJ_LOG("Intent.setClassName(\"%s\", \"%s\")", pkg ? pkg : "(null)", cls ? cls : "(null)");
++    return (klj_val){.l = self};
++}
++
+ // ---- IntentFilter + registerReceiver: the STICKY battery query --------------
+ //
+ // libunity reads the battery exactly as Android documents it: build an
+@@ -888,6 +898,38 @@ static klj_val klj_generic_init(void *env, void *clazz, const klj_val *a, int n)
+     return (klj_val){.l = kl_jni_new_object(klj_class_name(clazz))};
+ }
+ 
++static klj_val klj_StatFs_init(void *env, void *clazz, const klj_val *a, int n) {
++    (void)env;
++    const char *path = n ? klj_str(a[0].l) : NULL;
++    char buffer[1024];
++    struct statvfs *stats = calloc(1, sizeof(*stats));
++    if (!stats) return (klj_val){0};
++    if (!path || statvfs(kl_guest_path(path, buffer, sizeof(buffer)), stats) != 0) {
++        memset(stats, 0, sizeof(*stats));
++        KLJ_LOG("StatFs could not read storage statistics");
++    }
++    klj_object *obj = klj_new_object_data(klj_class_name(clazz), stats);
++    obj->destroy = free;
++    return (klj_val){.l = obj};
++}
++
++static klj_val klj_StatFs_getAvailableBlocksLong(void *env, void *self, const klj_val *a, int n) {
++    (void)env; (void)a; (void)n;
++    struct statvfs *stats = ((klj_object *)self)->data;
++    return (klj_val){.j = stats->f_bavail};
++}
++
++static klj_val klj_StatFs_getBlockSizeLong(void *env, void *self, const klj_val *a, int n) {
++    (void)env; (void)a; (void)n;
++    struct statvfs *stats = ((klj_object *)self)->data;
++    return (klj_val){.j = stats->f_frsize};
++}
++
++static klj_val klj_BacktraceAndroidDiagnostic_init(void *env, void *clazz, const klj_val *a, int n) {
++    KLJ_LOG("Backtrace Android crash reporting unavailable; the host frame watchdog remains active");
++    return klj_generic_init(env, clazz, a, n);
++}
++
+ // Unity's JNIBridge builds a java.lang.reflect.Proxy implementing the given
+ // interfaces, backed by a native pointer; when Android later calls a method on
+ // it, JNIBridge.invoke(ptr, Class, Method, Object[]) forwards into native code.
+@@ -1535,6 +1577,13 @@ static klj_val klj_HashMap_size(void *env, void *self, const klj_val *a, int n)
+ }
+ 
+ const klj_binding klj_bind_android[] = {
++    {"android/os/StatFs", "<init>", "(Ljava/lang/String;)V", klj_StatFs_init},
++    {"android/os/StatFs", "getAvailableBlocksLong", "()J", klj_StatFs_getAvailableBlocksLong},
++    {"android/os/StatFs", "getBlockSizeLong", "()J", klj_StatFs_getBlockSizeLong},
++    {"backtraceio/unity/BacktraceANRWatchdog", "<init>",
++     "(Ljava/lang/String;Ljava/lang/String;I)V", klj_BacktraceAndroidDiagnostic_init},
++    {"backtraceio/unity/BacktraceAndroidBackgroundUnhandledExceptionHandler", "<init>",
++     "(Ljava/lang/String;Ljava/lang/String;)V", klj_BacktraceAndroidDiagnostic_init},
+     {"java/util/HashMap", "<init>", "()V", klj_HashMap_init},
+     {"java/util/HashMap", "put",
+      "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;", klj_HashMap_put},
+@@ -1584,6 +1633,8 @@ const klj_binding klj_bind_android[] = {
+     {"android/content/Intent", "getExtras",  "()Landroid/os/Bundle;",      klj_Intent_getExtras},
+     {"android/content/Intent", "<init>",     "(Ljava/lang/String;)V",      klj_Intent_init},
+     {"android/content/Intent", "addCategory", "(Ljava/lang/String;)Landroid/content/Intent;", klj_Intent_addCategory},
++    {"android/content/Intent", "setClassName",
++     "(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;", klj_Intent_setClassName},
+     {"android/content/Intent", "getIntExtra", "(Ljava/lang/String;I)I",     klj_Intent_getIntExtra},
+     {"android/content/Intent", "getBooleanExtra", "(Ljava/lang/String;Z)Z", klj_Intent_getBooleanExtra},
+     // Our synthetic launcher Intent carries no extras, so hasExtra is always
+@@ -1668,6 +1719,10 @@ const klj_binding klj_bind_android[] = {
+     {"android/content/Context", "getObbDir",  "()Ljava/io/File;",  klj_Context_getObbDir},
+     {"android/content/pm/PackageManager", "queryIntentActivities",
+      "(Landroid/content/Intent;I)Ljava/util/List;", klj_PM_queryIntentActivities},
++    // No other apps are installed here, so no Intent resolves to a service: null.
++    // (VRFS probes for the Virtuix Omni treadmill's SharedMemoryService this way.)
++    {"android/content/pm/PackageManager", "resolveService",
++     "(Landroid/content/Intent;I)Landroid/content/pm/ResolveInfo;", klj_false},
+     {"java/lang/Object", "<init>",   "()V",                   klj_generic_init},
+     {"java/lang/Object", "getClass", "()Ljava/lang/Class;", klj_Object_getClass},
+     {"java/lang/String", "equals", "(Ljava/lang/Object;)Z", klj_String_equals},
+diff --git a/runtime/jni/kl_jni_net.c b/runtime/jni/kl_jni_net.c
+index 06829e9..05883cd 100644
+--- a/runtime/jni/kl_jni_net.c
++++ b/runtime/jni/kl_jni_net.c
+@@ -484,6 +484,20 @@ const klj_binding klj_bind_net[] = {
+      "(Landroid/app/Activity;)V", klj_void_noop},
+     {"com/epicgames/mobile/eossdk/EOSSDK", "init",
+      "(Lcom/unity3d/player/UnityPlayerActivity;)V", klj_void_noop},
++    // VRFS's own Java plugins (gg.vrfs.*). Unity reflection looks them up with the
++    // runtime argument class, so both the declared and the Unity-activity forms are
++    // listed. QuitGuard watches the activity lifecycle to flush PlayerPrefs on quit
++    // (prefs are written through as they change here); SystemVolume listens for
++    // Android volume broadcasts, which never arrive here. VrfsVideoEncoder (the
++    // in-game recorder) is left out on purpose: it is only used when recording.
++    {"gg/vrfs/quit/VrfsQuitGuard", "install", "(Landroid/app/Activity;)V", klj_void_noop},
++    {"gg/vrfs/quit/VrfsQuitGuard", "install",
++     "(Lcom/unity3d/player/UnityPlayerActivity;)V", klj_void_noop},
++    {"gg/vrfs/quit/VrfsQuitGuard", "setUnityQuitting", "()V", klj_void_noop},
++    {"gg/vrfs/audio/VrfsSystemVolume", "start",
++     "(Landroid/content/Context;Lgg/vrfs/audio/VrfsSystemVolume$Listener;)V", klj_void_noop},
++    {"gg/vrfs/audio/VrfsSystemVolume", "start",
++     "(Lcom/unity3d/player/UnityPlayerActivity;Lgg/vrfs/audio/VrfsSystemVolume$Listener;)V", klj_void_noop},
+     // Meta Horizon platform client config ctor (ZIX). Meta platform SDK, like
+     // the Oculus platform — construct the object (NewObject makes it) and let
+     // the ctor be a no-op; the game boots without Horizon platform services.
+diff --git a/runtime/kl_jni.c b/runtime/kl_jni.c
+index ae3bab5..b5d3987 100644
+--- a/runtime/kl_jni.c
++++ b/runtime/kl_jni.c
+@@ -621,16 +621,10 @@ static const struct { const char *cls, *super; } g_supers[] = {
+     {NULL, NULL},
+ };
+ 
+-static kl_jint klj_IsInstanceOf(void *env, void *obj, void *clazz) {
+-    (void)env;
+-    if (!obj) return 1;                       // null is an instance of everything
+-    klj_object *o = klj_as_object(obj);
+-    if (!o) return 0;
+-    const char *want = klj_class_name(clazz);
+-    if (strcmp(want, "java/lang/Object") == 0) return 1;
+-
+-    for (const char *cur = o->cls; cur; ) {
+-        if (strcmp(cur, want) == 0) return 1;
++static uint8_t klj_class_assignable(const char *from, const char *to) {
++    if (strcmp(to, "java/lang/Object") == 0) return 1;
++    for (const char *cur = from; cur; ) {
++        if (strcmp(cur, to) == 0) return 1;
+         const char *next = NULL;
+         for (int i = 0; g_supers[i].cls; i++)
+             if (strcmp(g_supers[i].cls, cur) == 0) { next = g_supers[i].super; break; }
+@@ -639,6 +633,21 @@ static kl_jint klj_IsInstanceOf(void *env, void *obj, void *clazz) {
+     return 0;
+ }
+ 
++static uint8_t klj_IsAssignableFrom(void *env, void *from, void *to) {
++    (void)env;
++    klj_object *source = klj_as_object(from), *target = klj_as_object(to);
++    if (!source || !target || strcmp(source->cls, KLJ_CLASS_CLASS) ||
++        strcmp(target->cls, KLJ_CLASS_CLASS)) return 0;
++    return klj_class_assignable(klj_class_name(from), klj_class_name(to));
++}
++
++static kl_jint klj_IsInstanceOf(void *env, void *obj, void *clazz) {
++    (void)env;
++    if (!obj) return 1;                       // null is an instance of everything
++    klj_object *o = klj_as_object(obj);
++    return o && klj_class_assignable(o->cls, klj_class_name(clazz));
++}
++
+ // Strings. A jstring never crosses into real Java, so we are free to define the
+ // representation, and the useful definition is the one the guest already wants
+ // back: a NUL-terminated modified-UTF8 buffer. GetStringUTFChars is then the
+@@ -1612,6 +1621,12 @@ static klj_val klj_GameActivity_sdkInt(void) {
+ 
+ 
+ 
++static klj_val klj_build_supported_abis(void) {
++    void *array = klj_new_array('L', KLJ_CLASS_STRING, 1);
++    ((void **)klj_arr(array)->data)[0] = kl_jni_new_string("arm64-v8a");
++    return (klj_val){.l = array};
++}
++
+ static const klj_field g_fields[] = {
+     // Audio. The PROPERTY_* values are the real Android key strings, so the
+     // getProperty implementation can match on them rather than on our own names.
+@@ -1824,6 +1839,7 @@ static const klj_field g_fields[] = {
+     KLJ_FSTR("android/os/Build$VERSION", "INCREMENTAL", "SQ3A.220605.009.A1"),
+     KLJ_FSTR("android/os/Build$VERSION", "CODENAME",    "REL"),
+     KLJ_FSTR("android/os/Build", "MANUFACTURER", "Oculus"),
++    KLJ_FFN("android/os/Build", "SUPPORTED_ABIS", "[Ljava/lang/String;", klj_build_supported_abis),
+     KLJ_FSTR("android/os/Build", "BRAND",        "oculus"),
+     KLJ_FSTR("android/os/Build", "MODEL",        "Quest 2"),
+     // The device codename, and it is "hollywood" rather than the "delmar" this
+@@ -2135,6 +2151,7 @@ static void klj_build_tables(void) {
+     ENV(DeleteLocalRef,       klj_DeleteLocalRef);
+     ENV(DeleteWeakGlobalRef,  klj_ref_release);
+     ENV(IsSameObject,         klj_IsSameObject);
++    ENV(IsAssignableFrom,     klj_IsAssignableFrom);
+     ENV(IsInstanceOf,         klj_IsInstanceOf);
+     ENV(NewString,            klj_NewString);
+     ENV(GetStringChars,       klj_GetStringChars);
+diff --git a/runtime/libc/kl_libc_slink.c b/runtime/libc/kl_libc_slink.c
+index 5e995fe..4697967 100644
+--- a/runtime/libc/kl_libc_slink.c
++++ b/runtime/libc/kl_libc_slink.c
+@@ -1100,3 +1100,39 @@ void klb___pthread_cleanup_pop(void *c, int execute) {
+     g_cleanups = rec->prev;
+     if (execute && rec->routine) rec->routine(rec->arg);
+ }
++
++// process_vm_readv(pid, local, liovcnt, remote, riovcnt, flags) — Linux-only.
++// libunity and libil2cpp use it on their OWN pid as a read that fails instead
++// of faulting on an unmapped address. mach_vm_read_overwrite on our own task
++// is exactly that on Darwin. Another pid is refused (EPERM), as Android's
++// sandbox would. struct iovec is {void *, size_t} on both platforms.
++#include <mach/mach.h>
++#include <sys/uio.h>
++extern kern_return_t mach_vm_read_overwrite(vm_map_t, mach_vm_address_t, mach_vm_size_t,
++                                            mach_vm_address_t, mach_vm_size_t *);
++long klb_process_vm_readv(int pid, const struct iovec *local, unsigned long liovcnt,
++                          const struct iovec *remote, unsigned long riovcnt, unsigned long flags) {
++    if (flags || liovcnt > 1024 || riovcnt > 1024) { errno = EINVAL; return -1; }
++    if (pid != getpid()) { errno = EPERM; return -1; }
++    long total = 0;
++    unsigned long li = 0, ri = 0;
++    size_t loff = 0, roff = 0;
++    while (li < liovcnt && ri < riovcnt) {
++        size_t lleft = local[li].iov_len - loff, rleft = remote[ri].iov_len - roff;
++        if (!lleft) { li++; loff = 0; continue; }
++        if (!rleft) { ri++; roff = 0; continue; }
++        size_t n = lleft < rleft ? lleft : rleft;
++        mach_vm_size_t got = 0;
++        kern_return_t kr = mach_vm_read_overwrite(mach_task_self(),
++            (mach_vm_address_t)((char *)remote[ri].iov_base + roff), n,
++            (mach_vm_address_t)((char *)local[li].iov_base + loff), &got);
++        if (kr != KERN_SUCCESS) {
++            // Linux reports a partial read as the count so far, EFAULT only if nothing was read.
++            if (total) return total;
++            errno = EFAULT;
++            return -1;
++        }
++        total += (long)got; loff += got; roff += got;
++    }
++    return total;
++}
+diff --git a/runtime/libc/kl_shim.c b/runtime/libc/kl_shim.c
+index 83736d9..2976c80 100644
+--- a/runtime/libc/kl_shim.c
++++ b/runtime/libc/kl_shim.c
+@@ -1942,7 +1942,7 @@ X(klb_pthread_getschedparam) X(klb_pthread_setschedparam)
+ X(klb_dlopen) X(klb_dlsym) X(klb_dlclose) X(klb_dlerror) X(klb_dladdr)
+ X(klb_clock_gettime) X(klb_clock_getres) X(klb_gettimeofday)
+ // kl_libc_slink.c — the surface Steam Link reaches for and Beat Saber does not.
+-X(klb_getauxval)
++X(klb_getauxval) X(klb_process_vm_readv)
+ X(klb_fegetenv) X(klb_fesetenv) X(klb_feholdexcept) X(klb_feupdateenv)
+ X(klb_statvfs) X(klb_fstatvfs) X(klb_sendfile)
+ X(klb_epoll_create) X(klb_epoll_create1) X(klb_epoll_ctl) X(klb_epoll_wait)
+@@ -2101,6 +2101,7 @@ static const kl_entry g_shim[] = {
+     // definition — a divergent layout, a colliding signature, or no Darwin
+     // equivalent at all. None of them may become a direct forward.
+     E("getauxval", klb_getauxval),
++    E("process_vm_readv", klb_process_vm_readv),
+     E("fegetenv", klb_fegetenv), E("fesetenv", klb_fesetenv),
+     E("feholdexcept", klb_feholdexcept), E("feupdateenv", klb_feupdateenv),
+     E("statvfs", klb_statvfs), E("fstatvfs", klb_fstatvfs),

@@ -13,8 +13,9 @@ Linux layer started from [VeRantyx](https://github.com/Ag3497120/VeRantyx)'s
 | Path | Contents |
 | --- | --- |
 | `linux/` | Linux ARM64 guests: the native host (`host/`), glibc/SDL/Steam shims, launcher (`scripts/launch_xrizer.py`), OpenVR runtime and Klepton patches. Currently runs Half-Life: Alyx. |
-| `android/` | Android/Quest guests (`quest_host`): NDK/JNI, GLES over Metal through ANGLE, OpenXR bridge, app preparation and pin tools. Runs SourceVR (Half-Life 2), Open Brush and Open Blocks. |
+| `android/` | Android/Quest guests (`quest_host`): NDK/JNI, GLES over Vulkan through Zink, OpenXR bridge, app preparation and pin tools. Runs SourceVR (Half-Life 2), Open Brush and Open Blocks. |
 | `docs/android/` | Android bring-up, rendering, input and per-app notes. |
+| `foveation/` | Pinned shared-library dependency, experimental KK/DXMT adapters and offscreen checks; see [integration notes](foveation/README.md). |
 
 Application-specific fixes still live beside the generic code: the Alyx query
 repair is `linux/host/kl_query_*` (built only with `HOST_MODE=query-compat`),
@@ -27,6 +28,7 @@ and per-app pins and preparation are in `android/`.
 | Klepton | separate checkout (`KL=` when building) |
 | Monado | `NikNakk/monado` |
 | Mesa / KosmicKrisp Vulkan driver | `NikNakk/mesa` (private) |
+| Shared foveation helpers (optional experimental path) | [`NikNakk/threshold-foveation`](https://github.com/NikNakk/threshold-foveation) (private), pinned in `foveation/dependency.json` |
 | xrizer (Linux OpenVR apps) | separate checkout; GPL-3.0-or-later |
 | OpenXR SDK and loader, ANGLE, `ld.lld` | upstream |
 
@@ -134,8 +136,8 @@ The JSON contracts are versioned independently:
   only after the whole operation succeeds.
 
 `--components-json /path/to/components.json` accepts a string-to-path dictionary to
-adopt installed host, OpenXR loader, graphics and ANGLE components. Otherwise the
-usual workspace defaults apply. Missing components are reported by the runner's
+select explicit component overrides. Otherwise new profiles inherit the shared
+native stack, with central workspace defaults when no stack is selected. Missing components are reported by the runner's
 normal checks; preparation can succeed before launch dependencies are installed.
 Preparation refuses to replace an existing output folder and removes its new
 output on failure. It rechecks the copied APK against the inspected SHA-256.
@@ -153,28 +155,18 @@ MIT, see [LICENSE](LICENSE). Files with their own notices keep them.
 
 ## Managed dependency stacks
 
-Threshold XR can export `threshold-xr/launch-stack-1` and select it through
-`THRESHOLD_LAUNCH_STACK`, or pass `--stack /path/to/file.json` to threshold-run.
-`--list --json` and launches use the same managed xrizer/KosmicKrisp/loader paths;
-hosts, ANGLE and game data remain the profile's adopted local components. Explicit
-`--component` overrides remain available for developer runs. The selected stack's
-identity and provenance are included in the run report alongside actual file hashes.
+Native Android and Linux apps inherit one shared, updatable runtime stack.
+Threshold XR owns the shared package store and its `bin/threshold-packages` CLI.
+This repository’s `bin/threshold-stack` delegates to that backend for compatibility.
+The backend snapshots incremental runtime outputs, reuses unchanged packages and
+manages selection, pins and retention. See [local package workflow](docs/local-packages.md) for
+incremental updates, per-app exceptions, provenance, rollback and retention.
 
-The service is discovered from its LaunchAgent. Selected clients must embed the stack's
-Monado build tag and match the installed service; selecting a stack does not restart,
-install or activate a service. A missing or corrupt selected configuration is an error,
-not a fallback to workspace dependencies. Steam Play's native Alyx route can use this
-same `--stack`/profile contract and stop/status behavior.
+The runner records stack/package identities and actual component hashes in each
+run. Selected clients must match the installed Monado service; selecting a stack
+does not install or restart the service. Profiles retain app content and settings,
+with explicit developer overrides available through `--component` and `--components`.
 
-The local application defaults use `build/kk-integration-20261115` for KosmicKrisp,
-`build/host-threshold-692340b-klepton-da9e31f/alyx_host` for Alyx's Klepton host,
-and `build/quest-mvp/quest_host` for the patched Quest host. Threshold XR reads
-these paths through `threshold-run --list --json`; new Quest imports adopt the
-same defaults. Alyx's former host/driver pair remains available with
-`--components legacy`. The installed Monado service keeps its own driver path.
-
-Android launches and newly imported GLES apps default to Mesa Zink over
-KosmicKrisp, with zero-copy runtime-image import. VRFS also selects the matching
-`monado-clean-fblayout` client for compositor flips. Use
-`--env QXR_ZINK_ZERO_COPY=0` for the copy fallback, or
+Android GLES launches default to Mesa Zink over KosmicKrisp with zero-copy
+runtime-image import. Use `--env QXR_ZINK_ZERO_COPY=0` for the copy fallback, or
 `--env KL_GLFB_BACKEND=angle --env KL_ANGLE_DIR=/path/to/angle` for ANGLE.

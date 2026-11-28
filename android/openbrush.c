@@ -4,6 +4,7 @@
 #include "kl_driver.h"
 #include "kl_fault.h"
 #include "openbrush_probe.h"
+#include "apk_assets.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <signal.h>
@@ -54,6 +55,15 @@ int qxr_unity_app(const char *name, const char *root, const char *apk, const cha
     if (snprintf(libdir, sizeof(libdir), "%s/lib/arm64-v8a", root) >= (int)sizeof(libdir) ||
         snprintf(assets, sizeof(assets), "%s/assets", root) >= (int)sizeof(assets) ||
         snprintf(crash, sizeof(crash), "%s/crash.log", userdata) >= (int)sizeof(crash)) return 2;
+    const char *apk_assets = getenv("QXR_APK_ASSETS");
+    if (apk_assets && !strcmp(apk_assets, "1")) {
+#ifdef QXR_APK_ASSETS_IO
+        if (qapk_mount(apk, assets)) { perror("quest: APK asset mount"); return 2; }
+#else
+        fprintf(stderr, "quest: QXR_APK_ASSETS requires a separate APK_ASSETS=1 host build\n");
+        return 2;
+#endif
+    }
     setenv("KL_FILES_DIR", userdata, 1);
     setenv("KL_TARGET", name, 1);
     // Never enter permissive stubs while evaluating an app's real requirements.

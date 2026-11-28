@@ -68,6 +68,9 @@ Cross-process rate recipes continue to use Monado's existing transport.
 
 ## Explicit FDM is authoritative
 
+The [native Quest and Alyx validation](native-validation.md) records the opt-in
+packages and launch commands for these two paths.
+
 `tf_select_source` chooses by the **presence** of an explicit FDM declaration,
 not by whether the driver produced a reduced-rate map. Full-rate explicit
 fallback must suppress the runtime/implicit map too. The integrated KK path also

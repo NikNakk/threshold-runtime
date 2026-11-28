@@ -20,9 +20,11 @@ import xml.etree.ElementTree as ET
 import sys
 import zipfile
 
+sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import apk_inspection
 import quest_pin
+from quest_storage import copy_managed
 
 RUNTIME = Path(__file__).resolve().parents[2]
 SOURCE_PIN = RUNTIME / 'android/sourcevr-0.1.28.json'
@@ -39,8 +41,7 @@ def source_preparer():
 
 # Klepton's default GLES path: Mesa Zink over KosmicKrisp.
 ZINK_DEFAULT = '${workspace}/build/zink-gles-arm64'
-ZINK_FILES = ('${component.zink}/src/egl/libEGL.dylib', '${component.zink}/src/mesa/glapi/es2api/libGLESv2.dylib',
-              '${component.zink}/src/gallium/targets/dri/libgallium-27.0.0-devel.dylib')
+ZINK_FILES = ('${component.zink}/src/egl/libEGL.dylib', '${component.zink}/src/mesa/glapi/es2api/libGLESv2.dylib')
 ZINK_ENVIRONMENT = {'KL_GLFB': '1', 'KL_GLFB_BACKEND': 'zink',
                     'KL_ZINK_DIR': '${component.zink}', 'KL_GLFB_SIZE': '64x64'}
 
@@ -62,12 +63,12 @@ class UnityOpenXR:
         return []
 
     @staticmethod
-    def prepare(apk, pin, tree, game, content, portal_content):
-        quest_pin.create(apk, pin, tree)
+    def prepare(apk, pin, tree, game, content, portal_content, *, apk_assets=False, apk_libraries=False):
+        quest_pin.create(apk, pin, tree, extract_assets=not apk_assets, extract_libraries=not apk_libraries)
         # Unity picks GLES or Vulkan at runtime, so the APK can't say which it needs. Back EGL with Zink in every case;
         # it only takes effect when the guest uses EGL, and without it GLES titles fail xrGetOpenGLESGraphicsRequirementsKHR.
         return {'component_defaults': {'zink': ZINK_DEFAULT},
-                'files': ['${android.app_root}/lib/arm64-v8a/libmain.so', *ZINK_FILES], 'environment': dict(ZINK_ENVIRONMENT)}
+                'files': ([] if apk_libraries else ['${android.app_root}/lib/arm64-v8a/libmain.so']) + list(ZINK_FILES), 'environment': dict(ZINK_ENVIRONMENT)}
 
 
 class SourceVR:
@@ -94,7 +95,7 @@ class SourceVR:
         return [{'id': game, 'title': GAME_TITLES[game], 'content_folders': module.CONTENT[game]} for game in GAME_TITLES]
 
     @staticmethod
-    def prepare(apk, pin, tree, game, content, portal_content):
+    def prepare(apk, pin, tree, game, content, portal_content, *, apk_assets=False, apk_libraries=False):
         module = source_preparer()
         if game not in module.CONTENT:
             raise ValueError('Choose a SourceVR game before preparing.')
@@ -113,13 +114,17 @@ class SourceVR:
             command += ['--content', str(Path(content).expanduser().resolve())]
         if portal_content:
             command += ['--portal-content', str(Path(portal_content).expanduser().resolve())]
+        if apk_assets:
+            command.append('--apk-assets')
+        if apk_libraries:
+            command.append('--apk-libraries')
         subprocess.run(command, check=True, stdout=sys.stderr)
         stage = json.loads((tree / 'sourcevr-stage.json').read_text())
         if stage['content_missing'] or not stage['private_gameinfo']:
             raise ValueError('SourceVR content is incomplete: gameinfo.txt and all required retail folders must be present.')
         return {'title': f'{GAME_TITLES[game]} (SourceVR)',
                 'component_defaults': {'zink': ZINK_DEFAULT},
-                'files': ['${android.app_root}/lib/arm64-v8a/liblauncher.so', '${android.app_root}/quest-env', *ZINK_FILES],
+                'files': ([] if apk_libraries else ['${android.app_root}/lib/arm64-v8a/liblauncher.so']) + ['${android.app_root}/quest-env', *ZINK_FILES],
                 'environment': dict(ZINK_ENVIRONMENT)}
 
 
@@ -194,11 +199,8 @@ def inspect(apk, obb=None, *, companion_dir=None):
 
 
 def profile_for(info, apk, pin, tree, identifier, options, components):
-    dependencies = {'host': '${workspace}/build/quest-mvp/quest_host',
-                    'kk_icd': '${workspace}/build/kk-integration-20261115/src/kosmickrisp/vulkan/kosmickrisp_mesa_devenv_icd.aarch64.json',
-                    'openxr_loader': '/usr/local/lib/libopenxr_loader.dylib'}
-    dependencies.update(options.get('component_defaults', {}))
-    dependencies.update(components)
+    shared = {'host', 'kk_icd', 'openxr_loader', 'monado_client_manifest',
+              *options.get('component_defaults', {})} - components.keys()
     environment = {'VK_DRIVER_FILES': '${component.kk_icd}', 'KL_VULKAN_LIBRARY': '${vulkan.loader}',
                    'KL_VK_STRICT': '1', 'KL_VK_ASYNC_PIPELINES': '0', 'QXR_APP_FRAMES': '0', 'QXR_APP_SECONDS': '0',
                    'QXR_APP_INSPECT': '0', 'QXR_REMOTE_INPUT': '0', 'XRT_MACOS_CLIENT_COMPOSITOR': '0',
@@ -208,16 +210,18 @@ def profile_for(info, apk, pin, tree, identifier, options, components):
     return {'schema': 'threshold-runtime/app-profile-1', 'id': identifier,
             'title': options.get('title') or metadata.get('app') or info['title'],
             'subtitle': f"Imported {info['engine']} APK · compatibility unverified", 'guest': 'android', 'system_image': 'cube',
-            'components': dependencies,
+            'components': dict(components), 'shared_components': sorted(shared),
             'parameters': {'scale': {'type': 'int', 'default': 50, 'min': 20, 'max': 100, 'help': 'Render scale percentage'}},
             'android': {'pin': str(pin), 'app_root': str(tree), 'apk': str(apk), 'loader': '${component.openxr_loader}', 'files': options['files'],
                         **({'obb': options['obb']} if 'obb' in options else {})},
             'environment': environment, 'exclusive_process': 'quest_host',
             'preparation': {'schema': 'threshold-runtime/apk-preparation-1', 'adapter': info['adapter'], 'receipt': str(pin.parent / 'preparation.json')},
-            'monado': {'requires': {'PSVR2_SENSE_6DOF': '1', 'PSVR2_CAMERA_STREAMS': '1'}, 'mirror': ['XRT_MACOS_REFRESH_RATE_HZ']}}
+            'monado': {'client_runtime': '${component.monado_client_manifest}',
+                       'requires': {'PSVR2_SENSE_6DOF': '1', 'PSVR2_CAMERA_STREAMS': '1'}, 'mirror': ['XRT_MACOS_REFRESH_RATE_HZ']}}
 
 
-def prepare(apk, output, identifier, expected_sha256, game=None, content=None, portal_content=None, components=None, *, obb=None):
+def prepare(apk, output, identifier, expected_sha256, game=None, content=None, portal_content=None, components=None, *, obb=None, apk_assets=False, apk_libraries=False):
+    apk_assets = apk_assets or apk_libraries
     if not re.fullmatch(r'[a-z][a-z0-9-]{0,79}', identifier):
         raise ValueError('Profile ID must use lowercase letters, digits and hyphens, starting with a letter (at most 80 characters).')
     output = Path(output).expanduser().absolute()
@@ -226,7 +230,7 @@ def prepare(apk, output, identifier, expected_sha256, game=None, content=None, p
     try:
         copied = output / 'application.apk'
         apk = Path(apk).expanduser().absolute()
-        shutil.copyfile(apk, copied)
+        apk_storage = copy_managed(apk, copied)
         info = inspect(copied, obb, companion_dir=apk.parent)
         if info['sha256'] != expected_sha256:
             raise ValueError('The APK changed since inspection. Select it again before importing.')
@@ -236,11 +240,15 @@ def prepare(apk, output, identifier, expected_sha256, game=None, content=None, p
             raise ValueError('apktool is required. Install it with Homebrew: brew install apktool')
         adapter = next(candidate for candidate in ADAPTERS if candidate.id == info['adapter'])
         pin, tree = output / 'pin.json', output / 'app'
-        options = adapter.prepare(copied, pin, tree, game, content, portal_content)
+        options = adapter.prepare(copied, pin, tree, game, content, portal_content, apk_assets=apk_assets, apk_libraries=apk_libraries)
+        if apk_assets:
+            options['environment']['QXR_APK_ASSETS'] = '1'
+        if apk_libraries:
+            options['environment']['QXR_APK_LIBRARIES'] = '1'
         expansion = info['obb']
         if expansion:
             managed = output / expansion['name']
-            shutil.copyfile(expansion['path'], managed)
+            obb_storage = copy_managed(expansion['path'], managed)
             check_obb(copied, managed)
             options['obb'] = {'path': str(managed), 'bytes': managed.stat().st_size, 'sha256': quest_pin.sha256(managed)}
         profile = profile_for(info, copied, pin, tree, identifier, options, components or {})
@@ -251,6 +259,10 @@ def prepare(apk, output, identifier, expected_sha256, game=None, content=None, p
                   'profile': str(output / 'profile.json'),
                   'pin': str(pin), 'app_root': str(tree), 'headset_validated': False,
                   'warnings': info['warnings'], 'obb': options.get('obb')}
+        result['storage'] = {'apk': apk_storage,
+                             'assets': 'apk' if apk_assets else 'extracted',
+                             'libraries': 'apk' if apk_libraries else 'extracted',
+                             **({'obb': obb_storage} if expansion else {})}
         (output / 'inspection.json').write_text(json.dumps(info, indent=2) + '\n')
         (output / 'preparation.json').write_text(json.dumps(result, indent=2) + '\n')
         (output / 'profile.json').write_text(json.dumps(profile, indent=2) + '\n')
@@ -265,6 +277,8 @@ def main(argv=None):
     parser.add_argument('--inspect', action='store_true')
     parser.add_argument('--apk', type=Path, required=True)
     parser.add_argument('--obb', type=Path, help='Matching Unity main OBB if it is not beside the APK')
+    parser.add_argument('--apk-assets', action='store_true', help='Experimental APK-backed assets; requires an APK_ASSETS=1 host')
+    parser.add_argument('--apk-libraries', action='store_true', help='Also decode native libraries from the APK in memory; implies --apk-assets')
     parser.add_argument('--output', type=Path)
     parser.add_argument('--id')
     parser.add_argument('--expected-sha256')
@@ -282,7 +296,7 @@ def main(argv=None):
             components = json.loads(args.components_json.read_text()) if args.components_json else {}
             if not isinstance(components, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in components.items()):
                 raise ValueError('Components must be a JSON object of string paths.')
-            result = prepare(args.apk, args.output, args.id, args.expected_sha256, args.game, args.content, args.portal_content, components, obb=args.obb)
+            result = prepare(args.apk, args.output, args.id, args.expected_sha256, args.game, args.content, args.portal_content, components, obb=args.obb, apk_assets=args.apk_assets, apk_libraries=args.apk_libraries)
         print(json.dumps(result, indent=2))
     except (OSError, ValueError, KeyError, IndexError, struct.error, ET.ParseError, zipfile.BadZipFile, subprocess.CalledProcessError) as error:
         parser.exit(1, f'error: {error}\n')

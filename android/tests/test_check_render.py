@@ -95,6 +95,55 @@ class RenderEvidenceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'no native control'):
             self.check()
 
+    def foveated(self):
+        self.gles()
+        self.manifest.update(layout='separate', gles_foveation=True)
+        self.client = self.client.replace('chain=0 images=3 layers=2',
+            'chain=0 images=3 layers=1\nquest-render: chain=1 images=3 layers=1')
+        self.client += 'quest-render: reuse chain=1 used=3 repeated=3\n'
+        self.client += ('gles-metal: Zink direct swapchain: imported runtime image\n'
+            'gles-metal: Monado map view=0 revision=2 enabled=1 logical=512x512 physical=288x288\n'
+            'gles-metal: Monado map view=1 revision=2 enabled=1 logical=512x512 physical=288x288\n'
+            'MESA: info: kk-monado: rate mapped pass 512x512 physical 288x288\n')
+        self.service = self.service.replace('rgba0=(255,255,255,255)', 'rgba0=(255,0,0,255)')
+
+    def test_foveated_valid(self):
+        self.foveated()
+        self.assertTrue(self.check()['pass'])
+
+    def test_foveated_needs_both_eyes(self):
+        self.foveated()
+        self.client = self.client.replace('Monado map view=1', 'Monado map view=0')
+        with self.assertRaisesRegex(ValueError, 'per-eye Monado'):
+            self.check()
+
+    def test_foveated_needs_reduction(self):
+        self.foveated()
+        self.client = self.client.replace('physical=288x288', 'physical=512x512')
+        with self.assertRaisesRegex(ValueError, 'reduce the physical'):
+            self.check()
+
+    def test_foveated_needs_driver_application(self):
+        self.foveated()
+        self.client = self.client.replace('kk-monado: rate mapped pass', 'driver did nothing')
+        with self.assertRaisesRegex(ValueError, 'did not apply'):
+            self.check()
+
+    def test_simulated_gaze_must_move(self):
+        self.foveated()
+        self.manifest['simulated_gaze'] = True
+        self.client += ('gles-metal: Monado eye state result=0 valid=1 centres=0.1,0.2/0.1,0.2\n' * 24)
+        with self.assertRaisesRegex(ValueError, 'gaze did not move'):
+            self.check()
+
+    def test_simulated_gaze_must_change_maps(self):
+        self.foveated()
+        self.manifest['simulated_gaze'] = True
+        self.client += ''.join(f'gles-metal: Monado eye state result=0 valid=1 centres={i / 100},0.2/0,0\n'
+                               for i in range(24))
+        with self.assertRaisesRegex(ValueError, 'change Monado rate maps'):
+            self.check()
+
 
 if __name__ == '__main__':
     unittest.main()

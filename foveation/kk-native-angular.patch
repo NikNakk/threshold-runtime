@@ -1,0 +1,226 @@
+diff --git a/src/kosmickrisp/vulkan/kk_cmd_draw.c b/src/kosmickrisp/vulkan/kk_cmd_draw.c
+index 83e3a2db232..31db010be65 100644
+--- a/src/kosmickrisp/vulkan/kk_cmd_draw.c
++++ b/src/kosmickrisp/vulkan/kk_cmd_draw.c
+@@ -330,14 +330,17 @@ kk_CmdBeginRendering(VkCommandBuffer commandBuffer,
+ 
+    VkExtent2D framebuffer_extent = {.width = 0u, .height = 0u};
+    bool does_any_attachment_clear = false;
++   const bool implicit = kk_implicit_fdm_enabled() && !cmd->state.gfx.fdm.carry &&
++      !vk_find_struct_const(pRenderingInfo->pNext, RENDERING_FRAGMENT_DENSITY_MAP_ATTACHMENT_INFO_EXT);
+    for (uint32_t i = 0; i < render->color_att_count; i++) {
+       kk_attachment_init(&render->color_att[i],
+                          &pRenderingInfo->pColorAttachments[i]);
+       /* The multisampled route needs the match before choosing the hidden resolve. */
+-      if (render->color_att[i].iview && kk_implicit_fdm_enabled() &&
+-          !debug_get_bool_option("KK_IMPLICIT_SINGLE", false))
++      if (render->color_att[i].iview && implicit &&
++          (!debug_get_bool_option("KK_IMPLICIT_SINGLE", false) ||
++           (pRenderingInfo->viewMask == 3 && debug_get_bool_option("KK_IMPLICIT_MULTIVIEW", false))))
+          kk_implicit_fdm_match(container_of(render->color_att[i].iview->vk.image, struct kk_image, vk));
+-      if (render->color_att[i].iview && render->color_att[i].resolve_iview &&
++      if (implicit && render->color_att[i].iview && render->color_att[i].resolve_iview &&
+           render->color_att[i].resolve_mode == VK_RESOLVE_MODE_AVERAGE_BIT) {
+          struct kk_image_view *hidden = kk_implicit_resolve_view(
+             dev, container_of(render->color_att[i].iview->vk.image, struct kk_image, vk),
+@@ -373,7 +376,7 @@ kk_CmdBeginRendering(VkCommandBuffer commandBuffer,
+ 
+    kk_attachment_init(&render->depth_att, pRenderingInfo->pDepthAttachment);
+    kk_attachment_init(&render->stencil_att, pRenderingInfo->pStencilAttachment);
+-   if (kk_implicit_fdm_enabled())
++   if (implicit)
+       kk_implicit_match_pass(cmd, render);
+    kk_merge_render_iview(&framebuffer_extent,
+                          render->depth_att.iview ?: render->stencil_att.iview);
+@@ -1052,10 +1055,10 @@ kk_CmdEndRendering2KHR(VkCommandBuffer commandBuffer,
+                              implicit_area.offset.y + (int32_t)implicit_area.extent.height, 1};
+       const VkImageBlit2 region = {
+          .sType = VK_STRUCTURE_TYPE_IMAGE_BLIT_2,
+-         .srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
++         .srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, implicit_src[i]->vk.layer_count},
+          .srcOffsets = {lo, hi},
+          .dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, implicit_dst[i]->vk.base_mip_level,
+-                            implicit_dst[i]->vk.base_array_layer, 1},
++                            implicit_dst[i]->vk.base_array_layer, implicit_src[i]->vk.layer_count},
+          .dstOffsets = {lo, hi},
+       };
+       const VkBlitImageInfo2 blit = {
+diff --git a/src/kosmickrisp/vulkan/kk_fdm.c b/src/kosmickrisp/vulkan/kk_fdm.c
+index 5186e0e4867..6b0e749b565 100644
+--- a/src/kosmickrisp/vulkan/kk_fdm.c
++++ b/src/kosmickrisp/vulkan/kk_fdm.c
+@@ -508,12 +508,15 @@ static _Thread_local bool kk_implicit_internal_image;
+ bool
+ kk_implicit_fdm_image(const VkImageCreateInfo *info)
+ {
+-   if (kk_implicit_internal_image)
++   if (kk_implicit_internal_image ||
++       vk_find_struct_const(info->pNext, IMPORT_METAL_TEXTURE_INFO_EXT) ||
++       vk_find_struct_const(info->pNext, IMPORT_METAL_IO_SURFACE_INFO_EXT))
+       return false;
+    /* Every multisampled attachment is a candidate: the size that marks an eye target
+     * may only be known later, and descriptors copy the parameter address when written. */
+    if (!kk_implicit_fdm_enabled() || info->imageType != VK_IMAGE_TYPE_2D ||
+-       info->arrayLayers != 1 ||
++       (info->arrayLayers != 1 &&
++        !(info->arrayLayers == 2 && debug_get_bool_option("KK_IMPLICIT_MULTIVIEW", false))) ||
+        (info->mipLevels != 1 && info->samples != VK_SAMPLE_COUNT_1_BIT) ||
+        !(info->usage & (VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
+                         VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT)))
+@@ -562,6 +565,9 @@ kk_implicit_eyes(const struct kk_image *image)
+    if (half < 0)
+       half = debug_get_bool_option("KK_IMPLICIT_HALF", false) &&
+              debug_get_bool_option("KK_IMPLICIT_SINGLE", false);
++   if (image->vk.array_layers == 2)
++      return image->vk.extent.width == kk_implicit.view_width &&
++             image->vk.extent.height == kk_implicit.view_height ? 1 : 0;
+    if (half && image->vk.samples == VK_SAMPLE_COUNT_1_BIT &&
+        image->vk.extent.width == DIV_ROUND_UP(kk_implicit.view_width, 2) &&
+        image->vk.extent.height == DIV_ROUND_UP(kk_implicit.view_height, 2))
+@@ -619,23 +625,23 @@ kk_implicit_fill(struct kk_image *density, uint32_t width, uint32_t height, uint
+    const struct kk_implicit_profile *p = &kk_implicit.latched;
+    const uint32_t w = density->fdm.width, h = density->fdm.height;
+    const float eye_width = (float)width / eyes;
+-   for (uint32_t y = 0; y < h; y++) {
+-      float py = MIN2((y + 0.5f) * 32.0f, height - 0.5f);
+-      uint32_t vi = MIN2((uint32_t)(py / height * p->count), p->count - 1);
+-      for (uint32_t x = 0; x < w; x++) {
+-         float px = MIN2((x + 0.5f) * 32.0f, width - 0.5f);
+-         uint32_t eye = MIN2((uint32_t)(px / eye_width), eyes - 1);
+-         uint32_t hi = MIN2((uint32_t)((px - eye * eye_width) / eye_width * p->count), p->count - 1);
+-         uint8_t *texel = density->fdm.cpu + ((size_t)y * w + x) * 2;
+-         /* A one-eye target may hold either eye (Talos renders each eye to its own image
+-          * of the same size), and the two eyes' fields of view are not mirror images:
+-          * take the higher of the two eyes' rates, so neither eye's sharp region lands
+-          * off its gaze. */
+-         float hrate = p->horizontal[eye][hi];
+-         if (eyes == 1)
+-            hrate = MAX2(p->horizontal[0][hi], p->horizontal[1][hi]);
+-         texel[0] = (uint8_t)lroundf(255.0f * hrate);
+-         texel[1] = (uint8_t)lroundf(255.0f * p->vertical[vi]);
++   for (uint32_t layer = 0; layer < density->fdm.layers; layer++) {
++      for (uint32_t y = 0; y < h; y++) {
++         float py = MIN2((y + 0.5f) * 32.0f, height - 0.5f);
++         uint32_t vi = MIN2((uint32_t)(py / height * p->count), p->count - 1);
++         for (uint32_t x = 0; x < w; x++) {
++            float px = MIN2((x + 0.5f) * 32.0f, width - 0.5f);
++            uint32_t eye = MIN2((uint32_t)(px / eye_width), eyes - 1);
++            uint32_t hi = MIN2((uint32_t)((px - eye * eye_width) / eye_width * p->count), p->count - 1);
++            uint8_t *texel = density->fdm.cpu + (((size_t)layer * h + y) * w + x) * 2;
++            float hrate = p->horizontal[eye][hi];
++            if (density->fdm.layers == 2)
++               hrate = p->horizontal[layer][hi];
++            else if (eyes == 1)
++               hrate = MAX2(p->horizontal[0][hi], p->horizontal[1][hi]);
++            texel[0] = (uint8_t)lroundf(255.0f * hrate);
++            texel[1] = (uint8_t)lroundf(255.0f * p->vertical[vi]);
++         }
+       }
+    }
+    density->fdm.version++;
+@@ -739,7 +745,8 @@ kk_implicit_density(struct kk_device *dev, const struct kk_image *image, bool ne
+    }
+    for (uint32_t i = 0; i < kk_implicit.target_count; i++) {
+       if (kk_implicit.targets[i].width == image->vk.extent.width &&
+-          kk_implicit.targets[i].height == image->vk.extent.height)
++          kk_implicit.targets[i].height == image->vk.extent.height &&
++          kk_implicit.targets[i].density->fdm.layers == image->vk.array_layers)
+          return kk_implicit.targets[i].density;
+    }
+    if (kk_implicit.target_count == ARRAY_SIZE(kk_implicit.targets))
+@@ -750,8 +757,10 @@ kk_implicit_density(struct kk_device *dev, const struct kk_image *image, bool ne
+    vk_object_base_init(&dev->vk, &density->vk.base, VK_OBJECT_TYPE_IMAGE);
+    const uint32_t w = DIV_ROUND_UP(image->vk.extent.width, 32), h = DIV_ROUND_UP(image->vk.extent.height, 32);
+    density->vk.extent = (VkExtent3D){w, h, 1};
+-   density->fdm.width = w; density->fdm.height = h; density->fdm.layers = 1;
+-   density->fdm.cpu = malloc((size_t)w * h * 2);
++   density->fdm.width = w;
++   density->fdm.height = h;
++   density->fdm.layers = image->vk.array_layers;
++   density->fdm.cpu = malloc((size_t)w * h * density->fdm.layers * 2);
+    if (density->fdm.cpu == NULL) {
+       free(density);
+       return NULL;
+@@ -769,6 +778,7 @@ kk_implicit_resolve_view(struct kk_device *dev, struct kk_image *src,
+                          const struct kk_image_view *dst)
+ {
+    if (!src->implicit_fdm || dst == NULL ||
++       dst->vk.layer_count != src->vk.array_layers ||
+        (dst->vk.image->create_flags & VK_IMAGE_CREATE_SUBSAMPLED_BIT_EXT) ||
+        debug_get_bool_option("KK_IMPLICIT_NATIVE_RESOLVE", false))
+       return NULL;
+@@ -783,7 +793,7 @@ kk_implicit_resolve_view(struct kk_device *dev, struct kk_image *src,
+          .format = dst->vk.view_format,
+          .extent = src->vk.extent,
+          .mipLevels = 1,
+-         .arrayLayers = 1,
++         .arrayLayers = src->vk.array_layers,
+          .samples = VK_SAMPLE_COUNT_1_BIT,
+          .tiling = VK_IMAGE_TILING_OPTIMAL,
+          .usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
+@@ -815,9 +825,9 @@ kk_implicit_resolve_view(struct kk_device *dev, struct kk_image *src,
+          const VkImageViewCreateInfo view_info = {
+             .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
+             .image = image,
+-            .viewType = VK_IMAGE_VIEW_TYPE_2D,
++            .viewType = src->vk.array_layers == 2 ? VK_IMAGE_VIEW_TYPE_2D_ARRAY : VK_IMAGE_VIEW_TYPE_2D,
+             .format = dst->vk.view_format,
+-            .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1},
++            .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, src->vk.array_layers},
+          };
+          result = disp->CreateImageView(device, &view_info, NULL, &view);
+       }
+@@ -1507,7 +1517,7 @@ kk_fdm_setup_rendering(struct kk_cmd_buffer *cmd,
+ 
+    bool implicit_density = false;
+    simple_mtx_lock(&kk_fdm_lock);
+-   if (!density && kk_implicit_fdm_enabled() && !gfx->in_custom_resolve && !kk_implicit_raw_active() &&
++   if (!explicit_fdm_present && !density && kk_implicit_fdm_enabled() && !gfx->in_custom_resolve && !kk_implicit_raw_active() &&
+        !debug_get_bool_option("KK_IMPLICIT_NOMAP", false)) {
+       const struct kk_image_view *first =
+          render->color_att_count && render->color_att[0].iview ? render->color_att[0].iview
+@@ -1632,9 +1642,9 @@ kk_fdm_setup_rendering(struct kk_cmd_buffer *cmd,
+       }
+    }
+ #ifdef THRESHOLD_SHARED_FOVEATION
+-   if (tf_select_source(explicit_fdm_present, true, false) == TF_SOURCE_RUNTIME)
++   if (!params && tf_select_source(explicit_fdm_present, true, false) == TF_SOURCE_RUNTIME)
+ #else
+-   if (!explicit_fdm_present)
++   if (!params && !explicit_fdm_present)
+ #endif
+       params = kk_metal_foveation_setup(cmd, descriptor, screen);
+    simple_mtx_unlock(&kk_fdm_lock);
+@@ -1763,7 +1773,7 @@ kk_implicit_unwarp_for_copy(struct kk_cmd_buffer *cmd, struct kk_image *src,
+          .format = src->vk.format,
+          .extent = src->vk.extent,
+          .mipLevels = 1,
+-         .arrayLayers = 1,
++         .arrayLayers = src->vk.array_layers,
+          .samples = VK_SAMPLE_COUNT_1_BIT,
+          .tiling = VK_IMAGE_TILING_OPTIMAL,
+          .usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+@@ -1812,9 +1822,9 @@ kk_implicit_unwarp_for_copy(struct kk_cmd_buffer *cmd, struct kk_image *src,
+     * translated in implicit mode) and renders an ordinary image. */
+    const VkImageBlit2 region = {
+       .sType = VK_STRUCTURE_TYPE_IMAGE_BLIT_2,
+-      .srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
++      .srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, src->vk.array_layers},
+       .srcOffsets = {{0, 0, 0}, {(int32_t)src->vk.extent.width, (int32_t)src->vk.extent.height, 1}},
+-      .dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
++      .dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, src->vk.array_layers},
+       .dstOffsets = {{0, 0, 0}, {(int32_t)src->vk.extent.width, (int32_t)src->vk.extent.height, 1}},
+    };
+    const VkBlitImageInfo2 blit = {
+@@ -1903,7 +1913,10 @@ kk_implicit_match_pass(struct kk_cmd_buffer *cmd, struct kk_rendering_state *ren
+    for (uint32_t i = 0; i < n; i++) {
+       const struct kk_image *image = container_of(views[i]->vk.image, struct kk_image, vk);
+       any |= image->implicit_candidate || image->implicit_fdm;
+-      const char *w = kk_implicit_why_not(image, views[i]);
++      const char *w = image->vk.array_layers == 2 &&
++                         (render->view_mask != 3 || views[i]->vk.layer_count != 2)
++                         ? "not a full stereo multiview pass"
++                         : kk_implicit_why_not(image, views[i]);
+       if (w && !why) {
+          why = w;
+          blocker = image;

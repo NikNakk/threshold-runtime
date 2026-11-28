@@ -26,7 +26,7 @@ class QuestPinTests(unittest.TestCase):
     def decode(self, command, **kwargs):
         tree = Path(command[command.index('-o') + 1])
         tree.mkdir(parents=True)
-        with zipfile.ZipFile(self.apk) as archive:
+        with zipfile.ZipFile(command[-1]) as archive:
             archive.extractall(tree)
         (tree / 'AndroidManifest.xml').write_text('''<manifest
             xmlns:android="http://schemas.android.com/apk/res/android" package="com.example.game">
@@ -59,6 +59,19 @@ class QuestPinTests(unittest.TestCase):
         self.assertIsNone(result['app_root'])
         self.assertIn('prepare-openbrush.py', result['prepare_command'])
         self.assertEqual(list(self.output.parent.glob('.quest-pin-*')), [])
+
+    def test_stages_assets_and_arm64_without_dex_or_other_abis(self):
+        with zipfile.ZipFile(self.apk, 'a') as archive:
+            archive.writestr('AndroidManifest.xml', '<manifest/>')
+            archive.writestr('assets/streaming/data.bin', b'needed asset')
+            archive.writestr('lib/armeabi-v7a/libunity.so', b'wrong ABI')
+            archive.writestr('classes.dex', b'unused bytecode')
+        with patch.object(pin.subprocess, 'run', side_effect=self.decode):
+            pin.create(self.apk, self.output, self.tree)
+        self.assertEqual((self.tree / 'assets/streaming/data.bin').read_bytes(), b'needed asset')
+        self.assertEqual((self.tree / 'lib/arm64-v8a/libunity.so').read_bytes(), b'fixture')
+        self.assertFalse((self.tree / 'lib/armeabi-v7a').exists())
+        self.assertFalse((self.tree / 'classes.dex').exists())
 
     def test_pin_cannot_be_written_inside_app_tree(self):
         with self.assertRaisesRegex(ValueError, 'outside'):

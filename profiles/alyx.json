@@ -6,12 +6,7 @@
   "system_image": "visionpro",
   "guest": "linux",
   "openxr_application_name": "alyx_host",
-  "components": {
-    "host": "${workspace}/build/host-threshold-692340b-klepton-da9e31f/alyx_host",
-    "xrizer": "${workspace}/build/xrizer-macos-native-4e58bd3/release/libxrizer.dylib",
-    "kk_icd": "${workspace}/build/kk-integration-20261115/src/kosmickrisp/vulkan/kosmickrisp_mesa_devenv_icd.aarch64.json",
-    "openxr_loader": "${home}/Code/OpenXR-SDK/build/macos/src/loader/Release/libopenxr_loader.dylib"
-  },
+  "components": {},
   "component_sets": {
     "previous": {
       "host": "${workspace}/build/host-query-compat-20261031/alyx_host",
@@ -186,5 +181,11 @@
     "gpu_over_refresh_pct": 18.8,
     "fresh_fps": 67.2,
     "reuse_pct": 23.9
-  }
+  },
+  "shared_components": [
+    "host",
+    "kk_icd",
+    "openxr_loader",
+    "xrizer"
+  ]
 }

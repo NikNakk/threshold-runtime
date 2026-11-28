@@ -5,12 +5,7 @@
   "subtitle": "Open Brush 2.32.0 OpenXR (Quest) build on KosmicKrisp",
   "system_image": "paintbrush",
   "guest": "android",
-  "components": {
-    "host": "${workspace}/build/quest-mvp/quest_host",
-    "kk_icd": "${workspace}/build/kk-integration-20261115/src/kosmickrisp/vulkan/kosmickrisp_mesa_devenv_icd.aarch64.json",
-    "openxr_loader": "/usr/local/lib/libopenxr_loader.dylib",
-    "monado_client_manifest": "${workspace}/build/quest-compat-v25.1.0-2701/openxr_monado.json"
-  },
+  "components": {},
   "parameters": {
     "scale": {
       "type": "int",
@@ -21,12 +16,13 @@
     }
   },
   "android": {
-    "pin": "${runtime}/android/openbrush-mvp.json",
-    "app_root": "${workspace}/workspace/quest-apps/openbrush-mvp",
-    "apk": "${workspace}/workspace/quest-apks/OpenBrush_OpenXR_2.32.0.apk",
+    "pin": "${workspace}/workspace/quest-apps-apk-backed/20261118T224401Z/openbrush/pin.json",
+    "app_root": "${workspace}/workspace/quest-apps-apk-backed/20261118T224401Z/openbrush/app",
+    "apk": "${workspace}/workspace/quest-apps-apk-backed/20261118T224401Z/openbrush/application.apk",
     "loader": "${component.openxr_loader}",
     "files": [
-      "${android.app_root}/lib/arm64-v8a/libmain.so"
+      "${component.zink}/src/egl/libEGL.dylib",
+      "${component.zink}/src/mesa/glapi/es2api/libGLESv2.dylib"
     ]
   },
   "environment": {
@@ -39,9 +35,15 @@
     "QXR_APP_INSPECT": "0",
     "QXR_REMOTE_INPUT": "0",
     "XRT_MACOS_CLIENT_COMPOSITOR": "0",
+    "OXR_VIEWPORT_SCALE_PERCENTAGE": "${param.scale}",
+    "KL_GLFB": "1",
+    "KL_GLFB_BACKEND": "zink",
+    "KL_ZINK_DIR": "${component.zink}",
+    "KL_GLFB_SIZE": "64x64",
+    "QXR_APK_ASSETS": "1",
+    "QXR_APK_LIBRARIES": "1",
     "XRT_MACOS_VK_CLIENT_METAL_COLOR": "1",
     "XRT_LOG": "info",
-    "OXR_VIEWPORT_SCALE_PERCENTAGE": "${param.scale}",
     "PSVR2_TIMING_TRACE": "1",
     "PSVR2_TIMING_TRACE_DIR": "${run}/client-timing"
   },
@@ -58,5 +60,17 @@
       "XRT_MACOS_REFRESH_RATE_HZ"
     ]
   },
-  "exclusive_process": "quest_host"
+  "exclusive_process": "quest_host",
+  "preparation": {
+    "schema": "threshold-runtime/apk-preparation-1",
+    "adapter": "unity-openxr",
+    "receipt": "${workspace}/workspace/quest-apps-apk-backed/20261118T224401Z/openbrush/preparation.json"
+  },
+  "shared_components": [
+    "host",
+    "kk_icd",
+    "monado_client_manifest",
+    "openxr_loader",
+    "zink"
+  ]
 }

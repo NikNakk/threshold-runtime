@@ -1,0 +1,368 @@
+diff --git a/src/external/openxr_includes/openxr/XR_MNDX_foveation_metal.h b/src/external/openxr_includes/openxr/XR_MNDX_foveation_metal.h
+index e8747700c..cd9abd0d2 100644
+--- a/src/external/openxr_includes/openxr/XR_MNDX_foveation_metal.h
++++ b/src/external/openxr_includes/openxr/XR_MNDX_foveation_metal.h
+@@ -19,7 +19,7 @@ extern "C" {
+ #endif
+ 
+ #define XR_MNDX_foveation_metal 1
+-#define XR_MNDX_foveation_metal_SPEC_VERSION 7
++#define XR_MNDX_foveation_metal_SPEC_VERSION 8
+ #define XR_MNDX_FOVEATION_METAL_EXTENSION_NAME "XR_MNDX_foveation_metal"
+ #define XR_MNDX_FOVEATION_METAL_RATE_SAMPLE_COUNT 16
+ #define XR_MNDX_FOVEATION_METAL_MAP_BOUNDARY_COUNT 129
+@@ -212,6 +212,10 @@ typedef struct XrFoveationMetalAngularShapeCreateInfoMNDX {
+  XrFoveationMetalAngularShapeMNDX shape;
+  float sigmaDegrees;
+ } XrFoveationMetalAngularShapeCreateInfoMNDX;
++/* Version 8: a Vulkan swapchain can publish an angular process profile for
++ * drivers that reconstruct before submission. A Metal angular profile can chain
++ * XrFoveationMetalImageLayoutMNDX after its optional shape to opt in to compositor
++ * reconstruction of the rendered image. The layout specifies its orientation. */
+ typedef struct XrFoveationMetalAngularViewMNDX {
+  XrRect2Di imageRect;
+  XrFovf fov;
+diff --git a/src/xrt/auxiliary/foveation/u_foveation_angular.c b/src/xrt/auxiliary/foveation/u_foveation_angular.c
+index 3d308298b..a7fcf03b5 100644
+--- a/src/xrt/auxiliary/foveation/u_foveation_angular.c
++++ b/src/xrt/auxiliary/foveation/u_foveation_angular.c
+@@ -124,7 +124,7 @@ u_foveation_angular_build_recipe(const struct u_foveation_angular_config *c,
+ 	const struct tf_angular_profile p = active_profile(c, h);
+ 	const struct tf_view views[2] = {to_tf_view(&t->views[0]), to_tf_view(&t->views[1])};
+ 	const struct tf_angular_request q = {sizeof(struct tf_angular_request),
+-	                                     0,
++	                                     t->vertical_flip ? TF_ANGULAR_FLIP_Y : 0,
+ 	                                     t->width,
+ 	                                     t->height,
+ 	                                     2,
+diff --git a/src/xrt/auxiliary/foveation/u_foveation_angular.h b/src/xrt/auxiliary/foveation/u_foveation_angular.h
+index 71a69d7d2..6857b4db2 100644
+--- a/src/xrt/auxiliary/foveation/u_foveation_angular.h
++++ b/src/xrt/auxiliary/foveation/u_foveation_angular.h
+@@ -31,6 +31,7 @@ struct u_foveation_angular_target
+ {
+ 	uint32_t width, height;
+ 	struct u_foveation_angular_view views[2];
++	bool vertical_flip;
+ };
+ struct u_foveation_angular_history
+ {
+diff --git a/src/xrt/auxiliary/metal/m_metal_foveation_angular.h b/src/xrt/auxiliary/metal/m_metal_foveation_angular.h
+index 9f568d467..df02e5d17 100644
+--- a/src/xrt/auxiliary/metal/m_metal_foveation_angular.h
++++ b/src/xrt/auxiliary/metal/m_metal_foveation_angular.h
+@@ -6,6 +6,10 @@
+ extern "C" {
+ #endif
+ struct m_metal_foveation_angular;
++struct xrt_foveation_map_data;
++
++bool
++m_metal_foveation_angular_projection_map(void *map, struct xrt_foveation_map_data *out);
+ struct m_metal_foveation_angular_result
+ {
+ 	void *map;
+diff --git a/src/xrt/auxiliary/metal/m_metal_foveation_angular.m b/src/xrt/auxiliary/metal/m_metal_foveation_angular.m
+index 47f78aa5d..2e6cb46b1 100644
+--- a/src/xrt/auxiliary/metal/m_metal_foveation_angular.m
++++ b/src/xrt/auxiliary/metal/m_metal_foveation_angular.m
+@@ -3,6 +3,7 @@
+ #import <Metal/Metal.h>
+ #import <Foundation/Foundation.h>
+ #include "m_metal_foveation_angular.h"
++#include "xrt/xrt_compositor.h"
+ #include <pthread.h>
+ #include <stdlib.h>
+ #include <math.h>
+@@ -83,6 +84,7 @@ - (void)dealloc
+ 			uint32_t width, height;
+ 			struct u_foveation_angular_view views[2];
+ 			int32_t yaw, pitch, have;
++			bool vertical_flip;
+ 		} key;
+ 		memset(&key, 0, sizeof(key));
+ 		key.width = t->width;
+@@ -91,6 +93,7 @@ - (void)dealloc
+ 		key.yaw = h.have_gaze ? (int32_t)lroundf(h.yaw * 8) : 0;
+ 		key.pitch = h.have_gaze ? (int32_t)lroundf(h.pitch * 8) : 0;
+ 		key.have = h.have_gaze;
++		key.vertical_flip = t->vertical_flip;
+ 		NSData *data = [NSData dataWithBytes:&key length:sizeof(key)];
+ 		MonadoFoveationAngularMapEntry *entry = [c->maps objectForKey:data];
+ 		if (!entry) {
+@@ -145,3 +148,22 @@ - (void)dealloc
+ 	pthread_mutex_unlock(&c->mutex);
+ 	return true;
+ }
++
++bool
++m_metal_foveation_angular_projection_map(void *object, struct xrt_foveation_map_data *out)
++{
++	id<MTLRasterizationRateMap> map = (id<MTLRasterizationRateMap>)object;
++	const MTLSize size = map.screenSize;
++	if (!size.width || !size.height || map.layerCount != 1) {
++		return false;
++	}
++	*out = (struct xrt_foveation_map_data){.enabled = 1, .boundary_count = XRT_FOVEATION_MAP_BOUNDARY_COUNT};
++	for (uint32_t i = 0; i < out->boundary_count; ++i) {
++		const float f = (float)i / (float)(out->boundary_count - 1);
++		MTLCoordinate2D x = [map mapScreenToPhysicalCoordinates:MTLCoordinate2DMake(f * size.width, 0) forLayer:0];
++		MTLCoordinate2D y = [map mapScreenToPhysicalCoordinates:MTLCoordinate2DMake(0, f * size.height) forLayer:0];
++		out->x[i] = x.x / (float)size.width;
++		out->y[i] = y.y / (float)size.height;
++	}
++	return true;
++}
+diff --git a/src/xrt/state_trackers/oxr/oxr_api_foveation.c b/src/xrt/state_trackers/oxr/oxr_api_foveation.c
+index e4839d20e..bb6cb9a2c 100644
+--- a/src/xrt/state_trackers/oxr/oxr_api_foveation.c
++++ b/src/xrt/state_trackers/oxr/oxr_api_foveation.c
+@@ -258,9 +258,16 @@ oxr_xrCreateFoveationProfileFB(XrSession session,
+ 			return oxr_error(&log, XR_ERROR_VALIDATION_FAILURE,
+ 			                 "Invalid angular profile chain or extension not enabled");
+ 		}
+-		if (!sess->sys->suggested_metal_device || !sess->compositor ||
+-		    sess->gfx_ext != OXR_SESSION_GRAPHICS_EXT_METAL) {
+-			return oxr_error(&log, XR_ERROR_FEATURE_UNSUPPORTED, "Angular maps require a Metal session");
++		if (!sess->compositor || (sess->gfx_ext != OXR_SESSION_GRAPHICS_EXT_METAL &&
++		                         sess->gfx_ext != OXR_SESSION_GRAPHICS_EXT_VULKAN)) {
++			return oxr_error(&log, XR_ERROR_FEATURE_UNSUPPORTED, "Angular profiles require Metal or Vulkan");
++		}
++		if (!sess->sys->suggested_metal_device) {
++			XrGraphicsRequirementsMetalKHR requirements = {.type = XR_TYPE_GRAPHICS_REQUIREMENTS_METAL_KHR};
++			XrResult ret = oxr_metal_get_requirements(&log, sess->sys, &requirements);
++			if (XR_FAILED(ret)) {
++				return ret;
++			}
+ 		}
+ 		if (a->eyeTracked) {
+ #ifdef OXR_HAVE_META_foveation_eye_tracked
+@@ -272,12 +279,17 @@ oxr_xrCreateFoveationProfileFB(XrSession session,
+ 		struct u_foveation_angular_config config = {a->peripheralRate, a->coreAngleDegrees,
+ 		                                            a->transitionAngleDegrees, a->gazeStepDegrees,
+ 		                                            a->eyeTracked != XR_FALSE};
+-		if (a->next) {
+-			const XrFoveationMetalAngularShapeCreateInfoMNDX *shape = a->next;
+-			if (shape->type != XR_TYPE_FOVEATION_METAL_ANGULAR_SHAPE_CREATE_INFO_MNDX || shape->next)
+-				return oxr_error(&log, XR_ERROR_VALIDATION_FAILURE, "Invalid angular shape chain");
++		const XrBaseInStructure *option = a->next;
++		if (option && option->type == XR_TYPE_FOVEATION_METAL_ANGULAR_SHAPE_CREATE_INFO_MNDX) {
++			const XrFoveationMetalAngularShapeCreateInfoMNDX *shape = (const void *)option;
+ 			config.shape = (enum u_foveation_angular_shape)shape->shape;
+ 			config.sigma_degrees = shape->sigmaDegrees;
++			option = option->next;
++		}
++		const XrFoveationMetalImageLayoutMNDX *layout = (const void *)option;
++		if (layout && (layout->type != XR_TYPE_FOVEATION_METAL_IMAGE_LAYOUT_MNDX || layout->next ||
++		               layout->verticalFlip > XR_TRUE || sess->gfx_ext != OXR_SESSION_GRAPHICS_EXT_METAL)) {
++			return oxr_error(&log, XR_ERROR_VALIDATION_FAILURE, "Invalid angular presentation layout");
+ 		}
+ 		if (!u_foveation_angular_config_valid(&config))
+ 			return XR_ERROR_VALIDATION_FAILURE;
+@@ -291,6 +303,8 @@ oxr_xrCreateFoveationProfileFB(XrSession session,
+ 			return XR_ERROR_FEATURE_UNSUPPORTED;
+ 		}
+ 		fp->angular_config = config;
++		fp->angular_direct = layout != NULL;
++		fp->angular_flip = layout && layout->verticalFlip;
+ 		fp->angular_eye_tracked = config.eye_tracked;
+ 		*profile = oxr_foveation_profile_to_openxr(fp);
+ 		return oxr_session_success_result(sess);
+@@ -405,7 +419,9 @@ oxr_swapchain_image_maps_clear(struct oxr_swapchain *sc)
+ 	if (sc->image_maps.provider == NULL) {
+ 		return;
+ 	}
+-	image_maps_unbind_all(sc);
++	if (sc->sess->gfx_ext == OXR_SESSION_GRAPHICS_EXT_METAL) {
++		image_maps_unbind_all(sc);
++	}
+ 	m_metal_foveation_angular_destroy(sc->image_maps.provider);
+ 	os_mutex_destroy(&sc->image_maps.lock);
+ #ifdef OXR_HAVE_META_foveation_eye_tracked
+@@ -419,10 +435,11 @@ oxr_swapchain_image_maps_clear(struct oxr_swapchain *sc)
+ static XrResult
+ image_maps_start(struct oxr_logger *log, struct oxr_swapchain *sc, struct oxr_foveation_profile *fp)
+ {
+-	if (sc->sess->gfx_ext != OXR_SESSION_GRAPHICS_EXT_METAL || sc->swapchain == NULL) {
+-		return oxr_error(log, XR_ERROR_FEATURE_UNSUPPORTED, "Image rate maps need a Metal swapchain");
++	const bool metal = sc->sess->gfx_ext == OXR_SESSION_GRAPHICS_EXT_METAL;
++	if (!sc->swapchain || (fp->angular_direct && (!metal || sc->array_layer_count != 1))) {
++		return oxr_error(log, XR_ERROR_FEATURE_UNSUPPORTED, "Direct angular maps need a single-layer Metal swapchain");
+ 	}
+-	if (!u_foveation_angular_bind_metal_texture(xrt_swapchain_metal(sc->swapchain)->images[0], NULL)) {
++	if (metal && !u_foveation_angular_bind_metal_texture(xrt_swapchain_metal(sc->swapchain)->images[0], NULL)) {
+ 		return oxr_error(log, XR_ERROR_FEATURE_UNSUPPORTED,
+ 		                 "Image rate maps need threshold-foveation's Metal bindings");
+ 	}
+@@ -431,6 +448,13 @@ image_maps_start(struct oxr_logger *log, struct oxr_swapchain *sc, struct oxr_fo
+ 	if (provider == NULL) {
+ 		return oxr_error(log, XR_ERROR_RUNTIME_FAILURE, "Could not create the image rate map provider");
+ 	}
++	if (fp->angular_direct && !sc->angular_released_maps) {
++		sc->angular_released_maps = calloc(sc->swapchain->image_count, sizeof(*sc->angular_released_maps));
++		if (!sc->angular_released_maps) {
++			m_metal_foveation_angular_destroy(provider);
++			return XR_ERROR_OUT_OF_MEMORY;
++		}
++	}
+ 	// The views last submitted stay valid when only the profile changes.
+ 	if (sc->image_maps.provider != NULL) {
+ 		os_mutex_lock(&sc->image_maps.lock);
+@@ -447,6 +471,8 @@ image_maps_start(struct oxr_logger *log, struct oxr_swapchain *sc, struct oxr_fo
+ 		return oxr_error(log, XR_ERROR_RUNTIME_FAILURE, "Could not create the image rate map lock");
+ 	}
+ 	sc->image_maps.provider = provider;
++	sc->image_maps.direct = fp->angular_direct;
++	sc->image_maps.vertical_flip = fp->angular_flip;
+ 	sc->image_maps.config = fp->angular_config;
+ 	sc->image_maps.eye_tracked = fp->angular_config.eye_tracked;
+ 	sc->image_maps.target = target;
+@@ -578,7 +604,11 @@ oxr_swapchain_image_maps_bind(struct oxr_logger *log, struct oxr_swapchain *sc,
+ 	if (sc->image_maps.provider == NULL) {
+ 		return;
+ 	}
+-	void *texture = xrt_swapchain_metal(sc->swapchain)->images[index];
++	void *texture = sc->sess->gfx_ext == OXR_SESSION_GRAPHICS_EXT_METAL
++	                    ? xrt_swapchain_metal(sc->swapchain)->images[index]
++	                    : NULL;
++	struct xrt_foveation_map_data *direct =
++	    sc->image_maps.direct ? &sc->angular_released_maps[index] : NULL;
+ 	void *map = NULL;
+ 	struct u_foveation_angular_history history = {0};
+ 	os_mutex_lock(&sc->image_maps.lock);
+@@ -591,7 +621,9 @@ oxr_swapchain_image_maps_bind(struct oxr_logger *log, struct oxr_swapchain *sc,
+ 		bool valid = angular_gaze(log, sc->sess, sc->image_maps.eye_tracked, &sc->image_maps.eye_acquired,
+ 		                          &target, reference_view, &yaw, &pitch);
+ 		struct m_metal_foveation_angular_result result = {0};
+-		if (m_metal_foveation_angular_lookup(sc->image_maps.provider, &target, valid, yaw, pitch, false,
++		struct u_foveation_angular_target render_target = target;
++		render_target.vertical_flip = sc->image_maps.vertical_flip;
++		if (m_metal_foveation_angular_lookup(sc->image_maps.provider, &render_target, valid, yaw, pitch, false,
+ 		                                     &result)) {
+ 			map = result.map;
+ 			history = result.history;
+@@ -603,7 +635,9 @@ oxr_swapchain_image_maps_bind(struct oxr_logger *log, struct oxr_swapchain *sc,
+ 	}
+ 	// Until the first projection layer names its views, the image carries no map.
+ 	if (map == NULL) {
+-		(void)u_foveation_angular_bind_metal_texture(texture, NULL);
++		if (texture) {
++			(void)u_foveation_angular_bind_metal_texture(texture, NULL);
++		}
+ 		if (!(sc->image_maps.reported & 1)) {
+ 			sc->image_maps.reported |= 1;
+ 			oxr_log(log, "Image maps: swapchain %ux%u has no map yet (views known: %s)", sc->width,
+@@ -613,21 +647,35 @@ oxr_swapchain_image_maps_bind(struct oxr_logger *log, struct oxr_swapchain *sc,
+ 	}
+ 	/* A one-layer map cannot bind on an array image (one eye per layer), but the profile
+ 	 * still serves a driver that builds its own maps for the application's targets. */
+-	const bool bound = u_foveation_angular_bind_metal_texture(texture, map);
++	if (direct) {
++		if (m_metal_foveation_angular_projection_map(map, direct) &&
++		    u_foveation_angular_bind_metal_texture(texture, map)) {
++			if (!(sc->image_maps.reported & 16)) {
++				sc->image_maps.reported |= 16;
++				oxr_log(log, "Direct angular maps: rendering and projection use the same image map");
++			}
++		} else {
++			*direct = (struct xrt_foveation_map_data){0};
++			(void)u_foveation_angular_bind_metal_texture(texture, NULL);
++		}
++		return;
++	}
++	const bool bound = texture && u_foveation_angular_bind_metal_texture(texture, map);
+ 	// The profile behind the map, per view, for a driver foveating the application's
+ 	// own targets; the revision marks a new frame.
+ 	const uint64_t revision = os_monotonic_get_ns();
+-	const bool published = u_foveation_angular_publish_profile(&sc->image_maps.config, &target, view_count,
++	const bool published = texture && u_foveation_angular_publish_profile(&sc->image_maps.config, &target, view_count,
+ 	                                                           &history, revision, texture);
+ 	// The process's profile always covers both eyes when the layer had two.
+-	(void)u_foveation_angular_publish_profile(&sc->image_maps.config, have_stereo ? &stereo : &target,
+-	                                          have_stereo ? 2 : view_count, &history, revision, NULL);
+-	const uint32_t outcome = 2u << ((bound ? 1 : 0) + (published ? 2 : 0));
++	const bool process_published =
++	    u_foveation_angular_publish_profile(&sc->image_maps.config, have_stereo ? &stereo : &target,
++	                                       have_stereo ? 2 : view_count, &history, revision, NULL);
++	const uint32_t outcome = 2u << ((bound ? 1 : 0) + ((published || process_published) ? 2 : 0));
+ 	if (!(sc->image_maps.reported & outcome)) {
+ 		sc->image_maps.reported |= outcome;
+ 		oxr_log(log, "Image maps: swapchain %ux%u array %u, %u view(s) of %dx%d: map %s, profile %s", sc->width,
+ 		        sc->height, sc->array_layer_count, view_count, target.views[0].width, target.views[0].height,
+-		        bound ? "bound" : "not bound", published ? "published" : "not published");
++		        bound ? "bound" : "not bound", (published || process_published) ? "published" : "not published");
+ 	}
+ }
+ #endif // OXR_HAVE_MNDX_foveation_metal
+diff --git a/src/xrt/state_trackers/oxr/oxr_objects.h b/src/xrt/state_trackers/oxr/oxr_objects.h
+index e8cda9237..24dbbb76d 100644
+--- a/src/xrt/state_trackers/oxr/oxr_objects.h
++++ b/src/xrt/state_trackers/oxr/oxr_objects.h
+@@ -1918,6 +1918,7 @@ struct oxr_swapchain
+ 		//! Both eyes of the last projection layer, whichever swapchains hold them.
+ 		struct u_foveation_angular_target stereo;
+ 		bool have_stereo;
++		bool direct, vertical_flip;
+ 		bool warned;
+ 		uint32_t reported; //!< One-time outcomes already logged (bit per outcome).
+ 		//! Gaze samples since the last periodic report, to show the maps follow the eyes.
+@@ -1928,6 +1929,7 @@ struct oxr_swapchain
+ 			float yaw_min, yaw_max, pitch_min, pitch_max;
+ 		} gaze_log;
+ 	} image_maps;
++	struct xrt_foveation_map_data *angular_released_maps;
+ #endif
+ 
+ 	XrResult (*destroy)(struct oxr_logger *, struct oxr_swapchain *);
+@@ -2133,6 +2135,7 @@ struct oxr_foveation_profile
+ #ifdef OXR_HAVE_MNDX_foveation_metal
+ 	struct m_metal_foveation_angular *angular;
+ 	struct u_foveation_angular_config angular_config;
++	bool angular_direct, angular_flip;
+ 	bool angular_eye_tracked;
+ 	bool angular_eye_acquired;
+ #endif
+diff --git a/src/xrt/state_trackers/oxr/oxr_session_frame_end.c b/src/xrt/state_trackers/oxr/oxr_session_frame_end.c
+index 30af0396c..95bb9f13e 100644
+--- a/src/xrt/state_trackers/oxr/oxr_session_frame_end.c
++++ b/src/xrt/state_trackers/oxr/oxr_session_frame_end.c
+@@ -286,6 +286,17 @@ fill_in_foveation_map(struct oxr_logger *log,
+ 		return;
+ 	}
+ 
++#ifdef OXR_HAVE_MNDX_foveation_metal
++	if (sc->angular_released_maps && sc->released.yes && sc->released.index >= 0 &&
++	    (uint32_t)sc->released.index < sc->swapchain->image_count &&
++	    sc->angular_released_maps[sc->released.index].enabled) {
++		const struct xrt_foveation_map_data *map = &sc->angular_released_maps[sc->released.index];
++		if (map->enabled && validate_foveation_map(map)) {
++			*out = *map;
++		}
++		return;
++	}
++#endif
+ #ifdef OXR_HAVE_FB_foveation
+ 	/*
+ 	 * Standard FB foveation is swapchain state, not projection-layer state.
+diff --git a/src/xrt/state_trackers/oxr/oxr_swapchain.c b/src/xrt/state_trackers/oxr/oxr_swapchain.c
+index 38ad52f27..78dceeee2 100644
+--- a/src/xrt/state_trackers/oxr/oxr_swapchain.c
++++ b/src/xrt/state_trackers/oxr/oxr_swapchain.c
+@@ -141,6 +141,7 @@ destroy(struct oxr_logger *log, struct oxr_swapchain *sc)
+ 
+ #ifdef OXR_HAVE_MNDX_foveation_metal
+ 	oxr_swapchain_image_maps_clear(sc);
++	free(sc->angular_released_maps);
+ #endif
+ 
+ 	// Drop our reference, does NULL checking.
+@@ -202,6 +203,9 @@ oxr_swapchain_common_acquire(struct oxr_logger *log, struct oxr_swapchain *sc, u
+ 
+ #ifdef OXR_HAVE_MNDX_foveation_metal
+ 	// Before the application renders: the map this image will be written with.
++	if (sc->angular_released_maps) {
++		sc->angular_released_maps[index] = (struct xrt_foveation_map_data){0};
++	}
+ 	oxr_swapchain_image_maps_bind(log, sc, index);
+ #endif
+ 

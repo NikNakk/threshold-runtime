@@ -23,6 +23,23 @@ static PFN_xrCreateInstance host_create;
 static unsigned host_vulkan;
 static uint32_t host_versions[2];
 static int host_metal;
+static const char *const foveation_extensions[] = {
+    "XR_FB_swapchain_update_state", "XR_FB_foveation", "XR_FB_foveation_configuration",
+    "XR_META_foveation_eye_tracked", "XR_MNDX_foveation_metal"};
+static unsigned host_foveation;
+static uint32_t host_foveation_version;
+static int wants_angular_foveation(void) {
+    const char *mode = getenv("QXR_FOVEATION");
+    return mode && !strcmp(mode, "angular");
+}
+static int wants_fb_high(void) {
+    const char *mode = getenv("QXR_FOVEATION");
+    return mode && !strcmp(mode, "fb-high");
+}
+static int wants_foveation(void) {
+    const char *v = getenv("QXR_GLES_FOVEATION");
+    return v && !strcmp(v, "1");
+}
 static int host_image_layout;   // XR_FB_composition_layer_image_layout, for GLES flips
 static pthread_mutex_t instances_lock = PTHREAD_MUTEX_INITIALIZER;
 static struct { XrInstance handle; unsigned vulkan; PFN_xrDestroyInstance destroy; } instances[MAX_INSTANCES];
@@ -75,6 +92,13 @@ int qxr_init(PFN_xrGetInstanceProcAddr host) {
         for (uint32_t i = 0; i < count; i++)
             if (!strcmp(props[i].extensionName, "XR_FB_composition_layer_image_layout")) host_image_layout = 1;
     }
+    if (XR_SUCCEEDED(result))
+        for (uint32_t i = 0; i < count; i++)
+            for (unsigned k = 0; k < sizeof foveation_extensions / sizeof *foveation_extensions; k++)
+                if (!strcmp(props[i].extensionName, foveation_extensions[k])) {
+                    if (k == 4) host_foveation_version = props[i].extensionVersion;
+                    if (k != 4 || host_foveation_version >= 3) host_foveation |= 1u << k;
+                }
     free(props);
     if (XR_FAILED(result)) return -1;
     host_vulkan = available;
@@ -145,7 +169,7 @@ static XrResult XRAPI_CALL create(const XrInstanceCreateInfo *info, XrInstance *
         XR_VERSION_MINOR(info->applicationInfo.apiVersion) != 0) return XR_ERROR_API_VERSION_UNSUPPORTED;
     if (info->enabledApiLayerCount) return XR_ERROR_API_LAYER_NOT_PRESENT;
     if (info->enabledExtensionCount > 4) return XR_ERROR_EXTENSION_NOT_PRESENT;
-    const char *forwarded[4];
+    const char *forwarded[12];
     uint32_t n = 0;
     unsigned enabled = 0;
     int wants_android = 0;
@@ -175,6 +199,19 @@ static XrResult XRAPI_CALL create(const XrInstanceCreateInfo *info, XrInstance *
     // GLES layers can then flip in the compositor instead of by a copy (gles_metal.m).
     int image_layout = (enabled & GLES) && host_image_layout;
     if (image_layout) forwarded[n++] = "XR_FB_composition_layer_image_layout";
+    if (enabled && wants_angular_foveation() && host_foveation_version < 8) {
+        fprintf(stderr, "quest: angular profiles require Monado Metal foveation version 8\n");
+        return XR_ERROR_EXTENSION_NOT_PRESENT;
+    }
+    if ((enabled && wants_angular_foveation()) || ((enabled & GLES) && wants_foveation())) {
+        if (host_foveation != 31 || !host_metal || ((enabled & GLES) && !image_layout)) {
+            fprintf(stderr, "gles-metal: foveation requires Monado Metal rate-map transport v3 and image layout\n");
+            return XR_ERROR_EXTENSION_NOT_PRESENT;
+        }
+        if (!(enabled & GLES)) forwarded[n++] = "XR_KHR_metal_enable";
+        for (unsigned k = 0; k < sizeof foveation_extensions / sizeof *foveation_extensions; k++)
+            forwarded[n++] = foveation_extensions[k];
+    }
     XrInstanceCreateInfo native = *info;
     native.next = NULL;
     native.enabledExtensionCount = n;
@@ -251,7 +288,7 @@ XrResult XRAPI_CALL qxr_get_proc(XrInstance instance, const char *name, PFN_xrVo
     if (!instance) return XR_ERROR_HANDLE_INVALID;
     LOCAL("xrDestroyInstance", destroy)
     #undef LOCAL
-    if (enabled & GLES) {
+    if ((enabled & GLES) || (enabled && (wants_angular_foveation() || wants_fb_high()))) {
         PFN_xrVoidFunction gles = qgm_proc(name);
         if (gles) { *out = gles; return XR_SUCCESS; }
     }

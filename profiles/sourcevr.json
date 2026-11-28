@@ -1,68 +1,77 @@
 {
-  "schema": "threshold-runtime/app-profile-1",
-  "id": "sourcevr",
-  "title": "Half-Life 2 (SourceVR)",
-  "subtitle": "SourceVR 0.1.28 Quest build, GLES on Zink (KosmicKrisp)",
-  "system_image": "gamecontroller",
-  "guest": "android",
-  "components": {
-    "host": "${workspace}/build/quest-mvp/quest_host",
-    "kk_icd": "${workspace}/build/kk-integration-20261115/src/kosmickrisp/vulkan/kosmickrisp_mesa_devenv_icd.aarch64.json",
-    "openxr_loader": "/usr/local/lib/libopenxr_loader.dylib",
-    "zink": "${workspace}/build/zink-gles-arm64"
-  },
-  "parameters": {
-    "scale": {
-      "type": "int",
-      "default": 50,
-      "min": 20,
-      "max": 100,
-      "help": "render scale percentage (OXR_VIEWPORT_SCALE_PERCENTAGE)"
-    }
-  },
   "android": {
-    "pin": "${runtime}/android/sourcevr-0.1.28.json",
-    "app_root": "${workspace}/workspace/quest-apps/sourcevr-hl2",
-    "apk": "${workspace}/workspace/quest-apks/SourceVR-0.1.28.apk",
-    "loader": "${component.openxr_loader}",
+    "apk": "${workspace}/workspace/quest-apps-apk-backed/20261118T224401Z/sourcevr/application.apk",
+    "app_root": "${workspace}/workspace/quest-apps-apk-backed/20261118T224401Z/sourcevr/app",
+    "arguments": [],
     "files": [
-      "${android.app_root}/lib/arm64-v8a/liblauncher.so",
       "${android.app_root}/quest-env",
       "${component.zink}/src/egl/libEGL.dylib",
-      "${component.zink}/src/mesa/glapi/es2api/libGLESv2.dylib",
-      "${component.zink}/src/gallium/targets/dri/libgallium-27.0.0-devel.dylib"
-    ]
+      "${component.zink}/src/mesa/glapi/es2api/libGLESv2.dylib"
+    ],
+    "loader": "${component.openxr_loader}",
+    "pin": "${workspace}/workspace/quest-apps-apk-backed/20261118T224401Z/sourcevr/pin.json"
   },
-  "environment": {
-    "VK_DRIVER_FILES": "${component.kk_icd}",
-    "KL_VULKAN_LIBRARY": "${vulkan.loader}",
-    "KL_VK_STRICT": "1",
-    "KL_VK_ASYNC_PIPELINES": "0",
-    "QXR_APP_FRAMES": "0",
-    "QXR_APP_SECONDS": "0",
-    "QXR_APP_INSPECT": "0",
-    "QXR_REMOTE_INPUT": "0",
-    "XRT_MACOS_CLIENT_COMPOSITOR": "0",
-    "XRT_LOG": "info",
-    "OXR_VIEWPORT_SCALE_PERCENTAGE": "${param.scale}",
-    "PSVR2_TIMING_TRACE": "1",
-    "PSVR2_TIMING_TRACE_DIR": "${run}/client-timing",
-    "KL_GLFB": "1",
-    "KL_GLFB_SIZE": "64x64",
-    "KL_GLFB_BACKEND": "zink",
-    "KL_ZINK_DIR": "${component.zink}"
-  },
+  "components": {},
   "directories": [
     "${run}/client-timing"
   ],
+  "environment": {
+    "KL_GLFB": "1",
+    "KL_GLFB_BACKEND": "zink",
+    "KL_GLFB_SIZE": "64x64",
+    "KL_VK_ASYNC_PIPELINES": "0",
+    "KL_VK_STRICT": "1",
+    "KL_VULKAN_LIBRARY": "${vulkan.loader}",
+    "KL_ZINK_DIR": "${component.zink}",
+    "OXR_VIEWPORT_SCALE_PERCENTAGE": "${param.scale}",
+    "PSVR2_TIMING_TRACE": "1",
+    "PSVR2_TIMING_TRACE_DIR": "${run}/client-timing",
+    "QXR_APK_ASSETS": "1",
+    "QXR_APK_LIBRARIES": "1",
+    "QXR_APP_FRAMES": "0",
+    "QXR_APP_INSPECT": "0",
+    "QXR_APP_SECONDS": "0",
+    "QXR_REMOTE_INPUT": "0",
+    "VK_DRIVER_FILES": "${component.kk_icd}",
+    "XRT_LOG": "info",
+    "XRT_MACOS_CLIENT_COMPOSITOR": "0"
+  },
+  "exclusive_process": "quest_host",
+  "guest": "android",
+  "id": "sourcevr",
   "monado": {
-    "requires": {
-      "PSVR2_SENSE_6DOF": "1",
-      "PSVR2_CAMERA_STREAMS": "1"
-    },
+    "client_runtime": "${component.monado_client_manifest}",
     "mirror": [
       "XRT_MACOS_REFRESH_RATE_HZ"
-    ]
+    ],
+    "requires": {
+      "PSVR2_CAMERA_STREAMS": "1",
+      "PSVR2_SENSE_6DOF": "1"
+    }
   },
-  "exclusive_process": "quest_host"
+  "parameters": {
+    "scale": {
+      "default": 80,
+      "help": "render scale percentage (OXR_VIEWPORT_SCALE_PERCENTAGE)",
+      "max": 100,
+      "min": 20,
+      "type": "int"
+    }
+  },
+  "preparation": {
+    "adapter": "sourcevr",
+    "receipt": "${workspace}/workspace/quest-apps-apk-backed/20261118T224401Z/sourcevr/preparation.json",
+    "schema": "threshold-runtime/apk-preparation-1"
+  },
+  "schema": "threshold-runtime/app-profile-1",
+  "subtitle": "SourceVR 0.1.28 Quest build, GLES on Zink (KosmicKrisp)",
+  "system_image": "gamecontroller",
+  "title": "Half-Life 2 (SourceVR)",
+  "shared_components": [
+    "host",
+    "kk_icd",
+    "monado_client_manifest",
+    "openxr_loader",
+    "zink"
+  ]
 }

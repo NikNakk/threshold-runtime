@@ -25,6 +25,20 @@ struct qxr_foveation_metal_packed_state {
     float x[129], y[129];
 };
 struct qxr_foveation_metal_layout { XrStructureType type; const void *next; XrBool32 vertical_flip; };
+#define QXR_TYPE_FOVEATION_ANGULAR_PROFILE ((XrStructureType)0x7fff505a)
+#define QXR_TYPE_FOVEATION_ANGULAR_SHAPE ((XrStructureType)0x7fff505d)
+struct qxr_foveation_angular_shape {
+    XrStructureType type;
+    const void *next;
+    int32_t shape;
+    float sigma;
+};
+struct qxr_foveation_angular_profile {
+    XrStructureType type;
+    const void *next;
+    float outer, core, edge, step;
+    XrBool32 tracked;
+};
 typedef XrResult (XRAPI_PTR *qxr_get_foveation_metal_fn)(XrSwapchain, uint32_t, uint32_t,
                                                        struct qxr_foveation_metal_state *);
 #endif

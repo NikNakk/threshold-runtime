@@ -13,6 +13,7 @@ extern void *dlopen(const char *, int);
 extern void *dlsym(void *, const char *);
 extern char *getenv(const char *);
 extern int printf(const char *, ...);
+extern int strcmp(const char *, const char *);
 extern int usleep(unsigned);
 #ifdef QXR_INPUT_PROBE
 #include "input_probe.h"
@@ -28,7 +29,7 @@ extern int usleep(unsigned);
  X(WaitFrame) X(BeginFrame) X(EndFrame) X(LocateViews)
 #define VK_INSTANCE_FUNCTIONS(X) \
  X(DestroyInstance) X(GetPhysicalDeviceProperties) X(GetPhysicalDeviceQueueFamilyProperties) \
- X(GetDeviceProcAddr)
+ X(EnumerateDeviceExtensionProperties) X(GetDeviceProcAddr)
 #define VK_DEVICE_FUNCTIONS(X) \
  X(DestroyDevice) X(GetDeviceQueue) X(CreateCommandPool) X(DestroyCommandPool) \
  X(AllocateCommandBuffers) X(ResetCommandPool) X(BeginCommandBuffer) X(EndCommandBuffer) \
@@ -150,8 +151,16 @@ int quest_fixture(void) {
     VkDeviceQueueCreateInfo qci = {.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, .queueFamilyIndex = family,
         .queueCount = 1, .pQueuePriorities = &priority};
     const char *device_extensions[] = {"VK_KHR_portability_subset"};
+    uint32_t extension_count = 0;
+    VK_OK(vkEnumerateDeviceExtensionProperties(physical, NULL, &extension_count, NULL));
+    REQUIRE(extension_count <= 512);
+    VkExtensionProperties device_properties[512];
+    VK_OK(vkEnumerateDeviceExtensionProperties(physical, NULL, &extension_count, device_properties));
+    uint32_t enable_portability = 0;
+    for (uint32_t i = 0; i < extension_count; i++)
+        if (!strcmp(device_properties[i].extensionName, device_extensions[0])) enable_portability = 1;
     VkDeviceCreateInfo dci = {.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, .queueCreateInfoCount = 1,
-        .pQueueCreateInfos = &qci, .enabledExtensionCount = 1, .ppEnabledExtensionNames = device_extensions};
+        .pQueueCreateInfos = &qci, .enabledExtensionCount = enable_portability, .ppEnabledExtensionNames = device_extensions};
     XrVulkanDeviceCreateInfoKHR xdi = {.type = XR_TYPE_VULKAN_DEVICE_CREATE_INFO_KHR, .systemId = system,
         .pfnGetInstanceProcAddr = vg, .vulkanPhysicalDevice = physical, .vulkanCreateInfo = &dci};
     XR_OK(xrCreateVulkanDeviceKHR(instance, &xdi, &device, &vk_result));

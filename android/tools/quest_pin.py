@@ -27,10 +27,14 @@ REQUIRED = ('libmain.so', 'libunity.so', 'libUnityOpenXR.so')
 
 
 def sha256(path):
-    digest = hashlib.sha256()
     with Path(path).open('rb') as stream:
-        for chunk in iter(lambda: stream.read(1 << 20), b''):
-            digest.update(chunk)
+        return stream_sha256(stream)
+
+
+def stream_sha256(stream):
+    digest = hashlib.sha256()
+    for chunk in iter(lambda: stream.read(1 << 20), b''):
+        digest.update(chunk)
     return digest.hexdigest()
 
 
@@ -110,7 +114,7 @@ def make_pin(apk, tree, config, platform_sdk, app=None, target=None, release=Non
             'configured_renderer': 'unverified', 'headset_validated': False}
 
 
-def create(apk, output, app_root=None, app=None, target=None, release=None):
+def create(apk, output, app_root=None, app=None, target=None, release=None, *, extract_assets=True, extract_libraries=True):
     apk, output = Path(apk).expanduser().resolve(), Path(output).expanduser().resolve()
     app_root = Path(app_root).expanduser().resolve() if app_root else None
     if app_root and (output == app_root or app_root in output.parents):
@@ -124,11 +128,36 @@ def create(apk, output, app_root=None, app=None, target=None, release=None):
     with tempfile.TemporaryDirectory(prefix='.quest-pin-', dir=parent) as temp:
         work = Path(temp)
         tree = work / 'decoded'
+        # apktool only needs the manifest and resources to decode Android metadata.
+        # Avoid materializing DEX, foreign ABIs and the entire asset tree twice.
+        metadata_apk = work / 'metadata.apk'
+        with zipfile.ZipFile(apk) as archive, zipfile.ZipFile(metadata_apk, 'w', compression=zipfile.ZIP_DEFLATED) as metadata:
+            for entry in archive.infolist():
+                if entry.filename in ('AndroidManifest.xml', 'resources.arsc') or entry.filename.startswith('res/'):
+                    with archive.open(entry) as incoming, metadata.open(entry.filename, 'w') as outgoing:
+                        shutil.copyfileobj(incoming, outgoing, length=1 << 20)
         subprocess.run(['apktool', 'd', '-s', '-p', str(work / 'framework'),
-                        '-o', str(tree), str(apk)], check=True, stdout=sys.stderr)
+                        '-o', str(tree), str(metadata_apk)], check=True, stdout=sys.stderr)
+        if app_root:
+            with zipfile.ZipFile(apk) as archive:
+                for entry in archive.infolist():
+                    if (extract_libraries and entry.filename.startswith('lib/arm64-v8a/')) or entry.filename == BOOT or (extract_assets and entry.filename.startswith('assets/')):
+                        archive.extract(entry, tree)
+            if not extract_libraries:
+                (tree / 'lib/arm64-v8a').mkdir(parents=True, exist_ok=True)
+        else:
+            # The boot config is the only payload required when creating just a pin.
+            with zipfile.ZipFile(apk) as archive:
+                archive.extract(BOOT, tree)
         pin = make_pin(apk, tree, config, platform_sdk, app, target, release)
+        with zipfile.ZipFile(apk) as archive:
+            libraries = {}
+            for name in sorted(archive.namelist()):
+                if name.startswith('lib/arm64-v8a/') and name.endswith('.so'):
+                    with archive.open(name) as stream:
+                        libraries[Path(name).name] = stream_sha256(stream)
         record = {'apk': str(apk), 'pin': str(output), 'sha256': pin['sha256'], 'package': pin['package'],
-                  'libraries': {p.name: sha256(p) for p in sorted((tree / 'lib/arm64-v8a').glob('*.so'))},
+                  'libraries': libraries,
                   'metadata': {name: sha256(tree / name) for name in ('AndroidManifest.xml', 'apktool.yml', BOOT)}}
         (tree / 'quest-preparation.json').write_text(json.dumps(record, indent=2) + '\n')
         output.parent.mkdir(parents=True, exist_ok=True)

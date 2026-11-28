@@ -88,6 +88,7 @@ struct chain {
 
 int quest_fixture(void) {
     int status = 1;
+    const int size = getenv("QXR_RENDER_LARGE") ? 512 : 64;
     XrInstance instance = XR_NULL_HANDLE;
     XrSession session = XR_NULL_HANDLE;
     XrSpace space = XR_NULL_HANDLE;
@@ -173,7 +174,7 @@ int quest_fixture(void) {
             // TRANSFER_SRC lets Monado sample each source image's top-left texel.
             .usageFlags = XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT | XR_SWAPCHAIN_USAGE_SAMPLED_BIT |
                           XR_SWAPCHAIN_USAGE_TRANSFER_SRC_BIT,
-            .format = GL_RGBA8, .sampleCount = 1, .width = 64, .height = 64,
+            .format = GL_RGBA8, .sampleCount = 1, .width = size, .height = size,
             .faceCount = 1, .arraySize = array_size, .mipCount = 1};
         XR_OK(xrCreateSwapchain(session, &swap, &chains[c].handle));
         for (unsigned j = 0; j < 8; j++) chains[c].images[j].type = XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_ES_KHR;
@@ -245,13 +246,13 @@ int quest_fixture(void) {
                     if (separate) glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
                     else glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, texture, 0, (int)slice);
                     REQUIRE(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
-                    glViewport(0, 0, 64, 64);
+                    glViewport(0, 0, size, size);
                     glClearColor(color[0], color[1], color[2], color[3]);
                     glClear(GL_COLOR_BUFFER_BIT);
                     // Orientation marker: the top 8 rows (highest GL rows) are
                     // white, so a vertically flipped handoff is visible.
                     glEnable(GL_SCISSOR_TEST);
-                    glScissor(0, 56, 64, 8);
+                    glScissor(0, size * 7 / 8, size, size / 8);
                     glClearColor(1, 1, 1, 1);
                     glClear(GL_COLOR_BUFFER_BIT);
                     glDisable(GL_SCISSOR_TEST);
@@ -266,8 +267,8 @@ int quest_fixture(void) {
                 projection_views[eye].fov = located[eye].fov;
                 projection_views[eye].subImage.swapchain = chains[separate ? eye : 0].handle;
                 projection_views[eye].subImage.imageArrayIndex = separate ? 0 : eye;
-                projection_views[eye].subImage.imageRect.extent.width = 64;
-                projection_views[eye].subImage.imageRect.extent.height = 64;
+                projection_views[eye].subImage.imageRect.extent.width = size;
+                projection_views[eye].subImage.imageRect.extent.height = size;
             }
             printf("quest-render: frame=%u phase=%u time=%lld period=%lld image0=%u image1=%u\n",
                 rendered, rendered / 20, (long long)frame.predictedDisplayTime, (long long)frame.predictedDisplayPeriod, indices[0], indices[separate ? 1 : 0]);

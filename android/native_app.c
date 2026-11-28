@@ -7,6 +7,7 @@
 #include "kl_target.h"
 #include "kl_driver.h"
 #include "kl_fault.h"
+#include "apk_assets.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <signal.h>
@@ -76,6 +77,15 @@ int qxr_native_app(const char *name, const char *root, const char *apk, const ch
         snprintf(libdir, sizeof libdir, "%s/lib/arm64-v8a", root) >= (int)sizeof libdir ||
         snprintf(assets, sizeof assets, "%s/assets", root) >= (int)sizeof assets ||
         snprintf(crash, sizeof crash, "%s/crash.log", userdata) >= (int)sizeof crash) return 2;
+    const char *apk_assets = getenv("QXR_APK_ASSETS");
+    if (apk_assets && !strcmp(apk_assets, "1")) {
+#ifdef QXR_APK_ASSETS_IO
+        if (qapk_mount(apk, assets)) { perror("quest: native APK mount"); return 2; }
+#else
+        fprintf(stderr, "quest: APK-backed content requires an APK_ASSETS=1 host\n");
+        return 2;
+#endif
+    }
     if (load_env(root) < 1) return 2;
     setenv("KL_FILES_DIR", userdata, 1);
     // QXR_LAUNCH_ARGS: SourceVR's developer launch_args.txt, which the guest

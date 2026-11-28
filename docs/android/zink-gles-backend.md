@@ -1,5 +1,8 @@
 # Zink on KosmicKrisp as Klepton's GLES backend — scope
 
+The opt-in [Monado-owned GLES foveation prototype](gles-monado-foveation.md)
+combines the newer KK integration, shader disk cache and Zink interop branches.
+
 Status, 2026-11-18: phases 1–3 working. VRFS and SourceVR (HL2) render on Zink
 and their frames reach the swapchain. The user confirmed a successful VRFS run
 with Zink, `QXR_ZINK_ZERO_COPY=1` and the `monado-clean-fblayout` client.

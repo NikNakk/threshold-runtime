@@ -14,6 +14,46 @@ RT_CFLAGS := -arch arm64 -g -O1 -w $(INC) $(KL_INC)
 RUNTIME := $(shell $(MAKE) -s -C $(KL) -f Makefile -f $(CURDIR)/runtime.mk quest-runtime-sources)
 RT_OBJS := $(addprefix $(OUT)/kl/,$(addsuffix .o,$(RUNTIME)))
 RT_HEADERS := $(wildcard $(KL)/runtime/*.h $(KL)/runtime/*/*.h)
+APK_ASSETS ?= 0
+ifeq ($(APK_ASSETS),1)
+ifeq ($(OUT),$(ROOT)/build/quest-mvp)
+$(error APK_ASSETS=1 requires a separate OUT directory)
+endif
+CFLAGS += -DQXR_APK_ASSETS_IO=1
+APK_IO_FLAGS := -include $(CURDIR)/apk_assets_redirect.h
+$(OUT)/apk-overlay/kl_ndk.c: $(KL)/runtime/guest/kl_ndk.c tools/prepare_apk_overlay.py
+	python3 tools/prepare_apk_overlay.py $< $@
+$(OUT)/apk-overlay/kl_jni_services.c: $(KL)/runtime/jni/kl_jni_services.c tools/prepare_apk_overlay.py
+	python3 tools/prepare_apk_overlay.py $< $@
+$(OUT)/apk-overlay/kl_jni_android.c: $(KL)/runtime/jni/kl_jni_android.c tools/prepare_apk_overlay.py
+	python3 tools/prepare_apk_overlay.py $< $@
+$(OUT)/apk-overlay/kl_jni_window.c: $(KL)/runtime/jni/kl_jni_window.c tools/prepare_apk_overlay.py
+	python3 tools/prepare_apk_overlay.py $< $@
+$(OUT)/apk-overlay/kl_image.c: $(KL)/runtime/kl_image.c tools/prepare_apk_overlay.py
+	python3 tools/prepare_apk_overlay.py $< $@
+$(OUT)/kl/runtime/kl_image.c.o: $(OUT)/apk-overlay/kl_image.c $(RT_HEADERS) Makefile apk_assets.h apk_assets_redirect.h
+	@mkdir -p $(dir $@)
+	$(CC) $(RT_CFLAGS) $(APK_IO_FLAGS) -c $< -o $@
+$(OUT)/kl/runtime/guest/kl_ndk.c.o: $(OUT)/apk-overlay/kl_ndk.c $(RT_HEADERS) Makefile apk_assets.h apk_assets_redirect.h
+	@mkdir -p $(dir $@)
+	$(CC) $(RT_CFLAGS) $(APK_IO_FLAGS) -c $< -o $@
+$(OUT)/kl/runtime/jni/kl_jni_services.c.o: $(OUT)/apk-overlay/kl_jni_services.c $(RT_HEADERS) Makefile apk_assets.h apk_assets_redirect.h
+	@mkdir -p $(dir $@)
+	$(CC) $(RT_CFLAGS) $(APK_IO_FLAGS) -c $< -o $@
+$(OUT)/kl/runtime/jni/kl_jni_android.c.o: $(OUT)/apk-overlay/kl_jni_android.c $(RT_HEADERS) Makefile apk_assets.h apk_assets_redirect.h
+	@mkdir -p $(dir $@)
+	$(CC) $(RT_CFLAGS) $(APK_IO_FLAGS) -c $< -o $@
+$(OUT)/kl/runtime/jni/kl_jni_window.c.o: $(OUT)/apk-overlay/kl_jni_window.c $(RT_HEADERS) Makefile apk_assets.h apk_assets_redirect.h
+	@mkdir -p $(dir $@)
+	$(CC) $(RT_CFLAGS) $(APK_IO_FLAGS) -c $< -o $@
+endif
+.DEFAULT_GOAL := all
+APK_MODE := $(OUT)/.apk-assets-$(APK_ASSETS)
+$(APK_MODE):
+	@mkdir -p $(OUT)
+	@rm -f $(OUT)/.apk-assets-0 $(OUT)/.apk-assets-1
+	@touch $@
+$(RT_OBJS): $(APK_MODE)
 FRAMEWORKS := -lz -lresolv -liconv -framework AudioToolbox -framework CoreAudio -framework VideoToolbox \
  -framework CoreMedia -framework CoreVideo -framework IOSurface -framework CoreFoundation \
  -framework AVFoundation -framework Foundation -framework Metal
@@ -35,7 +75,7 @@ $(OUT)/bridge.o: bridge.c bridge.h gles_metal.h space_trace.h $(OUT)/core_names.
 	$(CC) $(CFLAGS) -c $< -o $@
 
 # Guest GLES over the host's XR_KHR_metal_enable, on Klepton's ANGLE.
-$(OUT)/gles_metal.o: gles_metal.m gles_metal.h Makefile
+$(OUT)/gles_metal.o: gles_metal.m gles_metal.h monado_foveation.h Makefile
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) -c $< -o $@
 
@@ -45,12 +85,12 @@ $(OUT)/kl/runtime/xr/kl_openxr.c.o: RT_CFLAGS += \
  -Dkl_openxr_lookup=kl_openxr_synthetic_lookup -Dkl_openxr_sym=kl_openxr_synthetic_sym \
  -Dkl_openxr_dlopen=kl_openxr_synthetic_dlopen -Dkl_openxr_is_handle=kl_openxr_synthetic_is_handle
 
-$(OUT)/kl/%.o: $(KL)/% $(RT_HEADERS) Makefile
+$(OUT)/kl/%.o: $(KL)/% $(RT_HEADERS) Makefile apk_assets.h apk_assets_redirect.h
 	@mkdir -p $(dir $@)
-	cd $(KL) && $(CC) $(RT_CFLAGS) -c $< -o $@
+	cd $(KL) && $(CC) $(RT_CFLAGS) $(if $(filter %.c,$<),$(APK_IO_FLAGS)) -c $< -o $@
 
-$(OUT)/quest_host: main.c guest_loader.c openbrush.c native_app.c libc_extra.c gl_caps.c sourcevr_shader_probe.c wide_va.S openbrush_probe.c space_trace.c space_trace.h openbrush_probe.h bridge.h $(OUT)/bridge.o $(OUT)/gles_metal.o $(RT_OBJS)
-	$(CC) $(CFLAGS) $(KL_INC) main.c guest_loader.c openbrush.c native_app.c libc_extra.c gl_caps.c sourcevr_shader_probe.c wide_va.S openbrush_probe.c space_trace.c $(OUT)/bridge.o $(OUT)/gles_metal.o $(RT_OBJS) $(FRAMEWORKS) -o $@
+$(OUT)/quest_host: main.c guest_loader.c openbrush.c native_app.c libc_extra.c gl_caps.c sourcevr_shader_probe.c wide_va.S openbrush_probe.c space_trace.c space_trace.h openbrush_probe.h bridge.h apk_assets.c apk_assets.h $(OUT)/bridge.o $(OUT)/gles_metal.o $(RT_OBJS) $(APK_MODE)
+	$(CC) $(CFLAGS) $(KL_INC) main.c guest_loader.c openbrush.c native_app.c libc_extra.c gl_caps.c sourcevr_shader_probe.c wide_va.S openbrush_probe.c space_trace.c apk_assets.c $(OUT)/bridge.o $(OUT)/gles_metal.o $(RT_OBJS) $(FRAMEWORKS) -o $@
 
 $(OUT)/mock-runtime.dylib: tests/mock_runtime.c bridge.h
 	@mkdir -p $(OUT)
@@ -164,3 +204,25 @@ $(OUT)/srgb-controls-guest.o: tests/srgb_controls_native.c Makefile
 
 $(OUT)/srgb-controls-guest.so: $(OUT)/srgb-controls-guest.o
 	$(ELF_LD) -shared --hash-style=both -soname libsrgb_controls_fixture.so $< -o $@
+
+# Moving-map and disable pixel checks, using the combined Mesa source/build.
+.PHONY: zink-foveation-probe
+zink-foveation-probe: $(OUT)/zink-foveation-probe
+$(OUT)/zink-foveation-probe: tests/zink_foveation_probe.m tests/zink_gles_probe.c Makefile
+	@mkdir -p $(OUT)
+	$(CC) -arch arm64 -O1 -Wall -Wextra -Werror -I$(MESA_SRC)/include $< \
+	 -L$(ZINK_OUT)/src/egl -L$(ZINK_OUT)/src/mesa/glapi/es2api -lEGL -lGLESv2 -framework Metal -framework Foundation -o $@
+
+# Two independently loaded modules use one shared map registry in this probe.
+FOVEATION_OUT ?= $(abspath ../build/foveation-v0.1.0)
+.PHONY: zink-shared-foveation-probe
+zink-shared-foveation-probe: $(OUT)/zink-shared-foveation-probe
+$(FOVEATION_OUT)/lib/libthreshold_foveation.1.dylib: ../foveation/dependency.json ../foveation/build.py
+	python3 ../foveation/build.py --prefix $(FOVEATION_OUT)
+$(OUT)/zink-shared-foveation-probe: tests/zink_foveation_probe.m tests/zink_gles_probe.c $(FOVEATION_OUT)/lib/libthreshold_foveation.1.dylib Makefile
+	@mkdir -p $(OUT)
+	$(CC) -arch arm64 -O1 -Wall -Wextra -Werror -DTF_SHARED_TEST \
+	 -I$(FOVEATION_OUT)/include -I$(MESA_SRC)/include $< \
+	 -L$(ZINK_OUT)/src/egl -L$(ZINK_OUT)/src/mesa/glapi/es2api -L$(FOVEATION_OUT)/lib \
+	 -lthreshold_foveation -lEGL -lGLESv2 -framework Metal -framework Foundation \
+	 -Wl,-rpath,$(FOVEATION_OUT)/lib -o $@

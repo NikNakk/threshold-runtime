@@ -43,6 +43,39 @@ available: preparation links them instead of copying them.
 The result includes an ordinary runtime profile, APK pin, managed APK copy,
 decoded app tree and a preparation receipt. Pins identify bytes and provenance;
 receipts record the adapter and content inputs. Neither asserts headset validation.
+
+## Storage
+
+New imports first try an APFS copy-on-write clone for the managed APK and OBB.
+These are independent files: changing or deleting the original does not change
+the installed copy. When cloning is unavailable (including across volumes), the
+importer copies the bytes instead. The preparation receipt's `storage` field
+records `clone` or `copy` for each archive. File sizes and ordinary `du` output
+can count shared blocks more than once; they do not measure clone savings.
+
+Unity preparation decodes a small metadata-only APK with apktool, then extracts
+all assets and ARM64 libraries from the original APK. It omits DEX bytecode,
+other native ABIs and unrelated archive entries from the prepared tree. The
+original APK remains intact, with the same hash and launch-time verification.
+SourceVR retains its separate native staging process.
+
+These changes apply to new imports; existing installs are not rewritten or
+deleted. Assets still need extraction because the current guest filesystem and
+Unity metadata loader open them as ordinary files. Reading them directly from
+the APK is available experimentally with `--apk-assets` and a separate
+`APK_ASSETS=1` host build. It keeps only boot configuration, libraries and Android
+metadata in the prepared tree; see [APK-backed assets](apk-backed-assets.md) for
+the supported routes and limitations. The normal import mode still extracts all
+assets.
+
+`--apk-libraries` also omits the extracted ARM64 libraries and implies
+`--apk-assets`. With the experimental host, libraries are decompressed into
+temporary memory for Klepton's existing ELF loader. The APK remains available
+and checksum-verified; decoded Android metadata and the small boot configuration
+are retained. SourceVR uses verified aliases for its hashed native blobs and
+runtime overlays; its retail content and writable saves remain separate. Both
+routes require the APK-aware host. Existing profiles must be explicitly migrated;
+the importer does not replace an existing installation or its saves.
 See the [runtime import contract](../../README.md#quest-apk-import-and-preparation)
 for schemas, adapter extension points and profile publication.
 

@@ -31,7 +31,9 @@ def verify(manifest, summary, client, service):
         require('gles-metal: release ordered by a Metal shared event' in client and 'no glFinish' in client,
                 'expected GPU-ordered GLES handoff missing')
         expected = ('gles-metal: session uses XR_KHR_metal_enable', 'gles-metal: release ordered by a Metal shared event',
-                    'gles-metal: array swapchain', 'gles-metal: copied swapchain')
+                    'gles-metal: array swapchain', 'gles-metal: copied swapchain',
+                    'gles-metal: Zink direct swapchain:', 'gles-metal: Monado map view=',
+                    'gles-metal: Monado eye state result=')
         adapter = [line for line in client.splitlines() if line.startswith('gles-metal: ')]
         require(all(line.startswith(expected) for line in adapter), 'GLES adapter reported a failure')
         require(manifest['layout'] == 'separate' or any(line.startswith(expected[2]) for line in adapter),
@@ -41,7 +43,31 @@ def verify(manifest, summary, client, service):
         sources = re.findall(r'vk-source frame=\d+ eye=(\d) image=\d+ rgba0=\(([^)]+)\) rgbaC=\(([^)]+)\)', service)
         lit = [(eye, top, centre) for eye, top, centre in sources if centre != '0,0,0,255']
         require(len(lit) >= 20, 'no source-image orientation samples')
-        require(all(top == '255,255,255,255' for _, top, _ in lit), 'GLES image is vertically flipped in the runtime')
+        direct = 'gles-metal: Zink direct swapchain:' in client
+        if manifest.get('angular_foveation'):
+            require(direct and 'quest: angular foveation GLES' in client and
+                    client.count('Direct angular maps: rendering and projection use the same image map') >= 2 and
+                    'kk-monado: rate mapped pass' in client, 'direct angular maps were not rendered')
+        if direct:
+            # Direct Zink stores the GL image upside down; the compositor flips
+            # it by XR_FB_composition_layer_image_layout. Raw source probes
+            # therefore see the bottom colour at row zero.
+            require(all(top == centre for _, top, centre in lit), 'direct GLES source has unexpected orientation')
+        else:
+            require(all(top == '255,255,255,255' for _, top, _ in lit), 'GLES image is vertically flipped in the runtime')
+        if manifest.get('gles_foveation'):
+            maps = re.findall(r'Monado map view=(\d+) revision=\d+ enabled=1 logical=(\d+)x(\d+) physical=(\d+)x(\d+)', client)
+            require(direct and {m[0] for m in maps} == {'0', '1'}, 'missing per-eye Monado rate maps')
+            require(all(int(pw) * int(ph) < int(w) * int(h) for _, w, h, pw, ph in maps),
+                    'Monado maps did not reduce the physical render extent')
+            require('kk-monado: rate mapped pass' in client, 'KosmicKrisp did not apply the Monado map')
+            if manifest.get('simulated_gaze') and not manifest.get('gles_foveation_fixed'):
+                gaze = re.findall(r'Monado eye state result=0 valid=1 centres=([-\d.]+),([-\d.]+)', client)
+                require(len(gaze) >= 20, 'missing valid simulated gaze evidence')
+                xs, ys = zip(*((float(x), float(y)) for x, y in gaze))
+                require(max(xs) - min(xs) > .05 or max(ys) - min(ys) > .05, 'simulated gaze did not move')
+                revisions = re.findall(r'Monado map view=\d revision=(\d+)', client)
+                require(len(set(revisions)) >= 3, 'gaze did not change Monado rate maps')
     else:
         require('no queue-idle wait' in client, 'expected native GPU-ordered handoff missing')
     frames = re.findall(r'quest-render: frame=(\d+) phase=(\d+) time=(\d+) period=(\d+) image0=(\d+) image1=(\d+)', client)

@@ -1,0 +1,13 @@
+{
+  "klepton": {
+    "repository": "https://github.com/NikNakk/Klepton.git",
+    "revision": "6765b097c97240d563a1c2ab83c2be8bda190151",
+    "patch": "klepton-local.patch",
+    "patch_sha256": "7528d7e2c97d05e8f67640b0a7196f602c42ce7f1a682a9f0865f8be7dc1214e",
+    "developed_from_revision": "9fb92c5f2cb3a4692b3ebd2e411f22f6d4baf489"
+  },
+  "openxr": {
+    "repository": "https://github.com/KhronosGroup/OpenXR-SDK.git",
+    "revision": "f2448a8797c85814aa892efc1ab8707900fbcc78"
+  }
+}

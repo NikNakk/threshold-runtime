@@ -38,7 +38,7 @@ class QuestImportTests(unittest.TestCase):
     def decode(self, command, **kwargs):
         tree = Path(command[command.index('-o') + 1])
         tree.mkdir(parents=True)
-        with zipfile.ZipFile(self.apk) as archive:
+        with zipfile.ZipFile(command[-1]) as archive:
             archive.extractall(tree)
         (tree / 'apktool.yml').write_text('versionInfo:\n  versionCode: 42\n  versionName: 1.2.3\n')
 
@@ -87,6 +87,9 @@ class QuestImportTests(unittest.TestCase):
         self.assertEqual(pin['sha256'], digest)
         self.assertEqual(pin['kind'], 'unity')
         self.assertEqual(profile['components']['host'], '/chosen/quest_host')
+        self.assertNotIn('host', profile['shared_components'])
+        self.assertIn('zink', profile['shared_components'])
+        self.assertIn('monado_client_manifest', profile['shared_components'])
         self.assertEqual(profile['android']['apk'], str(self.output / 'application.apk'))
         self.assertEqual(profile['preparation']['adapter'], 'unity-openxr')
         self.assertEqual(profile['environment']['KL_GLFB'], '1')
@@ -98,6 +101,22 @@ class QuestImportTests(unittest.TestCase):
         self.assertEqual(json.loads((self.output / 'preparation.json').read_text()), receipt)
         self.assertEqual((self.output / 'application.apk').read_bytes(), self.apk.read_bytes())
 
+    def test_apk_assets_import_keeps_only_boot_and_libraries(self):
+        self.apk_file()
+        with zipfile.ZipFile(self.apk, 'a') as archive:
+            archive.writestr('assets/bin/Data/data.unity3d', b'large content')
+        digest = quest_pin.sha256(self.apk)
+        with patch.object(importer.shutil, 'which', return_value='/apktool'), patch.object(quest_pin.subprocess, 'run', side_effect=self.decode):
+            receipt = importer.prepare(self.apk, self.output, 'example', digest, apk_assets=True)
+        tree = self.output / 'app'
+        self.assertTrue((tree / quest_pin.BOOT).is_file())
+        self.assertTrue((tree / 'lib/arm64-v8a/libmain.so').is_file())
+        self.assertFalse((tree / 'assets/bin/Data/data.unity3d').exists())
+        profile = json.loads(Path(receipt['profile']).read_text())
+        self.assertEqual(profile['environment']['QXR_APK_ASSETS'], '1')
+        self.assertEqual(receipt['storage']['assets'], 'apk')
+        self.assertEqual(quest_pin.sha256(self.output / 'application.apk'), digest)
+
     def test_sourcevr_has_precedence_and_rejects_unrecognised_release(self):
         self.apk_file('sourcevr', 'com.sourcevrport.hl2vr')
         info = importer.inspect(self.apk)
@@ -105,6 +124,20 @@ class QuestImportTests(unittest.TestCase):
         self.assertFalse(info['supported'])
         self.assertIn('SHA-256', info['problems'][0])
         self.assertEqual(info['games'], [])
+
+    def test_apk_libraries_import_has_no_extracted_shared_objects(self):
+        digest = self.apk_file()
+        with patch.object(importer.shutil, 'which', return_value='/apktool'), patch.object(quest_pin.subprocess, 'run', side_effect=self.decode):
+            receipt = importer.prepare(self.apk, self.output, 'example', digest, apk_libraries=True)
+        self.assertEqual(list((self.output / 'app').rglob('*.so')), [])
+        self.assertTrue((self.output / 'app' / quest_pin.BOOT).exists())
+        profile = json.loads(Path(receipt['profile']).read_text())
+        self.assertEqual(profile['environment']['QXR_APK_ASSETS'], '1')
+        self.assertEqual(profile['environment']['QXR_APK_LIBRARIES'], '1')
+        self.assertNotIn('${android.app_root}/lib/arm64-v8a/libmain.so', profile['android']['files'])
+        self.assertEqual(receipt['storage']['libraries'], 'apk')
+        record = json.loads((self.output / 'app/quest-preparation.json').read_text())
+        self.assertIn('libmain.so', record['libraries'])
 
     def source_pin(self):
         digest = self.apk_file('sourcevr', 'com.sourcevrport.hl2vr')
@@ -153,6 +186,26 @@ class QuestImportTests(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             importer.prepare(self.apk, self.output, 'example', digest)
         self.assertEqual((self.output / 'keep').read_text(), 'original')
+
+    def test_sourcevr_apk_modes_forward_flags_and_keep_native_entry(self):
+        pin, digest = self.source_pin()
+        content = self.root / 'retail'
+        for name in ('hl2', 'platform'):
+            (content / name).mkdir(parents=True)
+        def stage(command, **kwargs):
+            self.assertIn('--apk-assets', command)
+            self.assertIn('--apk-libraries', command)
+            tree = Path(command[command.index('--output') + 1])
+            tree.mkdir()
+            (tree / 'sourcevr-stage.json').write_text(json.dumps({'content_missing': [], 'private_gameinfo': True}))
+        with patch.object(importer, 'SOURCE_PIN', pin), patch.object(importer.shutil, 'which', return_value='/apktool'), patch.object(importer.subprocess, 'run', side_effect=stage):
+            receipt = importer.prepare(self.apk, self.output, 'source-test', digest,
+                                       game='hl2', content=content, apk_libraries=True)
+        profile = json.loads(Path(receipt['profile']).read_text())
+        self.assertEqual(profile['environment']['QXR_APK_ASSETS'], '1')
+        self.assertEqual(profile['environment']['QXR_APK_LIBRARIES'], '1')
+        self.assertNotIn('${android.app_root}/lib/arm64-v8a/liblauncher.so', profile['android']['files'])
+        self.assertEqual(json.loads(Path(receipt['pin']).read_text())['kind'], 'native')
 
     def test_changed_apk_and_missing_dependency_cannot_publish(self):
         digest = self.apk_file()

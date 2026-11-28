@@ -13,6 +13,9 @@
 // queue, so at release ANGLE signals a shared event and the application queue
 // encodes a wait for it first. No glFinish and no CPU wait are added here.
 #include "gles_metal.h"
+#include "monado_foveation.h"
+#include <mach-o/dyld.h>
+#include <math.h>
 typedef void *jobject;
 typedef void *EGLDisplay;
 typedef void *EGLConfig;
@@ -142,6 +145,15 @@ struct session {
     PFN_xrAcquireSwapchainImage acquire;
     PFN_xrReleaseSwapchainImage release;
     PFN_xrEndFrame end_frame;
+    PFN_xrWaitSwapchainImage wait;
+    PFN_xrCreateFoveationProfileFB create_profile;
+    PFN_xrUpdateSwapchainFB update;
+    qxr_get_foveation_metal_fn get_map;
+    PFN_xrGetFoveationEyeTrackedStateMETA get_eye;
+    XrFoveationProfileFB profile;
+    int foveation;
+    int angular;
+    int (*set_texture_map)(void *, void *);
 };
 
 struct chain {
@@ -164,6 +176,8 @@ struct chain {
     uint32_t fifo[MAX_IMAGES];
     unsigned head, queued;
     unsigned releases;
+    int view_known;
+    uint32_t view_index;
     // Zink: each slice's exported MTLTexture, and the runtime image it is blitted to.
     id<MTLTexture> exported[MAX_IMAGES][MAX_LAYERS];
     id<MTLTexture> runtime[MAX_IMAGES];
@@ -334,7 +348,61 @@ static XrResult resolve_session_procs(XrInstance instance, struct session *s) {
         XR_FAILED(r = host_proc(instance, "xrReleaseSwapchainImage", &s->release)) ||
         XR_FAILED(r = host_proc(instance, "xrEndFrame", &s->end_frame)))
         return r;
-    return XR_SUCCESS;
+    return host_proc(instance, "xrWaitSwapchainImage", &s->wait);
+}
+
+static XrResult create_angular_profile(struct session *s, XrSession handle, int gles) {
+    struct qxr_foveation_metal_layout layout = {
+        .type = QXR_TYPE_FOVEATION_METAL_IMAGE_LAYOUT, .vertical_flip = XR_TRUE};
+    struct qxr_foveation_angular_profile angular = {
+        .type = QXR_TYPE_FOVEATION_ANGULAR_PROFILE, .next = gles ? &layout : NULL,
+        .outer = .3f, .core = 12.f, .edge = 27.f, .step = 2.f, .tracked = XR_TRUE};
+    const char *rates = getenv("QXR_FOVEATION_STRENGTH");
+    char suffix;
+    if (rates && sscanf(rates, "%f,%f,%f,%f%c", &angular.outer, &angular.core,
+                        &angular.edge, &angular.step, &suffix) != 4)
+        return XR_ERROR_VALIDATION_FAILURE;
+    const char *centre = getenv("QXR_FOVEATION_CENTRE");
+    if (centre && !strcmp(centre, "fixed")) angular.tracked = XR_FALSE;
+    else if (centre && strcmp(centre, "tracked")) return XR_ERROR_VALIDATION_FAILURE;
+    const char *falloff = getenv("QXR_FOVEATION_FALLOFF");
+    struct qxr_foveation_angular_shape shape = {
+        .type = QXR_TYPE_FOVEATION_ANGULAR_SHAPE, .next = angular.next, .sigma = 15.f};
+    const char *sigma = getenv("QXR_FOVEATION_SIGMA");
+    if (falloff && strcmp(falloff, "smoothstep")) {
+        if (!strcmp(falloff, "gaussian-clamped")) shape.shape = 1;
+        else if (!strcmp(falloff, "gaussian-floor")) shape.shape = 2;
+        else if (!strcmp(falloff, "gaussian-core")) shape.shape = 3;
+        else return XR_ERROR_VALIDATION_FAILURE;
+        if (sigma) {
+            char *end;
+            shape.sigma = strtof(sigma, &end);
+            if (end == sigma || *end || !isfinite(shape.sigma)) return XR_ERROR_VALIDATION_FAILURE;
+        }
+        angular.next = &shape;
+    } else if (sigma) {
+        return XR_ERROR_VALIDATION_FAILURE;
+    }
+    XrFoveationProfileCreateInfoFB info = {.type = XR_TYPE_FOVEATION_PROFILE_CREATE_INFO_FB, .next = &angular};
+    XrResult result = s->create_profile(handle, &info, &s->profile);
+    if (XR_SUCCEEDED(result))
+        fprintf(stderr, "quest: angular foveation %s %s %s, rates %g,%g,%g,%g, sigma %g\n",
+                gles ? "GLES" : "Vulkan", angular.tracked ? "tracked" : "fixed", falloff ? falloff : "smoothstep",
+                angular.outer, angular.core, angular.edge, angular.step, shape.sigma);
+    return result;
+}
+
+static void *kk_proc(const char *symbol) {
+    for (uint32_t i = 0; i < _dyld_image_count(); i++) {
+        const char *name = _dyld_get_image_name(i);
+        if (!strstr(name, "libvulkan_kosmickrisp")) continue;
+        void *lib = dlopen(name, RTLD_NOW | RTLD_NOLOAD);
+        if (!lib) continue;
+        void *proc = dlsym(lib, symbol);
+        dlclose(lib);
+        if (proc) return proc;
+    }
+    return NULL;
 }
 
 static XrResult XRAPI_CALL create_session(XrInstance instance, const XrSessionCreateInfo *info, XrSession *out) {
@@ -347,6 +415,11 @@ static XrResult XRAPI_CALL create_session(XrInstance instance, const XrSessionCr
         if (n->type == XR_TYPE_GRAPHICS_BINDING_OPENGL_ES_ANDROID_KHR) return XR_ERROR_VALIDATION_FAILURE;
     const XrGraphicsBindingOpenGLESAndroidKHR *gles =
         first && first->type == XR_TYPE_GRAPHICS_BINDING_OPENGL_ES_ANDROID_KHR ? (const void *)first : NULL;
+    const char *mode = getenv("QXR_FOVEATION");
+    if (!gles && mode && !strcmp(mode, "fb-high")) {
+        fprintf(stderr, "quest: fb-high is a GLES comparison mode; use angular for Vulkan\n");
+        return XR_ERROR_FEATURE_UNSUPPORTED;
+    }
     // Unity's OpenXR plugin can bind a NULL EGLConfig. Nothing here uses the config (images are imported into the
     // current ANGLE context), so only the display and context are required.
     if (gles && !gles->config) say("%s", "xrCreateSession: binding has no EGLConfig; continuing without it");
@@ -370,7 +443,44 @@ static XrResult XRAPI_CALL create_session(XrInstance instance, const XrSessionCr
         metal.commandQueue = (void *)s->queue;
         native.next = &metal;
     }
+    const char *fov = getenv("QXR_GLES_FOVEATION");
+    s->angular = mode && !strcmp(mode, "angular") &&
+        (gles || (first && first->type == XR_TYPE_GRAPHICS_BINDING_VULKAN_KHR));
+    if (XR_SUCCEEDED(result) && s->angular && !gles && !kk_proc("kk_implicit_fdm_set_profile")) {
+        fprintf(stderr, "quest: Vulkan angular profiles require the implicit-foveation KosmicKrisp build\n");
+        result = XR_ERROR_FEATURE_UNSUPPORTED;
+    }
+    if (XR_SUCCEEDED(result) && gles && (s->angular || (fov && !strcmp(fov, "1")))) {
+        if (!zink_zero_copy() || !host_flip || !getenv("KK_METAL_FOVEATION") ||
+            strcmp(getenv("KK_METAL_FOVEATION"), "1")) {
+            say("%s", "foveation requires direct Zink and KK_METAL_FOVEATION=1");
+            result = XR_ERROR_FEATURE_UNSUPPORTED;
+        }
+        if (XR_SUCCEEDED(result))
+            *(void **)&s->set_texture_map = kk_proc("kk_metal_foveation_set_texture");
+        if (XR_SUCCEEDED(result) && !s->set_texture_map) {
+            say("%s", "KosmicKrisp lacks the Monado texture rate-map entry point");
+            result = XR_ERROR_FEATURE_UNSUPPORTED;
+        }
+        if (XR_SUCCEEDED(result) && !s->angular)
+            result = host_proc(instance, "xrGetFoveationMetalStateMNDX", &s->get_map);
+        if (XR_SUCCEEDED(result) && !s->angular)
+            result = host_proc(instance, "xrGetFoveationEyeTrackedStateMETA", &s->get_eye);
+        if (XR_SUCCEEDED(result)) s->foveation = 1;
+    }
+    if (XR_SUCCEEDED(result) && (s->angular || s->foveation))
+        result = host_proc(instance, "xrCreateFoveationProfileFB", &s->create_profile);
+    if (XR_SUCCEEDED(result) && (s->angular || s->foveation))
+        result = host_proc(instance, "xrUpdateSwapchainFB", &s->update);
     if (XR_SUCCEEDED(result)) result = create(instance, &native, out);
+    if (XR_SUCCEEDED(result) && s->angular) {
+        XrResult profile_result = create_angular_profile(s, *out, gles != NULL);
+        if (XR_FAILED(profile_result)) {
+            s->destroy(*out);
+            *out = XR_NULL_HANDLE;
+            result = profile_result;
+        }
+    }
     if (XR_SUCCEEDED(result)) {
         s->handle = *out;
         s->gles = gles != NULL;
@@ -404,6 +514,8 @@ static void drop_images(struct chain *c, int delete_gl) {
         say("%s", "swapchain images dropped without a current GL context; their GL names leak");
     }
     for (uint32_t i = 0; i < MAX_IMAGES; i++) {
+        if (c->runtime[i] && c->session->set_texture_map)
+            c->session->set_texture_map((void *)c->runtime[i], NULL);
         [c->runtime[i] release];   // exported textures are borrowed from Zink
         c->runtime[i] = nil;
         for (uint32_t l = 0; l < MAX_LAYERS; l++) c->exported[i][l] = nil;
@@ -486,7 +598,25 @@ static XrResult XRAPI_CALL create_chain(XrSession handle, const XrSwapchainCreat
             result = XR_ERROR_SWAPCHAIN_FORMAT_UNSUPPORTED;
         native.usageFlags |= XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT | XR_SWAPCHAIN_USAGE_SAMPLED_BIT;
     }
+    const int angular_colour = XR_SUCCEEDED(result) && s->angular &&
+        (s->gles || (info->usageFlags & XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT));
+    XrSwapchainCreateInfoFoveationFB foveation = {
+        .type = XR_TYPE_SWAPCHAIN_CREATE_INFO_FOVEATION_FB, .next = (void *)native.next};
+    if (XR_SUCCEEDED(result) && (s->foveation || angular_colour)) {
+        // Only full-image, separate eye swapchains are supported in this experiment.
+        if (s->gles && info->arraySize != 1) result = XR_ERROR_FEATURE_UNSUPPORTED;
+        else native.next = &foveation;
+    }
     if (XR_SUCCEEDED(result)) result = s->create(handle, &native, out);
+    if (XR_SUCCEEDED(result) && angular_colour) {
+        XrSwapchainStateFoveationFB update = {.type = XR_TYPE_SWAPCHAIN_STATE_FOVEATION_FB, .profile = s->profile};
+        XrResult profile_result = s->update(*out, (const XrSwapchainStateBaseHeaderFB *)&update);
+        if (XR_FAILED(profile_result)) {
+            s->destroy_chain(*out);
+            *out = XR_NULL_HANDLE;
+            result = profile_result;
+        }
+    }
     if (XR_SUCCEEDED(result)) {
         memset(c, 0, sizeof *c);
         c->handle = *out;
@@ -538,12 +668,12 @@ static XrResult build_images(struct chain *c, const XrSwapchainImageMetalKHR *me
     while (gl.GetError()) {}
     XrResult result = XR_SUCCESS;
     for (uint32_t i = 0; i < c->count && XR_SUCCEEDED(result); i++) {
+        c->runtime[i] = [(id<MTLTexture>)metal[i].texture retain];
         if (zink_exported()) {
             // One 2D slice per layer, owned by the bridge and sized and formatted
             // like the runtime image; each slice's MTLTexture is blitted into that
             // layer of the runtime image at release (the Metal export is 2D-only,
             // so array swapchains get a slice per layer rather than an array).
-            c->runtime[i] = [(id<MTLTexture>)metal[i].texture retain];
             for (uint32_t l = 0; l < c->layers && XR_SUCCEEDED(result); l++) {
                 gl.GenTextures(1, &c->slice[i][l]);
                 gl.BindTexture(GL_TEXTURE_2D, c->slice[i][l]);
@@ -655,6 +785,63 @@ static XrResult XRAPI_CALL acquire_image(XrSwapchain handle, const XrSwapchainIm
             c->fifo[(c->head + c->queued++) % MAX_IMAGES] = *index;
         pthread_mutex_unlock(&lock);
     }
+    return result;
+}
+
+// Refresh gaze inside Monado, then select the map before the guest draws.
+static XrResult XRAPI_CALL wait_image(XrSwapchain handle, const XrSwapchainImageWaitInfo *info) {
+    pthread_mutex_lock(&lock);
+    struct chain *c = find_chain(handle);
+    PFN_xrWaitSwapchainImage host = c ? c->session->wait : NULL;
+    pthread_mutex_unlock(&lock);
+    if (!host) return XR_ERROR_HANDLE_INVALID;
+    XrResult result = host(handle, info);
+    if (XR_FAILED(result) || result == XR_TIMEOUT_EXPIRED) return result;
+    pthread_mutex_lock(&lock);
+    if (c->handle != handle || !c->gles || !c->session->foveation ||
+        c->session->angular || !c->view_known) {
+        pthread_mutex_unlock(&lock);
+        return result;
+    }
+    struct session *s = c->session;
+    if (!c->direct || !c->enumerated || c->queued != 1) result = XR_ERROR_CALL_ORDER_INVALID;
+    if (XR_SUCCEEDED(result) && !s->profile) {
+        XrFoveationEyeTrackedProfileCreateInfoMETA eye = {.type = XR_TYPE_FOVEATION_EYE_TRACKED_PROFILE_CREATE_INFO_META};
+        const char *fixed = getenv("QXR_GLES_FOVEATION_FIXED");
+        XrFoveationLevelProfileCreateInfoFB level = {.type = XR_TYPE_FOVEATION_LEVEL_PROFILE_CREATE_INFO_FB,
+            .next = fixed && !strcmp(fixed, "1") ? NULL : &eye, .level = XR_FOVEATION_LEVEL_HIGH_FB, .dynamic = XR_FOVEATION_DYNAMIC_DISABLED_FB};
+        XrFoveationProfileCreateInfoFB ci = {.type = XR_TYPE_FOVEATION_PROFILE_CREATE_INFO_FB, .next = &level};
+        result = s->create_profile(s->handle, &ci, &s->profile);
+    }
+    if (XR_SUCCEEDED(result)) {
+        XrSwapchainStateFoveationFB update = {.type = XR_TYPE_SWAPCHAIN_STATE_FOVEATION_FB, .profile = s->profile};
+        result = s->update(handle, (const XrSwapchainStateBaseHeaderFB *)&update);
+    }
+    struct qxr_foveation_metal_layout layout = {.type = QXR_TYPE_FOVEATION_METAL_IMAGE_LAYOUT, .vertical_flip = XR_TRUE};
+    struct qxr_foveation_metal_view view = {.view_index = c->view_index,
+        .rect = {.extent = {(int32_t)c->width, (int32_t)c->height}}};
+    struct qxr_foveation_metal_packed_state packed = {.type = QXR_TYPE_FOVEATION_METAL_PACKED_STATE,
+        .next = &layout, .view_count = 1, .views = &view};
+    struct qxr_foveation_metal_state state = {.type = QXR_TYPE_FOVEATION_METAL_STATE, .next = &packed};
+    if (XR_SUCCEEDED(result)) result = s->get_map(handle, c->view_index, 0, &state);
+    if (XR_SUCCEEDED(result)) {
+        uint32_t index = c->fifo[c->head];
+        if (s->set_texture_map((void *)c->runtime[index], state.enabled ? state.map : NULL))
+            result = XR_ERROR_RUNTIME_FAILURE;
+        else if (c->releases < 3 || getenv("QXR_GLES_FOVEATION_TRACE"))
+            printf("gles-metal: Monado map view=%u revision=%u enabled=%u logical=%ux%u physical=%ux%u\n",
+                c->view_index, state.revision, state.enabled, c->width, c->height,
+                state.physical_width, state.physical_height);
+        if (XR_SUCCEEDED(result) && getenv("QXR_GLES_FOVEATION_TRACE")) {
+            XrFoveationEyeTrackedStateMETA eye = {.type = XR_TYPE_FOVEATION_EYE_TRACKED_STATE_META};
+            XrResult r = s->get_eye(s->handle, &eye);
+            printf("gles-metal: Monado eye state result=%d valid=%u centres=%.5f,%.5f/%.5f,%.5f\n", r,
+                (unsigned)(eye.flags & XR_FOVEATION_EYE_TRACKED_STATE_VALID_BIT_META),
+                eye.foveationCenter[0].x, eye.foveationCenter[0].y,
+                eye.foveationCenter[1].x, eye.foveationCenter[1].y);
+        }
+    }
+    pthread_mutex_unlock(&lock);
     return result;
 }
 
@@ -859,10 +1046,30 @@ static XrResult XRAPI_CALL end_frame(XrSession handle, const XrFrameEndInfo *inf
         int flips = 0;
         if (l && l->type == XR_TYPE_COMPOSITION_LAYER_PROJECTION) {
             const XrCompositionLayerProjection *p = (const void *)l;
+            for (uint32_t v = 0; p->views && v < p->viewCount; v++) {
+                const XrSwapchainSubImage *sub = &p->views[v].subImage;
+                struct chain *c = find_chain(sub->swapchain);
+                if (c && c->session->foveation && c->direct) {
+                    if (sub->imageArrayIndex || sub->imageRect.offset.x || sub->imageRect.offset.y ||
+                        sub->imageRect.extent.width != (int32_t)c->width ||
+                        sub->imageRect.extent.height != (int32_t)c->height ||
+                        (c->view_known && c->view_index != v)) {
+                        pthread_mutex_unlock(&lock);
+                        return XR_ERROR_FEATURE_UNSUPPORTED;
+                    }
+                    c->view_index = v;
+                    c->view_known = 1;
+                }
+            }
             flips = p->viewCount && p->views && direct_chain(p->views[0].subImage.swapchain);
             if (flips) { proj[i] = *p; layers[i] = (const void *)&proj[i]; }
         } else if (l && l->type == XR_TYPE_COMPOSITION_LAYER_QUAD) {
             const XrCompositionLayerQuad *q = (const void *)l;
+            struct chain *c = find_chain(q->subImage.swapchain);
+            if (c && c->session->foveation && c->view_known) {
+                pthread_mutex_unlock(&lock);
+                return XR_ERROR_FEATURE_UNSUPPORTED;
+            }
             flips = direct_chain(q->subImage.swapchain);
             if (flips) { quad[i] = *q; layers[i] = (const void *)&quad[i]; }
         }
@@ -892,6 +1099,7 @@ PFN_xrVoidFunction qgm_proc(const char *name) {
         {"xrDestroySwapchain", (PFN_xrVoidFunction)destroy_chain},
         {"xrEnumerateSwapchainImages", (PFN_xrVoidFunction)enumerate_images},
         {"xrAcquireSwapchainImage", (PFN_xrVoidFunction)acquire_image},
+        {"xrWaitSwapchainImage", (PFN_xrVoidFunction)wait_image},
         {"xrReleaseSwapchainImage", (PFN_xrVoidFunction)release_image},
         {"xrEndFrame", (PFN_xrVoidFunction)end_frame},
     };

@@ -70,14 +70,28 @@ def manifest_rows(apk, name):
     return rows
 
 
-def stage_tree(apk, manifest, dest):
+def verified_blob(apk, entry, digest):
+    h = hashlib.sha256()
+    with apk.open(entry) as stream:
+        for chunk in iter(lambda: stream.read(1 << 20), b''):
+            h.update(chunk)
+    if h.hexdigest() != digest:
+        raise ValueError(f'blob {digest} does not match its content address')
+
+
+def stage_tree(apk, manifest, dest, *, aliases=None, app_root=None):
     dest.mkdir(parents=True, exist_ok=True)
     for digest, path in manifest_rows(apk, manifest):
-        data = apk.read(f'assets/sourcevr/v1/blobs/sha256/{digest}')
-        if sha256(data) != digest:
-            raise SystemExit(f'blob {digest} does not match its content address')
+        entry = f'assets/sourcevr/v1/blobs/sha256/{digest}'
         target = dest / path
         target.parent.mkdir(parents=True, exist_ok=True)
+        if aliases is not None:
+            verified_blob(apk, entry, digest)
+            aliases.append((str(target.relative_to(app_root)), entry))
+            continue
+        data = apk.read(entry)
+        if sha256(data) != digest:
+            raise SystemExit(f'blob {digest} does not match its content address')
         target.write_bytes(data)
     return len(manifest_rows(apk, manifest))
 
@@ -148,6 +162,8 @@ def main():
     parser.add_argument('--portal-content', type=Path, help='Steam Portal folder (holds portal/)')
     parser.add_argument('--pin', type=Path, default=HERE / 'sourcevr-0.1.28.json')
     parser.add_argument('--framework', type=Path, help='apktool framework cache (default: workspace cache)')
+    parser.add_argument('--apk-assets', action='store_true', help='Read runtime overlays from the APK through checked aliases')
+    parser.add_argument('--apk-libraries', action='store_true', help='Load the native graph from APK blobs in memory')
     args = parser.parse_args()
     pin = json.loads(args.pin.read_text())
     output = args.output.resolve()
@@ -169,6 +185,7 @@ def main():
     shutil.rmtree(output / 'decoded')
     (output / 'assets').mkdir()
     record = {'pin': pin, 'game': args.game, 'libraries': {}, 'staged': {}}
+    aliases = []
     with zipfile.ZipFile(args.apk) as apk:
         libdir = output / 'lib/arm64-v8a'
         libdir.mkdir(parents=True)
@@ -180,6 +197,11 @@ def main():
             parts = entry.split('/')
             if parts[:4] != ['sourcevr', 'v1', 'native', 'blobs'] or len(parts) != 6 or '..' in parts:
                 raise SystemExit(f'unsafe native graph row: {entry}')
+            if args.apk_libraries:
+                verified_blob(apk, f'assets/{entry}', parts[4])
+                aliases.append((f'lib/arm64-v8a/{parts[5]}', f'assets/{entry}'))
+                record['libraries'][parts[5]] = parts[4]
+                continue
             data = apk.read(f'assets/{entry}')
             if sha256(data) != parts[4]:
                 raise SystemExit(f'{entry} does not match its content address')
@@ -187,11 +209,12 @@ def main():
             record['libraries'][parts[5]] = parts[4]
         data_root = output / 'data/sourcevr_runtime_data/v1'
         overlay = data_root / 'overlay' / args.game
-        record['staged']['overlay'] = stage_tree(apk, f'assets/sourcevr/v1/overlay/{args.game}.manifest', overlay)
+        options = {'aliases': aliases if args.apk_assets else None, 'app_root': output}
+        record['staged']['overlay'] = stage_tree(apk, f'assets/sourcevr/v1/overlay/{args.game}.manifest', overlay, **options)
         vr_roots = []
         for layer in VR_LAYERS[args.game]:
             root = data_root / 'vr' / layer
-            record['staged'][f'vr/{layer}'] = stage_tree(apk, f'assets/sourcevr/v1/vr/{layer}.manifest', root)
+            record['staged'][f'vr/{layer}'] = stage_tree(apk, f'assets/sourcevr/v1/vr/{layer}.manifest', root, **options)
             vr_roots.append(root)
     common = output / 'SourceVRPort/common'
     common.mkdir(parents=True)
@@ -242,6 +265,14 @@ def main():
         'LANG': 'en_US',
     }
     record['env'] = env
+    if aliases:
+        for destination, source in aliases:
+            if any(c in destination + source for c in '\t\r\n'):
+                raise ValueError('Invalid APK alias path')
+        (output / 'apk-aliases.tsv').write_text('threshold-runtime/apk-aliases-1\n' +
+                                              ''.join(f'{destination}\t{source}\n' for destination, source in aliases))
+    record['storage'] = {'assets': 'apk' if args.apk_assets else 'extracted',
+                         'libraries': 'apk' if args.apk_libraries else 'extracted'}
     (output / 'quest-env').write_text(''.join(f'{k}={v}\n' for k, v in env.items()))
     (output / 'sourcevr-stage.json').write_text(json.dumps(record, indent=2) + '\n')
     print(json.dumps({'output': str(output), 'libraries': len(record['libraries']), 'staged': record['staged'],

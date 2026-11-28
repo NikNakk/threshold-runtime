@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import zipfile
 from check_render import check
 from check_openbrush import check_openbrush, check_unity_app, check_native_app
 import xml.etree.ElementTree as ET
@@ -75,6 +76,10 @@ def main():
     parser.add_argument('--app-frames', type=int, default=600)
     parser.add_argument('--app-seconds', type=int, default=40, help='Looper deadline for a native (NativeActivity) pin')
     parser.add_argument('--scale', type=int, default=20, help='Monado per-eye image scale percentage (default 20)')
+    parser.add_argument('--simulated-gaze', action='store_true',
+                        help='Enable the opt-in synthetic eye input in a patched simulated Monado service')
+    parser.add_argument('--simulated-gaze-loss', action='store_true',
+                        help='Periodically interrupt synthetic tracking (requires --simulated-gaze)')
     parser.add_argument('--remote-devices', action='store_true',
                         help="Use Monado's remote test controllers (idle, no scripted input) so apps draw their hands")
     parser.add_argument('--remote-input', action='store_true', help='Use real Monado remote test controllers with scripted inputs')
@@ -91,6 +96,8 @@ def main():
     parser.add_argument('--vulkan', type=Path, default=Path('/opt/homebrew/lib/libvulkan.1.dylib'))
     parser.add_argument('--icd', type=Path, default=Path('/opt/homebrew/etc/vulkan/icd.d/MoltenVK_icd.json'))
     args = parser.parse_args()
+    if args.simulated_gaze_loss and not args.simulated_gaze:
+        parser.error('--simulated-gaze-loss requires --simulated-gaze.')
     if bool(args.openbrush_root) != bool(args.apk) or (args.openbrush_root and args.native_control):
         parser.error('--openbrush-root requires --apk and cannot use --native-control')
     if not 1 <= args.app_frames <= 1800:
@@ -119,16 +126,41 @@ def main():
     native = pin.get('kind') == 'native'
     if native and args.graphics != 'gles':
         parser.error('Native pins render with GLES; pass --graphics gles.')
-    if args.openbrush_root and native:
-        required += [args.apk.resolve(), args.openbrush_root.resolve() / 'lib/arm64-v8a/liblauncher.so',
-                     args.openbrush_root.resolve() / 'quest-env',
-                     args.openbrush_root.resolve() / 'AndroidManifest.xml', args.openbrush_root.resolve() / 'apktool.yml']
-    elif args.openbrush_root:
-        required += [args.apk.resolve(), args.openbrush_root.resolve() / 'lib/arm64-v8a/libmain.so',
-                     args.openbrush_root.resolve() / 'assets/bin/Data/boot.config',
-                     args.openbrush_root.resolve() / 'AndroidManifest.xml', args.openbrush_root.resolve() / 'apktool.yml']
+    if args.openbrush_root:
+        app_root = args.openbrush_root.resolve()
+        entry = 'lib/arm64-v8a/liblauncher.so' if native else 'lib/arm64-v8a/libmain.so'
+        main_library = app_root / entry
+        if not main_library.is_file() and os.environ.get('QXR_APK_LIBRARIES') == '1':
+            apk_entry = entry
+            try:
+                aliases = app_root / 'apk-aliases.tsv'
+                if native and aliases.is_file():
+                    for line in aliases.read_text().splitlines():
+                        destination, _, source = line.partition('\t')
+                        if destination == entry:
+                            apk_entry = source
+                            required.append(aliases)
+                            break
+                with zipfile.ZipFile(args.apk.resolve()) as apk:
+                    apk.getinfo(apk_entry)
+            except (OSError, KeyError, zipfile.BadZipFile):
+                parser.error(f'APK-backed probe needs {apk_entry} in the APK.')
+        else:
+            required.append(main_library)
+        required += [args.apk.resolve(), app_root / 'AndroidManifest.xml', app_root / 'apktool.yml',
+                     app_root / ('quest-env' if native else 'assets/bin/Data/boot.config')]
     if args.graphics == 'gles':
-        required += [args.angle.resolve() / 'libEGL.dylib', args.angle.resolve() / 'libGLESv2.dylib']
+        if os.environ.get('KL_GLFB_BACKEND') == 'zink':
+            zink_dir = os.environ.get('KL_ZINK_DIR')
+            if not zink_dir:
+                parser.error('KL_GLFB_BACKEND=zink requires KL_ZINK_DIR.')
+            zink = Path(zink_dir).resolve()
+            for name, subdir in (('libEGL.dylib', 'src/egl'),
+                                 ('libGLESv2.dylib', 'src/mesa/glapi/es2api')):
+                build_library = zink / subdir / name
+                required.append(build_library if build_library.is_file() else zink / name)
+        else:
+            required += [args.angle.resolve() / 'libEGL.dylib', args.angle.resolve() / 'libGLESv2.dylib']
         if not args.openbrush_root:
             required.append(binaries / 'render-gles-guest.so')
     elif not args.openbrush_root:
@@ -169,9 +201,9 @@ def main():
                QXR_RENDER_SEPARATE='1' if args.layout == 'separate' else '0',
                QXR_RUN_MODE='native' if args.native_control else 'android')
     if args.graphics == 'gles':
-        # Klepton's GLES is ANGLE on Metal; its root surface stays small.
-        env.update(QXR_GRAPHICS='gles', KL_GLFB='1', KL_ANGLE_DIR=str(args.angle.resolve()),
-                   KL_GLFB_SIZE='64x64')
+        env.update(QXR_GRAPHICS='gles', KL_GLFB='1', KL_GLFB_SIZE='64x64')
+        if env.get('KL_GLFB_BACKEND') != 'zink':
+            env['KL_ANGLE_DIR'] = str(args.angle.resolve())
     output.mkdir(parents=True)
     if args.stage_reset:
         env.update(QXR_STAGE_RESET_LIBRARY=str(control_library),
@@ -210,7 +242,14 @@ def main():
     manifest = {'layout': args.layout, 'mode': env['QXR_RUN_MODE'], 'graphics': args.graphics,
                 'headset': False, 'sha256': {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in required},
                 'selection': {k: env[k] for k in ['XR_RUNTIME_JSON', 'VK_DRIVER_FILES', 'KL_VULKAN_LIBRARY', 'KL_VK_STRICT',
-                                                  'KL_ANGLE_DIR'] if k in env}}
+                                                  'KL_GLFB_BACKEND', 'KL_ZINK_DIR', 'KL_ANGLE_DIR'] if k in env}}
+    manifest['gles_foveation'] = env.get('QXR_GLES_FOVEATION') == '1'
+    manifest['gles_foveation_fixed'] = env.get('QXR_GLES_FOVEATION_FIXED') == '1'
+    manifest['angular_foveation'] = env.get('QXR_FOVEATION') == 'angular'
+    if manifest['angular_foveation']:
+        env['KK_FDM_DEBUG'] = '1'
+        env['MESA_LOG_LEVEL'] = 'info'
+    manifest['simulated_gaze'] = args.simulated_gaze
     manifest['remote_input'] = args.remote_input
     manifest['stage_reset'] = args.stage_reset
     manifest['recenter'] = args.recenter
@@ -239,6 +278,10 @@ def main():
                '--client-timeout', str(max(90, args.app_seconds + 60)), '--sample-interval', '1',
                '--scale-percentage', str(args.scale),
                '--client', sys.executable, str(Path(__file__).resolve()), 'client']
+    if args.simulated_gaze:
+        command += ['--service-env', 'XRT_SIMULATED_EYE_GAZE=1']
+    if args.simulated_gaze_loss:
+        command += ['--service-env', 'XRT_SIMULATED_EYE_GAZE_LOSS=1']
     result = subprocess.run(command, env=env, check=False)
     if args.recenter:
         journal = output / 'recenter.json'
@@ -256,7 +299,7 @@ def main():
         validation = check_native_app(output) if native else check_unity_app(output) if generic else check_openbrush(output)
         (output / 'startup-validation.json').write_text(json.dumps(validation, indent=2) + '\n')
         print(json.dumps(validation), flush=True)
-        return 0
+        return 0 if validation['pass'] else 1
     validation = check(output)
     (output / 'validation.json').write_text(json.dumps(validation, indent=2) + '\n')
     print(json.dumps(validation), flush=True)

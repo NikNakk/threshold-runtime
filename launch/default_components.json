@@ -1,0 +1,16 @@
+{
+  "common": {
+    "kk_icd": "${workspace}/build/kk-integration-20261115/src/kosmickrisp/vulkan/kosmickrisp_mesa_devenv_icd.aarch64.json",
+    "openxr_loader": "/usr/local/lib/libopenxr_loader.dylib",
+    "monado_client_manifest": "${workspace}/build/monado-clean-fblayout/openxr_monado-dev.json"
+  },
+  "android": {
+    "host": "${workspace}/build/quest-apk-backed/quest_host",
+    "zink": "${workspace}/build/zink-gles-arm64"
+  },
+  "linux": {
+    "host": "${workspace}/build/host-threshold-692340b-klepton-da9e31f/alyx_host",
+    "xrizer": "${workspace}/build/xrizer-macos-native-4e58bd3/release/libxrizer.dylib",
+    "openxr_loader": "${home}/Code/OpenXR-SDK/build/macos/src/loader/Release/libopenxr_loader.dylib"
+  }
+}

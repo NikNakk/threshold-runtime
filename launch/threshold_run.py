@@ -19,9 +19,11 @@ The exit status is the game's (128+N for signal N), 124 after --timeout, 130 whe
 2 when checks fail.
 """
 import argparse
+from contextlib import ExitStack
 from datetime import datetime, timezone
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import plistlib
@@ -35,9 +37,12 @@ import threading
 import time
 import xml.etree.ElementTree as ET
 
+sys.dont_write_bytecode = True
+
 # Also supports the direct-file import used by the regression suite.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from managed_stack import load_stack, native_selection
+from managed_stack import load_stack, native_selection, resolve_components
+from package_backend import store_lock, effective_stack
 
 RUNTIME = Path(__file__).resolve().parents[1]
 HOME = Path.home()
@@ -60,7 +65,11 @@ def workspace():
 
 
 def profiles_dir():
-    return Path(os.environ.get('THRESHOLD_PROFILES', RUNTIME / 'profiles')).expanduser()
+    explicit = os.environ.get('THRESHOLD_PROFILES')
+    if explicit:
+        return Path(explicit).expanduser()
+    user = HOME / 'Library/Application Support/ThresholdXR/Profiles'
+    return user if user.is_dir() else RUNTIME / 'profiles'
 
 
 # --- Profiles ----------------------------------------------------------------
@@ -127,6 +136,51 @@ def parse_parameter(spec, raw):
     return value
 
 
+FOVEATION_STRENGTHS = {
+    'default': '0.3,12,27,2',
+    'fewer': '0.25,10,22,2',
+    'fewest': '0.25,7,18,2',
+}
+ANDROID_FOVEATION = {
+    'foveation': {'choices': ['off', 'fb-high', 'angular']},
+    'centre': {'choices': ['tracked', 'fixed']},
+    'strength': {'choices': list(FOVEATION_STRENGTHS)},
+    'falloff': {'choices': ['smoothstep', 'gaussian-clamped', 'gaussian-floor', 'gaussian-core']},
+    'sigma': {'type': 'float', 'min': .25, 'max': 180},
+}
+
+
+def android_foveation_environment(values, env):
+    mode = values.get('foveation')
+    centre = values.get('centre') or 'tracked'
+    strength = values.get('strength')
+    falloff = values.get('falloff')
+    sigma = values.get('sigma')
+    if mode != 'angular' and any(value is not None for value in (strength, falloff, sigma)):
+        raise ProfileError('strength, falloff and sigma require --set foveation=angular')
+    if mode not in ('angular', 'fb-high') and values.get('centre') is not None:
+        raise ProfileError('centre requires --set foveation=angular or --set foveation=fb-high')
+    if mode is None:
+        return
+    env.update(QXR_FOVEATION=mode, QXR_GLES_FOVEATION='1' if mode == 'fb-high' else '0')
+    if mode == 'off':
+        env.update(KK_METAL_FOVEATION='0', KK_IMPLICIT_FDM='0')
+    if mode == 'fb-high':
+        env.update(QXR_GLES_FOVEATION_FIXED='1' if centre == 'fixed' else '0', KK_METAL_FOVEATION='1')
+    if mode == 'angular':
+        falloff = falloff or 'smoothstep'
+        if sigma is not None and (not math.isfinite(sigma) or falloff == 'smoothstep'):
+            raise ProfileError('sigma must be finite and requires a Gaussian falloff')
+        flags = dict.fromkeys(filter(None, env.get('MESA_KK_EXPERIMENTAL', '').split(',')))
+        flags.update(custom_border=None, fdm_rate=None)
+        env.update(QXR_FOVEATION_CENTRE=centre, QXR_FOVEATION_STRENGTH=FOVEATION_STRENGTHS[strength or 'default'],
+                   QXR_FOVEATION_FALLOFF=falloff, KK_METAL_FOVEATION='1',
+                   KK_IMPLICIT_FDM='auto', KK_IMPLICIT_SINGLE='1', KK_IMPLICIT_MULTIVIEW='1',
+                   MESA_KK_EXPERIMENTAL=','.join(flags))
+        if sigma is not None:
+            env['QXR_FOVEATION_SIGMA'] = str(sigma)
+
+
 # --- Monado ------------------------------------------------------------------
 TAG = re.compile(rb'v\d+\.\d+\.\d+(?:-\d+-g[0-9a-f]+)?(?:-dirty)?(?=\0)')
 
@@ -175,7 +229,7 @@ def check_installed_monado(profile, problems, facts):
         return
     runtime = (runtime_json.parent / json.loads(runtime_json.read_text())['runtime']['library_path']).resolve()
     facts.update(service_tag=embedded_tag(service), runtime_tag=embedded_tag(runtime), runtime=str(runtime),
-                 runtime_json=str(runtime_json))
+                 runtime_json=str(runtime_json), service_executable=str(service.resolve()), service_sha256=sha256(service))
     if not facts['service_tag'] or facts['service_tag'] != facts['runtime_tag']:
         problems.append(f"installed Monado service {facts['service_tag']} and runtime {facts['runtime_tag']} "
                         'differ; reinstall them together')
@@ -313,7 +367,8 @@ class AndroidGuest:
 
     @staticmethod
     def environment(out, scope):
-        return {'KL_GLFB_BACKEND': 'zink',
+        return {'DYLD_LIBRARY_PATH': str(Path(scope['vulkan.loader']).parent),
+                'KL_GLFB_BACKEND': 'zink',
                 'KL_ZINK_DIR': str(scope.get('component.zink', Path(scope['workspace']) / 'build/zink-gles-arm64'))}
 
     @staticmethod
@@ -340,12 +395,16 @@ GUESTS = {'linux': LinuxGuest, 'android': AndroidGuest}
 
 
 # --- Plan --------------------------------------------------------------------
+_AUTO_STACK = object()
+
+
 def build_plan(profile, out, params, component_set, component_overrides, extra_env, extra_args, base_env,
-               record_session=True):
+               record_session=True, selected_stack=_AUTO_STACK):
     guest = GUESTS[profile['guest']]
     try:
-        selected = load_stack(environment=base_env)
-        managed, native = native_selection(selected)
+        selected = (load_stack(environment=base_env, profile=profile['id']) if selected_stack is _AUTO_STACK
+                    else effective_stack(selected_stack, profile['id']))
+        managed, native = native_selection(selected, profile['guest'])
     except ValueError as error:
         raise ProfileError(str(error)) from error
     problems, facts = [], {}
@@ -354,14 +413,11 @@ def build_plan(profile, out, params, component_set, component_overrides, extra_e
              'monado.runtime_json': MONADO / 'share/openxr/1/openxr_monado.json',
              'vulkan.loader': Path('/opt/homebrew/lib/libvulkan.1.dylib').resolve()}
     # Components: the profile's, an alternative set, then explicit overrides.
-    raw = dict(profile['components'])
-    if component_set:
-        sets = profile.get('component_sets', {})
-        if component_set not in sets:
-            raise ProfileError(f'{profile["id"]} has no component set {component_set!r} (has: {", ".join(sets) or "none"})')
-        raw.update(sets[component_set])
-    raw.update({k: v for k, v in managed.items() if k in raw})
-    raw.update(component_overrides)
+    try:
+        raw = resolve_components(profile, managed, selected=bool(selected), component_set=component_set,
+                                 overrides=component_overrides)
+    except ValueError as error:
+        raise ProfileError(str(error)) from error
     if native:
         scope['monado.runtime_json'] = native['runtime_json']
         if managed.get('vulkan_loader'):
@@ -370,12 +426,15 @@ def build_plan(profile, out, params, component_set, component_overrides, extra_e
     scope.update({f'component.{k}': v for k, v in components.items()})
     # Parameters: defaults, then --set values.
     values = {}
-    for name, spec in profile.get('parameters', {}).items():
+    specs = dict(profile.get('parameters', {}))
+    if profile['guest'] == 'android':
+        specs.update(ANDROID_FOVEATION)
+    for name, spec in specs.items():
         values[name] = spec.get('default')
     for name, raw_value in params.items():
-        if name not in profile.get('parameters', {}):
+        if name not in specs:
             raise ProfileError(f'{profile["id"]} has no parameter {name!r}')
-        values[name] = parse_parameter(profile['parameters'][name], raw_value)
+        values[name] = parse_parameter(specs[name], raw_value)
     scope.update({f'param.{k}': v for k, v in values.items() if v is not None})
     # Discover the installed client before expanding guest paths or environment.
     profile['_monado_requires'] = expand(profile.get('monado', {}).get('requires', {}), scope)
@@ -400,6 +459,9 @@ def build_plan(profile, out, params, component_set, component_overrides, extra_e
     # Selected clients must match the installed service.
     if selected:
         expected = selected['monado_build_tag']
+        service_snapshot = selected.get('monado_service_snapshot')
+        if service_snapshot and facts.get('service_sha256') not in (service_snapshot['sha256'], service_snapshot['source_sha256']):
+            problems.append('installed Monado service differs from the selected package snapshot; activate a matching service')
         runtime_json = Path(native['runtime_json'])
         try:
             library = (runtime_json.parent / json.loads(runtime_json.read_text())['runtime']['library_path']).resolve()
@@ -438,6 +500,8 @@ def build_plan(profile, out, params, component_set, component_overrides, extra_e
         env['XRT_SESSION_RECORD_DIR'] = str(out / 'session')
         if ' ' in str(out):
             problems.append('the session recording path must not contain spaces')
+    if profile['guest'] == 'android':
+        android_foveation_environment(values, env)
     env.update(extra_env)
     # Arguments: the profile's, optional ones whose parameter is set, then extra arguments.
     arguments = expand(section.get('arguments', []), scope)
@@ -458,10 +522,13 @@ def build_plan(profile, out, params, component_set, component_overrides, extra_e
     if not out.parent.is_dir():
         problems.append(f'output folder does not exist: {out.parent}')
     return {
+        'launcher': {'path': str(Path(__file__).resolve()), 'sha256': sha256(Path(__file__))},
         'profile': profile['id'], 'profile_path': profile['_path'], 'title': profile['title'], 'guest': profile['guest'],
         'output': str(out), 'components': {k: str(v) for k, v in components.items()}, 'component_set': component_set,
         'launch_stack': ({k: v for k, v in selected.items() if k not in ('native', 'steam_play')} if selected else None),
-        'parameters': values, 'monado_service': {k: facts.get(k) for k in ('service_tag', 'runtime')},
+        'parameters': values, 'monado_service': {
+            **{k: facts.get(k) for k in ('service_tag', 'runtime', 'service_executable', 'service_sha256')},
+            'configured_environment': facts.get('service_env', {})},
         'environment': env, 'command': command, 'cwd': cwd, 'record_session': bool(record),
         'restore_files': [str(p) for p in expand(profile.get('restore_files', []), scope)],
         'directories': [str(p) for p in expand(profile.get('directories', []), scope)],
@@ -618,11 +685,13 @@ def run(plan, guest_name, timeout, status, quiet=False):
     return exit_code
 
 
-def describe_profile(profile):
+def describe_profile(profile, selected_stack=_AUTO_STACK):
     scope_env = dict(os.environ)
     try:
-        selected = load_stack(environment=scope_env)
-        managed, _ = native_selection(selected)
+        selected = (load_stack(environment=scope_env, profile=profile['id']) if selected_stack is _AUTO_STACK
+                    else effective_stack(selected_stack, profile['id']))
+        managed, _ = native_selection(selected, profile['guest'])
+        raw_components = resolve_components(profile, managed, selected=bool(selected))
     except ValueError as error:
         raise ProfileError(str(error)) from error
     entry = {'id': profile['id'], 'title': profile['title'], 'subtitle': profile.get('subtitle'),
@@ -630,8 +699,7 @@ def describe_profile(profile):
              'system_image': profile.get('system_image'), 'path': profile['_path'],
              'component_sets': sorted(profile.get('component_sets', {})), 'components': {}}
     scope = {'workspace': workspace(), 'runtime': RUNTIME, 'home': HOME, 'env': scope_env}
-    for name, raw in profile['components'].items():
-        raw = managed.get(name, raw)
+    for name, raw in raw_components.items():
         try:
             path = Path(expand(raw, scope)).expanduser().resolve()
             entry['components'][name] = {'path': str(path), 'exists': path.exists()}
@@ -641,6 +709,12 @@ def describe_profile(profile):
 
 
 def main(argv=None):
+    # Pruning cannot remove packages while any launcher is using this store.
+    with ExitStack() as cleanup:
+        return main_with_cleanup(argv, cleanup)
+
+
+def main_with_cleanup(argv, cleanup):
     parser = argparse.ArgumentParser(prog='threshold-run', description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('profile', nargs='?', help='profile id (profiles/<id>.json) or a .json path')
@@ -649,7 +723,8 @@ def main(argv=None):
     parser.add_argument('--json', action='store_true', help='with --list or --dry-run: JSON output')
     parser.add_argument('--output', type=Path, help='new run folder (default <workspace>/runs/<id>-<UTC time>)')
     parser.add_argument('--timeout', type=int, default=0, help='seconds before the app is stopped; 0 for no limit')
-    parser.add_argument('--set', action='append', default=[], metavar='NAME=VALUE', help='set a profile parameter')
+    parser.add_argument('--set', action='append', default=[], metavar='NAME=VALUE',
+                        help='set a profile parameter (Android also supports foveation, centre, strength, falloff and sigma)')
     parser.add_argument('--components', metavar='SET', help="use one of the profile's alternative component sets")
     parser.add_argument('--component', action='append', default=[], metavar='NAME=PATH', help='override one component')
     parser.add_argument('--env', action='append', default=[], metavar='KEY=VALUE', help='extra app environment')
@@ -665,8 +740,11 @@ def main(argv=None):
     try:
         if a.stack:
             os.environ['THRESHOLD_LAUNCH_STACK'] = str(a.stack.expanduser().resolve())
+        selection = load_stack()
+        if selection and selection.get('package_store'):
+            cleanup.enter_context(store_lock(selection['package_store'], usage=True))
         if a.list:
-            entries = [describe_profile(p) for p in list_profiles()]
+            entries = [describe_profile(p, selection) for p in list_profiles()]
             if a.json:
                 print(json.dumps(entries, indent=2))
             else:
@@ -695,8 +773,9 @@ def main(argv=None):
         stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
         out = (a.output or workspace() / 'runs' / f'{profile["id"]}-{stamp}').expanduser().resolve()
         plan = build_plan(profile, out, pairs(a.set, '--set'), a.components, pairs(a.component, '--component'),
-                          env_extra, extra, dict(os.environ), record_session=not a.no_record)
-    except ProfileError as error:
+                          env_extra, extra, dict(os.environ), record_session=not a.no_record,
+                          selected_stack=selection)
+    except (ProfileError, ValueError) as error:
         print(f'threshold-run: {error}', file=sys.stderr)
         return 2
     status = Status(a.status_file)

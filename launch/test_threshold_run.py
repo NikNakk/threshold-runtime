@@ -71,6 +71,7 @@ class Fixture:
         self.agent.write_bytes(plistlib.dumps({'EnvironmentVariables': {
             'XRT_MACOS_PRESENTER': 'wsi', 'PSVR2_SENSE_6DOF': '1', 'XRT_MACOS_REFRESH_RATE_HZ': '90'}}))
         self.patches = [mock.patch.object(tr, 'MONADO', monado), mock.patch.object(tr, 'MONADO_AGENT', self.agent),
+                        mock.patch('managed_stack.DEFAULT_SELECTION', self.dir / 'selected-stack.json'),
                         mock.patch.object(tr, 'MONADO_LOGS', self.dir / 'logs'),
                         mock.patch.object(tr, 'running', lambda name: False),
                         mock.patch.object(tr, 'monado_services', lambda: []),
@@ -194,6 +195,32 @@ class ThresholdRun(unittest.TestCase):
         child_env = (self.f.dir / 'marker.env').read_text()
         self.assertIn(f'VERANTYX_GUEST_HOME={out_dir}/state/guest-home', child_env)
 
+    def test_package_snapshot_override_and_hashes_reach_run_record(self):
+        import package_store as ps
+        root = self.f.dir / 'packages'
+        recipe = {'monado_build_tag': 'v25.1.0-1-gabcdef1', 'packages': [
+            {'name': 'monado', 'files': {'lib/runtime': str(tr.MONADO / 'lib/libopenxr_monado.dylib')},
+             'generated_json': {'runtime.json': {'runtime': {'library_path': 'lib/runtime'}}},
+             'bindings': {'common': {'monado_client_manifest': 'runtime.json'}}},
+            {'name': 'host', 'files': {'bin/host': str(self.f.host)},
+             'bindings': {'linux': {'host': 'bin/host'}}}]}
+        older = ps.snapshot_stack(root, recipe)
+        self.f.host.write_text(STUB + '\n# newer build\n')
+        newer = ps.snapshot_stack(root, recipe)
+        ps.override_app(root, 'demo', 'host', older['id'], 'previous working host')
+        selection = self.f.dir / 'selection.json'
+        ps.atomic_json(selection, newer)
+        self.f.profile(components={}, shared_components=['host', 'monado_client_manifest'])
+        out_dir = self.f.ws / 'runs/package-test'
+        code, _, err = self.f.run('demo', '--stack', str(selection), '--output', str(out_dir))
+        self.assertEqual(code, 0, err)
+        record = ps.read_json(out_dir / 'run.json')
+        self.assertEqual(record['launch_stack']['packages']['host'], older['packages']['host'])
+        self.assertEqual(record['launch_stack']['app_package_overrides']['host']['reason'], 'previous working host')
+        host = Path(record['components']['host'])
+        self.assertEqual(host, Path(older['native']['guest_components']['linux']['host']))
+        self.assertEqual(ps.digest_file(host), ps.package_manifest(root, 'host', older['packages']['host'])['files']['bin/host']['sha256'])
+
     def test_crash_by_signal(self):
         status = self.f.dir / 'status.jsonl'
         code, _, _ = self.f.run('demo', '--output', str(self.f.ws / 'runs/two'), '--status-file', str(status),
@@ -271,6 +298,25 @@ class ThresholdRun(unittest.TestCase):
         code, _, err = fixture.run('quest', '--output', str(fixture.ws / 'runs' / 'modified'))
         self.assertEqual(code, 2, err)
         self.assertIn('does not match its import receipt', err)
+
+
+class AndroidFoveation(unittest.TestCase):
+    def test_angular_options_share_the_launcher_profile(self):
+        env = {'MESA_KK_EXPERIMENTAL': 'custom_border,other'}
+        tr.android_foveation_environment(
+            {'foveation': 'angular', 'centre': 'tracked', 'strength': 'fewest',
+             'falloff': 'gaussian-clamped', 'sigma': 20.74}, env)
+        self.assertEqual(env['QXR_FOVEATION_STRENGTH'], '0.25,7,18,2')
+        self.assertEqual(env['QXR_FOVEATION_SIGMA'], '20.74')
+        self.assertEqual(env['KK_IMPLICIT_MULTIVIEW'], '1')
+        self.assertEqual(env['MESA_KK_EXPERIMENTAL'], 'custom_border,other,fdm_rate')
+
+    def test_invalid_profile_combinations_fail_before_launch(self):
+        for values in ({'foveation': 'fb-high', 'falloff': 'gaussian-core'},
+                       {'foveation': 'angular', 'sigma': 20.0},
+                       {'foveation': 'angular', 'falloff': 'gaussian-core', 'sigma': float('nan')}):
+            with self.subTest(values=values), self.assertRaises(tr.ProfileError):
+                tr.android_foveation_environment(values, {})
 
 
 class RealProfiles(unittest.TestCase):
