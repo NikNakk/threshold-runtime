@@ -31,7 +31,7 @@ parser.add_argument('--foveation-trace',action='store_true',help='observe strict
 parser.add_argument('--gpu-timing',action='store_true',help='opt-in native Vulkan timestamp feedback; requires matching xrizer build')
 parser.add_argument('--timeline-handoff',action='store_true',help='opt-in timeline profile; requires matching host and xrizer candidate builds')
 parser.add_argument('--api-trace',action='store_true',help='capture optional xrizer API wall durations, not GPU time')
-parser.add_argument('--openxr-loader',type=Path,default=Path('/Users/nickkennedy/Code/OpenXR-SDK/build/macos/src/loader/Release/libopenxr_loader.dylib'))
+parser.add_argument('--openxr-loader',type=Path,default=Path.home()/'Code/OpenXR-SDK/build/macos/src/loader/Release/libopenxr_loader.dylib')
 parser.add_argument('--sample-locations-compat', choices=['auto','enabled','disabled'], default='auto',
                     help='auto enables the supported sample-location command for MoltenVK with the state3 fallback')
 runtime=parser.add_mutually_exclusive_group(required=True)

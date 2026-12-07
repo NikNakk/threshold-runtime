@@ -192,7 +192,7 @@ python3 NativeARM/scripts/launch_xrizer.py \
   --root /private/tmp/alyx-native-game-root \
   --libs /private/tmp/alyx-native-guest-libs-ready \
   --output /private/tmp/alyx-monado-first \
-  --runtime-json /Users/nickkennedy/Code/monado-2/build/arm64/openxr_monado-dev.json \
+  --runtime-json path/to/monado/build/arm64/openxr_monado-dev.json \
   --timeout 120
 ```
 
