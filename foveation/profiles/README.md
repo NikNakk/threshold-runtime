@@ -317,7 +317,7 @@ launcher; physical headset runs are user-operated.
    checkout (the output must not already exist):
 
    ```sh
-   cd /Users/nickkennedy/Code/threshold-runtime
+   cd "$THRESHOLD_RUNTIME"   # this checkout
    python3 foveation/dxmt/prepare_offscreen.py \
      --wine-source build/dxmt-profile-test/wine \
      --prefix-source "$HOME/Windows/prefix" \

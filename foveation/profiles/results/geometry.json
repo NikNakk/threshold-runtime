@@ -1,5 +1,5 @@
 {
-  "source": "/Users/nickkennedy/Code/threshold-runtime/build/monado-foveation-full-stack/src/xrt/drivers/psvr2/psvr2.c",
+  "source": "src/xrt/drivers/psvr2/psvr2.c",
   "source_sha256": "60d79b27e173d243061003cd53f41ec1e8f45715641a35bba16ceedd761b2c5b",
   "commit": "18874d6fa28fa10a69612b16223e43f99bf1eac7",
   "fov_degrees": [

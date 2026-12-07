@@ -43,7 +43,7 @@ for text in [
     + "\n};\n"
 )
 metadata = {
-    "source": str(f),
+    "source": str(f.relative_to(a.source)),
     "source_sha256": hashlib.sha256(f.read_bytes()).hexdigest(),
     "commit": subprocess.check_output(
         ["git", "-C", str(a.source), "rev-parse", "HEAD"], text=True
