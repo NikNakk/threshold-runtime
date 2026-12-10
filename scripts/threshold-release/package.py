@@ -23,8 +23,11 @@ TOKEN = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,159}\Z')
 PLATFORMS = {'macos-arm64', 'macos-x86_64', 'windows-x86_64'}
 # Wine loads these unix libraries from its own installation, next to the libraries
 # that link them, so a release that installs into Wine keeps the references as-is.
+# DXMT's threshold-foveation ships beside winemetal.so and stays an @rpath reference:
+# NotProton's composition finds it there and bundles it beside the installed module.
 HOST_PROVIDED = {
-    'dxmt': frozenset({'@rpath/ntdll.so', '@rpath/win32u.so', '@rpath/winemac.so'}),
+    'dxmt': frozenset({'@rpath/ntdll.so', '@rpath/win32u.so', '@rpath/winemac.so',
+                       '@rpath/libthreshold_foveation.1.dylib'}),
 }
 
 
@@ -230,9 +233,10 @@ def manifest(component, version, commit, workflow_run, artifacts, output, build_
         raise ValueError('Missing or duplicate platforms')
     required = {
         'threshold-runtime': {'macos-arm64'},
-        'monado': {'macos-arm64', 'macos-x86_64'}, 'kosmickrisp': {'macos-arm64'},
+        'monado': {'macos-arm64', 'macos-x86_64'}, 'kosmickrisp': {'macos-arm64', 'macos-x86_64', 'windows-x86_64'},
         'xrizer': {'macos-arm64', 'windows-x86_64'}, 'klepton': {'macos-arm64'},
-        'dxmt': {'macos-x86_64', 'windows-x86_64'}, 'wine': {'macos-x86_64'},
+        # macos-arm64 is winemetal.so's arm64 Unix half for CrossOver Preview's FEX runner.
+        'dxmt': {'macos-arm64', 'macos-x86_64', 'windows-x86_64'}, 'wine': {'macos-x86_64'},
         'macos-wine-xr': {'macos-arm64', 'windows-x86_64'},
         'threshold-wine-xr': {'macos-x86_64', 'windows-x86_64'},
     }[component]
