@@ -134,6 +134,25 @@ class ThresholdRun(unittest.TestCase):
             self.assertFalse(self.f.marker.exists(), f'host started for {argv}')
             self.assertIn('Checks passed', err)
 
+    def test_check_all_is_read_only_and_continues_after_profile_errors(self):
+        code, out, err = self.f.run('--check-all', '--json')
+        self.assertEqual(code, 0, err)
+        entry, = json.loads(out)
+        self.assertEqual(entry['problems'], [])
+        self.assertIn('dependency_resolution', entry)
+        self.assertNotIn('environment', entry)
+        (self.f.profiles / 'broken.json').write_text('{')
+        self.f.profile(id='missing', components={'host': str(self.f.dir / 'unavailable')})
+        code, out, err = self.f.run('--check-all', '--json')
+        self.assertEqual(code, 1, err)
+        problems = {entry['id']: entry['problems'] for entry in json.loads(out)}
+        self.assertTrue(problems['broken'])
+        self.assertTrue(problems['missing'])
+        self.assertFalse(problems['demo'])
+        self.assertFalse(self.f.marker.exists())
+        self.assertFalse(list((self.f.ws / 'runs').iterdir()))
+        self.assertEqual(self.f.run('--check-all', 'demo')[0], 2)
+
     def test_arguments_only_after_double_dash(self):
         code, out, _ = self.f.run('demo', '--dry-run', '--', '--dry-run', '+map', 'x')
         plan = json.loads(out)
@@ -217,6 +236,8 @@ class ThresholdRun(unittest.TestCase):
         record = ps.read_json(out_dir / 'run.json')
         self.assertEqual(record['launch_stack']['packages']['host'], older['packages']['host'])
         self.assertEqual(record['launch_stack']['app_package_overrides']['host']['reason'], 'previous working host')
+        self.assertEqual(record['dependency_resolution']['components']['host']['source'], 'app_override')
+        self.assertEqual(record['dependency_resolution']['components']['monado_client_manifest']['source'], 'shared_stack')
         host = Path(record['components']['host'])
         self.assertEqual(host, Path(older['native']['guest_components']['linux']['host']))
         self.assertEqual(ps.digest_file(host), ps.package_manifest(root, 'host', older['packages']['host'])['files']['bin/host']['sha256'])
@@ -349,15 +370,33 @@ class ManagedStack(unittest.TestCase):
                           'native': {'components': {'xrizer': str(self.managed)},
                                      'runtime_json': str(tr.MONADO / 'share/openxr/1/openxr_monado.json')},
                           'provenance': [{'component': 'xrizer', 'commit': 'a' * 40}]}
+        self.selection['framework_runner'] = str(self.f.dir / 'packaged/bin/threshold-run')
         self.stack.write_text(json.dumps(self.selection))
 
     def tearDown(self):
         self.f.close()
 
+    def test_shared_service_driver_replaces_only_the_legacy_workspace_requirement(self):
+        saved = json.loads((HERE.parent / 'profiles/alyx.json').read_text())
+        profile = {'shared_components': ['kk_icd'], 'monado': saved['monado']}
+        scope = {'workspace': self.f.ws, 'component.kk_icd': '/client-only.json'}
+        native = {'components': {'kk_icd': '/shared.json'}}
+        expected = tr.service_requirements(profile, scope, native)
+        self.assertEqual(expected['VK_DRIVER_FILES'], '/shared.json')
+        self.assertNotIn('XRT_MACOS_WSI_PASSTHROUGH', expected)
+        self.assertIn('XRT_MACOS_WSI_PASSTHROUGH', saved['monado']['mirror'])
+        # Retain explicit requirements in existing user profiles.
+        profile['monado']['requires']['XRT_MACOS_WSI_PASSTHROUGH'] = '0'
+        self.assertEqual(tr.service_requirements(profile, scope, native)['XRT_MACOS_WSI_PASSTHROUGH'], '0')
+        self.assertIn('/build/kk-integration/', tr.service_requirements(profile, scope, {})['VK_DRIVER_FILES'])
+        profile['monado']['requires']['VK_DRIVER_FILES'] = '/explicit.json'
+        self.assertEqual(tr.service_requirements(profile, scope, native)['VK_DRIVER_FILES'], '/explicit.json')
+
     def test_listing_and_dry_run_use_same_selected_component(self):
         code, out, err = self.f.run('--stack', str(self.stack), '--list', '--json')
         self.assertEqual(code, 0, err)
-        self.assertEqual(json.loads(out)[0]['components']['xrizer']['path'], str(self.managed.resolve()))
+        entry = json.loads(out)[0]
+        self.assertEqual(entry['components']['xrizer']['path'], str(self.managed.resolve()))
         code, out, err = self.f.run('demo', '--stack', str(self.stack), '--dry-run')
         self.assertEqual(code, 0, err)
         plan = json.loads(out)
@@ -365,6 +404,59 @@ class ManagedStack(unittest.TestCase):
         self.assertEqual(plan['components']['host'], str(self.f.host.resolve()))
         self.assertEqual(plan['launch_stack']['id'], 'test-stack')
         self.assertFalse(plan['problems'], plan['problems'])
+        resolution = plan['dependency_resolution']
+        self.assertEqual(entry['dependency_resolution'], resolution)
+        self.assertEqual(resolution['stack'], {'id': 'test-stack', 'path': str(self.stack.resolve())})
+        self.assertEqual(resolution['runner'], {'path': str((tr.RUNTIME / 'bin/threshold-run').resolve()),
+                                               'framework_runner': self.selection['framework_runner']})
+        self.assertEqual(resolution['components'], {
+            'host': {'path': str(self.f.host.resolve()), 'source': 'profile'},
+            'xrizer': {'path': str(self.managed.resolve()), 'source': 'shared_stack'},
+        })
+
+    def test_component_set_and_cli_overrides_report_final_source(self):
+        self.f.profile(components={'host': str(self.f.host), 'xrizer': str(self.old)},
+                       component_sets={'developer': {'xrizer': str(self.old)}})
+        flags = ('demo', '--stack', str(self.stack), '--dry-run', '--components', 'developer')
+        code, out, err = self.f.run(*flags)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(json.loads(out)['dependency_resolution']['components']['xrizer'],
+                         {'path': str(self.old.resolve()), 'source': 'component_set'})
+        code, out, err = self.f.run(*flags, '--component', f'xrizer={self.managed}')
+        self.assertEqual(code, 0, err)
+        self.assertEqual(json.loads(out)['dependency_resolution']['components']['xrizer'],
+                         {'path': str(self.managed.resolve()), 'source': 'cli_override'})
+
+    def test_package_provenance_reports_only_selected_component_paths(self):
+        root = self.f.dir / 'package-store'
+        xrizer = root / 'packages/xrizer/immutable-id/payload/lib/libxrizer.dylib'
+        xrizer.parent.mkdir(parents=True)
+        xrizer.touch()
+        self.selection.update(package_store=str(root), packages={'xrizer': {'id': 'immutable-id'}},
+                              app_package_overrides={'xrizer': {'reason': 'private note'}},
+                              local_build_overrides={'alyxHost': str(self.f.host)})
+        self.selection['native']['components']['xrizer'] = str(xrizer)
+        self.selection['native']['guest_components'] = {'linux': {'host': str(self.f.host)}}
+        with mock.patch.object(tr, 'effective_stack', return_value=self.selection), \
+                mock.patch.dict(os.environ, {'TEST_PRIVATE_VAR': 'private env value'}):
+            entry = tr.describe_profile(tr.load_profile('demo'), self.selection)
+        resolution = entry['dependency_resolution']
+        self.assertEqual(resolution['components'], {
+            'host': {'path': str(self.f.host.resolve()), 'source': 'local_build'},
+            'xrizer': {'path': str(xrizer.resolve()), 'source': 'app_override'},
+        })
+        self.assertNotIn('private note', json.dumps(resolution))
+        self.assertNotIn('private env value', json.dumps(resolution))
+
+    def test_shared_component_defaults_and_selected_scope_in_listing(self):
+        self.f.profile(components={'host': '${monado.runtime_json}'}, shared_components=['xrizer'])
+        profile = tr.load_profile('demo')
+        resolution = tr.describe_profile(profile, None)['dependency_resolution']
+        self.assertIsNone(resolution['stack'])
+        self.assertEqual(resolution['components']['xrizer']['source'], 'default')
+        resolution = tr.describe_profile(profile, self.selection)['dependency_resolution']
+        self.assertEqual(resolution['components']['host']['path'],
+                         str(Path(self.selection['native']['runtime_json']).resolve()))
 
     def test_mismatched_service_blocks_launch_without_starting_host(self):
         self.selection['monado_build_tag'] = 'v25.1.0-2-g1234567'
@@ -402,6 +494,8 @@ class ManagedStack(unittest.TestCase):
         self.assertEqual(code, 0, err)
         report = json.loads((output / 'run.json').read_text())
         self.assertEqual(report['environment']['XR_RUNTIME_JSON'], str(manifest))
+        self.assertEqual(report['dependency_resolution']['components']['xrizer'],
+                         {'path': str(self.managed.resolve()), 'source': 'shared_stack'})
         self.assertEqual(report['monado_service']['runtime'], str(library.resolve()))
         self.assertEqual(report['monado_service']['runtime_sha256'], tr.sha256(library))
 

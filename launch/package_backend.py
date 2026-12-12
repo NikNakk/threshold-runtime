@@ -16,6 +16,7 @@ def backend_script():
     explicit = os.environ.get('THRESHOLD_PACKAGE_MANAGER')
     candidates = ([Path(explicit).expanduser()] if explicit else [
         Path.home() / 'Library/Application Support/Threshold XR/Tools/PackageManager/threshold_packages.py',
+        Path.home() / 'Code/Threshold XR/Sources/ThresholdCore/Resources/PackageManager/threshold_packages.py',
         Path.home() / 'Threshold XR/Sources/ThresholdCore/Resources/PackageManager/threshold_packages.py',
     ])
     for path in candidates:

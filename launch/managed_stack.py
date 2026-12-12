@@ -50,8 +50,39 @@ def native_selection(stack, guest=None):
     return components, native
 
 
-def resolve_components(profile, managed, *, selected=False, component_set=None, overrides=None):
+def managed_component_sources(stack, guest, components):
+    """Attribute effective paths using the package and live-build selection metadata."""
+    if not stack:
+        return {}
+    root = stack.get('package_store')
+    packages = stack.get('packages', {})
+    app_payloads = [
+        Path(root) / 'packages' / name / packages[name]['id'] / 'payload'
+        for name in stack.get('app_package_overrides', {}) if root and name in packages
+    ]
+    local_builds = stack.get('local_build_overrides', {})
+    local_slots = {'host': 'questHost' if guest == 'android' else 'alyxHost',
+                   'kk_icd': 'kosmickrisp', 'xrizer': 'xrizer', 'zink': 'zink',
+                   'openxr_loader': 'openXRLoader', 'vulkan_loader': 'vulkanLoader'}
+    local_paths = {slot: local_builds[key] for slot, key in local_slots.items() if key in local_builds}
+    if 'monado' in local_builds:
+        local_paths['monado_client_manifest'] = str(
+            Path(local_builds['monado']) / 'share/openxr/1/openxr_monado.json')
+    sources = {}
+    for name, path in components.items():
+        if local_paths.get(name) == path:
+            sources[name] = 'local_build'
+        elif any(Path(path).is_relative_to(payload) for payload in app_payloads):
+            sources[name] = 'app_override'
+        else:
+            sources[name] = 'shared_stack'
+    return sources
+
+
+def resolve_components(profile, stack, managed, *, component_set=None, overrides=None):
     raw = dict(profile['components'])
+    sources = dict.fromkeys(raw, 'profile')
+    managed_sources = managed_component_sources(stack, profile['guest'], managed)
     requested = profile.get('shared_components', [])
     if not isinstance(requested, list) or any(not isinstance(name, str) for name in requested):
         raise ValueError('shared_components must list component names')
@@ -60,17 +91,23 @@ def resolve_components(profile, managed, *, selected=False, component_set=None, 
     for name in requested:
         if name in managed:
             raw[name] = managed[name]
-        elif not selected and name in fallback:
+            sources[name] = managed_sources[name]
+        elif not stack and name in fallback:
             raw[name] = fallback[name]
+            sources[name] = 'default'
         else:
             raise ValueError(f'Selected shared stack does not provide {profile["guest"]}.{name}')
     if 'shared_components' not in profile:
-        raw.update({name: path for name, path in managed.items() if name in raw})
+        for name in raw.keys() & managed.keys():
+            raw[name] = managed[name]
+            sources[name] = managed_sources[name]
     # Explicit developer selections outrank shared defaults and app package pins.
     if component_set:
         sets = profile.get('component_sets', {})
         if component_set not in sets:
             raise ValueError(f'{profile["id"]} has no component set {component_set!r}')
         raw.update(sets[component_set])
+        sources.update(dict.fromkeys(sets[component_set], 'component_set'))
     raw.update(overrides or {})
-    return raw
+    sources.update(dict.fromkeys(overrides or {}, 'cli_override'))
+    return raw, sources

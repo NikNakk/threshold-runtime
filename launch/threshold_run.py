@@ -218,6 +218,18 @@ def monado_services():
     return found
 
 
+def service_requirements(profile, scope, native):
+    """Match the service to its shared driver, independent of client-only overrides."""
+    required = dict(profile.get('monado', {}).get('requires', {}))
+    # Older saved profiles predate shared service inputs. Only substitute the
+    # original workspace default. Keep custom paths and unmanaged setups intact.
+    legacy = '${workspace}/build/kk-integration/src/kosmickrisp/vulkan/kosmickrisp_mesa_devenv_icd.aarch64.json'
+    if (required.get('VK_DRIVER_FILES') == legacy and 'kk_icd' in profile.get('shared_components', [])
+            and native.get('components', {}).get('kk_icd')):
+        required['VK_DRIVER_FILES'] = native['components']['kk_icd']
+    return expand(required, scope)
+
+
 def check_installed_monado(profile, problems, facts):
     prefix = MONADO
     try:
@@ -403,31 +415,53 @@ GUESTS = {'linux': LinuxGuest, 'android': AndroidGuest}
 _AUTO_STACK = object()
 
 
-def build_plan(profile, out, params, component_set, component_overrides, extra_env, extra_args, base_env,
-               record_session=True, selected_stack=_AUTO_STACK):
-    guest = GUESTS[profile['guest']]
+def guest_dependencies(profile, out, base_env, selected_stack, component_set=None,
+                       component_overrides=None):
     try:
         selected = (load_stack(environment=base_env, profile=profile['id']) if selected_stack is _AUTO_STACK
                     else effective_stack(selected_stack, profile['id']))
         managed, native = native_selection(selected, profile['guest'])
+        raw, sources = resolve_components(profile, selected, managed, component_set=component_set,
+                                          overrides=component_overrides)
     except ValueError as error:
         raise ProfileError(str(error)) from error
-    problems, facts = [], {}
-    scope = {'workspace': workspace(), 'runtime': RUNTIME, 'home': HOME, 'run': out, 'env': base_env,
+    scope = {'workspace': workspace(), 'runtime': RUNTIME, 'home': HOME, 'env': base_env,
              'monado.ipc_dir': monado_ipc_dir(base_env),
              'monado.runtime_json': MONADO / 'share/openxr/1/openxr_monado.json',
              'vulkan.loader': Path('/opt/homebrew/lib/libvulkan.1.dylib').resolve()}
-    # Components: the profile's, an alternative set, then explicit overrides.
-    try:
-        raw = resolve_components(profile, managed, selected=bool(selected), component_set=component_set,
-                                 overrides=component_overrides)
-    except ValueError as error:
-        raise ProfileError(str(error)) from error
+    if out is not None:
+        scope['run'] = out
     if native:
         scope['monado.runtime_json'] = native['runtime_json']
         if managed.get('vulkan_loader'):
             scope['vulkan.loader'] = managed['vulkan_loader']
-    components = {k: Path(expand(v, scope)).expanduser().resolve() for k, v in raw.items()}
+    components, errors, paths = {}, {}, {}
+    for name, value in raw.items():
+        try:
+            path = Path(expand(value, scope)).expanduser().resolve()
+            components[name] = path
+            paths[name] = {'path': str(path), 'source': sources[name]}
+        except ProfileError as error:
+            errors[name] = {'path': value, 'exists': False, 'error': str(error)}
+            paths[name] = {'path': None, 'source': sources[name], 'error': str(error)}
+    runner = RUNTIME / 'bin/threshold-run'
+    resolution = {
+        'stack': {'id': selected['id'], 'path': selected.get('_path')} if selected else None,
+        'runner': {'path': str(runner.resolve()) if runner.is_file() else str(Path(__file__).resolve()),
+                   'framework_runner': selected.get('framework_runner') if selected else None},
+        'components': paths,
+    }
+    return selected, native, scope, components, errors, resolution
+
+
+def build_plan(profile, out, params, component_set, component_overrides, extra_env, extra_args, base_env,
+               record_session=True, selected_stack=_AUTO_STACK):
+    guest = GUESTS[profile['guest']]
+    selected, native, scope, components, errors, resolution = guest_dependencies(
+        profile, out, base_env, selected_stack, component_set, component_overrides)
+    if errors:
+        raise ProfileError(next(iter(errors.values()))['error'])
+    problems, facts = [], {}
     scope.update({f'component.{k}': v for k, v in components.items()})
     # Parameters: defaults, then --set values.
     values = {}
@@ -442,7 +476,7 @@ def build_plan(profile, out, params, component_set, component_overrides, extra_e
         values[name] = parse_parameter(specs[name], raw_value)
     scope.update({f'param.{k}': v for k, v in values.items() if v is not None})
     # Discover the installed client before expanding guest paths or environment.
-    profile['_monado_requires'] = expand(profile.get('monado', {}).get('requires', {}), scope)
+    profile['_monado_requires'] = service_requirements(profile, scope, native)
     check_installed_monado(profile, problems, facts)
     if not native and facts.get('runtime_json'):
         scope['monado.runtime_json'] = facts['runtime_json']
@@ -531,6 +565,7 @@ def build_plan(profile, out, params, component_set, component_overrides, extra_e
         'profile': profile['id'], 'profile_path': profile['_path'], 'title': profile['title'], 'guest': profile['guest'],
         'output': str(out), 'components': {k: str(v) for k, v in components.items()}, 'component_set': component_set,
         'launch_stack': ({k: v for k, v in selected.items() if k not in ('native', 'steam_play')} if selected else None),
+        'dependency_resolution': resolution,
         'parameters': values, 'monado_service': {
             **{k: facts.get(k) for k in ('service_tag', 'runtime', 'service_executable', 'service_sha256')},
             'configured_environment': facts.get('service_env', {})},
@@ -691,26 +726,34 @@ def run(plan, guest_name, timeout, status, quiet=False):
 
 
 def describe_profile(profile, selected_stack=_AUTO_STACK):
-    scope_env = dict(os.environ)
-    try:
-        selected = (load_stack(environment=scope_env, profile=profile['id']) if selected_stack is _AUTO_STACK
-                    else effective_stack(selected_stack, profile['id']))
-        managed, _ = native_selection(selected, profile['guest'])
-        raw_components = resolve_components(profile, managed, selected=bool(selected))
-    except ValueError as error:
-        raise ProfileError(str(error)) from error
-    entry = {'id': profile['id'], 'title': profile['title'], 'subtitle': profile.get('subtitle'),
-             'guest': profile['guest'], 'openxr_application_name': profile.get('openxr_application_name'),
-             'system_image': profile.get('system_image'), 'path': profile['_path'],
-             'component_sets': sorted(profile.get('component_sets', {})), 'components': {}}
-    scope = {'workspace': workspace(), 'runtime': RUNTIME, 'home': HOME, 'env': scope_env}
-    for name, raw in raw_components.items():
+    _, _, _, components, errors, resolution = guest_dependencies(profile, None, dict(os.environ), selected_stack)
+    return {'id': profile['id'], 'title': profile['title'], 'subtitle': profile.get('subtitle'),
+            'guest': profile['guest'], 'openxr_application_name': profile.get('openxr_application_name'),
+            'system_image': profile.get('system_image'), 'path': profile['_path'],
+            'component_sets': sorted(profile.get('component_sets', {})),
+            'components': {**{name: {'path': str(path), 'exists': path.exists()}
+                              for name, path in components.items()}, **errors},
+            'dependency_resolution': resolution}
+
+
+def check_profiles(selection):
+    """Plan every default launch without starting hosts or creating run folders."""
+    results = []
+    stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
+    for path in sorted(profiles_dir().glob('*.json')):
+        entry = {'id': path.stem}
         try:
-            path = Path(expand(raw, scope)).expanduser().resolve()
-            entry['components'][name] = {'path': str(path), 'exists': path.exists()}
-        except ProfileError as error:
-            entry['components'][name] = {'path': raw, 'exists': False, 'error': str(error)}
-    return entry
+            profile = load_profile(str(path))
+            entry['id'] = profile['id']
+            out = (workspace() / 'runs' / f'{profile["id"]}-{stamp}').resolve()
+            plan = build_plan(profile, out, {}, None, {}, {}, [], dict(os.environ), selected_stack=selection)
+            entry.update(dependency_resolution=plan['dependency_resolution'], problems=plan['problems'])
+        except (ProfileError, ValueError, OSError, KeyError) as error:
+            entry['problems'] = [str(error)]
+        results.append(entry)
+    if not results:
+        raise ProfileError(f'no profiles in {profiles_dir()}')
+    return results
 
 
 def main(argv=None):
@@ -725,7 +768,8 @@ def main_with_cleanup(argv, cleanup):
     parser.add_argument('profile', nargs='?', help='profile id (profiles/<id>.json) or a .json path')
     parser.add_argument('--stack', type=Path, help='Threshold XR launch-stack JSON (also THRESHOLD_LAUNCH_STACK)')
     parser.add_argument('--list', action='store_true', help='list profiles')
-    parser.add_argument('--json', action='store_true', help='with --list or --dry-run: JSON output')
+    parser.add_argument('--check-all', action='store_true', help='check every default profile without launching')
+    parser.add_argument('--json', action='store_true', help='JSON output for listing, checks or dry runs')
     parser.add_argument('--output', type=Path, help='new run folder (default <workspace>/runs/<id>-<UTC time>)')
     parser.add_argument('--timeout', type=int, default=0, help='seconds before the app is stopped; 0 for no limit')
     parser.add_argument('--set', action='append', default=[], metavar='NAME=VALUE',
@@ -748,6 +792,18 @@ def main_with_cleanup(argv, cleanup):
         selection = load_stack()
         if selection and selection.get('package_store'):
             cleanup.enter_context(store_lock(selection['package_store'], usage=True))
+        if a.check_all:
+            if (a.list or a.profile or a.set or a.components or a.component or a.env or extra or a.output
+                    or a.status_file or a.timeout or a.no_record or a.dry_run):
+                parser.error('--check-all accepts only --stack and --json')
+            entries = check_profiles(selection)
+            if a.json:
+                print(json.dumps(entries, indent=2))
+            else:
+                for entry in entries:
+                    detail = '; '.join(entry['problems']) or 'checks passed'
+                    print(f"{entry['id']}: {detail}")
+            return 1 if any(entry['problems'] for entry in entries) else 0
         if a.list:
             entries = [describe_profile(p, selection) for p in list_profiles()]
             if a.json:
@@ -783,12 +839,14 @@ def main_with_cleanup(argv, cleanup):
     except (ProfileError, ValueError) as error:
         print(f'threshold-run: {error}', file=sys.stderr)
         return 2
-    status = Status(a.status_file)
     if a.dry_run:
         print(json.dumps(plan, indent=2))
         print('\n'.join(['Problems:'] + ['  ' + p for p in plan['problems']]) if plan['problems'] else 'Checks passed.',
               file=sys.stderr)
         return 0
+    status = Status(a.status_file)
+    if status.file:
+        cleanup.callback(status.file.close)
     if plan['problems']:
         for problem in plan['problems']:
             print(f'threshold-run: {problem}', file=sys.stderr)
