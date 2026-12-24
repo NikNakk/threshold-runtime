@@ -1,0 +1,160 @@
+{
+  "schema": "threshold-runtime/system-libraries-1",
+  "packages": [
+    {
+      "name": "libatomic1",
+      "version": "14.2.0-19",
+      "url": "https://deb.debian.org/debian/pool/main/g/gcc-14/libatomic1_14.2.0-19_arm64.deb",
+      "sha256": "7ccff90234484bf21ae5ecb79d25b6a84b2f4038f65dd139085b2e3a937cd8dc"
+    },
+    {
+      "name": "libblkid1",
+      "version": "2.41.5-0+deb13u1",
+      "url": "https://deb.debian.org/debian/pool/main/u/util-linux/libblkid1_2.41.5-0+deb13u1_arm64.deb",
+      "sha256": "d7d122b4c7a0a8ae6135a1687c9c4ce80a88f9e498c01998f634dd32caab9016"
+    },
+    {
+      "name": "libbrotli1",
+      "version": "1.1.0-2+b7",
+      "url": "https://deb.debian.org/debian/pool/main/b/brotli/libbrotli1_1.1.0-2+b7_arm64.deb",
+      "sha256": "10270398c4842e71c72b4081fa1761728b3225d6c8dce7c58d5baafe58a5e18f"
+    },
+    {
+      "name": "libbz2-1.0",
+      "version": "1.0.8-6",
+      "url": "https://deb.debian.org/debian/pool/main/b/bzip2/libbz2-1.0_1.0.8-6_arm64.deb",
+      "sha256": "3537fe4fc577a60c8a9568873cd577db7ebc135eb8bb1825f18caf8972d9d2f2"
+    },
+    {
+      "name": "libexpat1",
+      "version": "2.8.3-1~deb13u1",
+      "url": "https://deb.debian.org/debian/pool/main/e/expat/libexpat1_2.8.3-1~deb13u1_arm64.deb",
+      "sha256": "c3248c4beb721c8290e6e34527ae56b1fc965aa6a14982ca602df4458ef0854e"
+    },
+    {
+      "name": "libffi8",
+      "version": "3.4.8-2",
+      "url": "https://deb.debian.org/debian/pool/main/libf/libffi/libffi8_3.4.8-2_arm64.deb",
+      "sha256": "d84a783b818f2386627604e64b793eb4ac5bb9ea1ba321a194a1c9c82fe09a01"
+    },
+    {
+      "name": "libfribidi0",
+      "version": "1.0.16-1",
+      "url": "https://deb.debian.org/debian/pool/main/f/fribidi/libfribidi0_1.0.16-1_arm64.deb",
+      "sha256": "5f5bfdf6ef126b0a38f8ebb8751cbbb845fe2cd4e1dd5258d241be243e09897f"
+    },
+    {
+      "name": "libgcc-s1",
+      "version": "14.2.0-19",
+      "url": "https://deb.debian.org/debian/pool/main/g/gcc-14/libgcc-s1_14.2.0-19_arm64.deb",
+      "sha256": "1108bc87879833d6d9a145f22a4a15cddb34e065b4b5f4b97bee586adbac2851"
+    },
+    {
+      "name": "libglib2.0-0t64",
+      "version": "2.84.4-3~deb13u5",
+      "url": "https://deb.debian.org/debian/pool/main/g/glib2.0/libglib2.0-0t64_2.84.4-3~deb13u5_arm64.deb",
+      "sha256": "d446f0ea85fb9dc411219ce861e59e5eabe1981c796918771a7d2aa97cc72481"
+    },
+    {
+      "name": "libicu67",
+      "version": "67.1-7",
+      "url": "https://deb.debian.org/debian/pool/main/i/icu/libicu67_67.1-7_arm64.deb",
+      "sha256": "776303db230b275d8a17dfe8f0012bf61093dfc910f0d51f175be36707686efe"
+    },
+    {
+      "name": "libmount1",
+      "version": "2.41.5-0+deb13u1",
+      "url": "https://deb.debian.org/debian/pool/main/u/util-linux/libmount1_2.41.5-0+deb13u1_arm64.deb",
+      "sha256": "14e2d555459f3c0b1442bb49dd2d266ea202a003198c86f65508a1dbfaa18732"
+    },
+    {
+      "name": "libogg0",
+      "version": "1.3.5-3+b2",
+      "url": "https://deb.debian.org/debian/pool/main/libo/libogg/libogg0_1.3.5-3+b2_arm64.deb",
+      "sha256": "d59a83ab352bf0c16ce9513fdf264f87214813ca8c628c652801ef476ece8286"
+    },
+    {
+      "name": "libpcre2-8-0",
+      "version": "10.46-1~deb13u2",
+      "url": "https://deb.debian.org/debian/pool/main/p/pcre2/libpcre2-8-0_10.46-1~deb13u2_arm64.deb",
+      "sha256": "e7d2c997dac145c16457be0fed3d084c98cd030bec7633eec7e5bde6dbb97712"
+    },
+    {
+      "name": "libpng16-16t64",
+      "version": "1.6.48-1+deb13u5",
+      "url": "https://deb.debian.org/debian/pool/main/libp/libpng1.6/libpng16-16t64_1.6.48-1+deb13u5_arm64.deb",
+      "sha256": "11096ad43504ca24e8044bcc89e922d932a2812ff25568613b28d22235190ba5"
+    },
+    {
+      "name": "libselinux1",
+      "version": "3.8.1-1",
+      "url": "https://deb.debian.org/debian/pool/main/libs/libselinux/libselinux1_3.8.1-1_arm64.deb",
+      "sha256": "fc13da4c7783b8f4361d92ef1045931f298d1b0ac78ed1a85c2232615f49fc6f"
+    },
+    {
+      "name": "libssl3t64",
+      "version": "3.5.7-1~deb13u2",
+      "url": "https://deb.debian.org/debian/pool/main/o/openssl/libssl3t64_3.5.7-1~deb13u2_arm64.deb",
+      "sha256": "ec131326aa9fa9ec934eca386bc7991f328fe383eaefd3e43bd8901a9199c5ae"
+    },
+    {
+      "name": "libstdc++6",
+      "version": "14.2.0-19",
+      "url": "https://deb.debian.org/debian/pool/main/g/gcc-14/libstdc++6_14.2.0-19_arm64.deb",
+      "sha256": "6669b0c52a2e7c6af9adfdabce3ff6e286065cdfbc7b85280862b5f799daebee"
+    },
+    {
+      "name": "libuuid1",
+      "version": "2.41.5-0+deb13u1",
+      "url": "https://deb.debian.org/debian/pool/main/u/util-linux/libuuid1_2.41.5-0+deb13u1_arm64.deb",
+      "sha256": "448ad6b190184dbff24508ef2eda88bd737a5ffc0f9750eb779fcf9885292bea"
+    },
+    {
+      "name": "libzstd1",
+      "version": "1.5.7+dfsg-1",
+      "url": "https://deb.debian.org/debian/pool/main/libz/libzstd/libzstd1_1.5.7+dfsg-1_arm64.deb",
+      "sha256": "924540bd59fdbfa77a0604360efdaca54411a43daf11c7e002a3c64791b67448"
+    },
+    {
+      "name": "zlib1g",
+      "version": "1:1.3.dfsg+really1.3.1-1+b1",
+      "url": "https://deb.debian.org/debian/pool/main/z/zlib/zlib1g_1.3.dfsg+really1.3.1-1+b1_arm64.deb",
+      "sha256": "209aa5cf671e97b9eb0410844fa6df4cae2e75b0c72e7802ab6c8ece13e6ddef"
+    }
+  ],
+  "libraries": {
+    "libatomic.so.1.2.0": "6465c95aef505776652e9caf582d54c67b8e6314ae5a26973bd188b8f5d56c8e",
+    "libblkid.so.1.1.0": "d7c45dbfe33b6d0067a9a1fa7f73f4401bb662bc9efdb31ca8ce52f0ace33741",
+    "libbrotlicommon.so.1.1.0": "077a32bb1d3d9b50d74d03aec2758c6ef94a422f28baab5fa6f3c04f1a0bc69e",
+    "libbrotlidec.so.1.1.0": "3ac5116be503e51a11954f9b4dff0932319368501eb26be8ff06f0618eac624e",
+    "libbrotlienc.so.1.1.0": "fc9dbb9aafcfd962630d8516686178fc10cee5b48c769836c7723fa82d21159a",
+    "libbz2.so.1.0.4": "810fa9b02adc39be4a7542bde79f1da0575e9bbdf8fc3c27deeb1ee97f59fe46",
+    "libcrypto.so.3": "ad2d83bfb64c15110615fbee4161ee2cbe890abe0c924c459f63f89d4085940d",
+    "libexpat.so.1.12.3": "fce86854472200d93318ae3fa39333025381e769cd1980810f804e49529fed48",
+    "libexpatw.so.1.12.3": "fd0b53eaa1ca1da36e55531128a67586366885b30c68eaf8c26ef7e8afd23099",
+    "libffi.so.8.1.4": "f0527ef7efeaf85fc2f5855d68fddb63bf7b3b90f1228c6b49fb6020b0dca490",
+    "libfribidi.so.0.4.0": "9cfcdfa3bc7b3805923034a61d7e36b914251b2eb8e50bc6cd9621c10215a720",
+    "libgcc_s.so.1": "9a146967dc38c3820c5dc21c3209812655f66b6551264072b187bd0e787947e0",
+    "libgio-2.0.so.0.8400.4": "9d86f5b4be765956f050fc52a948c2c3fd47064a495f6bcdd44738c726bc6a77",
+    "libglib-2.0.so.0.8400.4": "a8458849feaa22469c20baf36917c3538bf75d52da710097b5829b6d4a95a6d1",
+    "libgmodule-2.0.so.0.8400.4": "81469dcde80a41b2277563912d428ecbdd006694aa60d6d801d4b233a117cd08",
+    "libgobject-2.0.so.0.8400.4": "1e0f94a31513dc217b17aa995af65d19f938ef023648c8f22ccacb3f7d4def2f",
+    "libgthread-2.0.so.0.8400.4": "da67e2922f5fae3188ee0c8522c130ff45942b928ab1a30b6cb3311a61698511",
+    "libicudata.so.67.1": "b03777a3f948c6037e2a128fd7dcef6b4e84acd8f438038f75ead2950e6e10d5",
+    "libicui18n.so.67.1": "b7bd63ad62c08fb74c611895fbfd0d249cd0602fb4da44af0d1ee2a3f26c9d89",
+    "libicuio.so.67.1": "44c83ea574421685f3d99914496d5d13d2d341ce0b3f963e2bb241f4d55bff2c",
+    "libicutest.so.67.1": "723b29d749c78e118332b6b746061cf2b21583056c3ea6ae9601617d256078a8",
+    "libicutu.so.67.1": "c506eef06de6b020456fe496dd3a0d089276be8b36732e21e2d151bcf0c84fd9",
+    "libicuuc.so.67.1": "46307ab80ca35e65f9d0cedc7b2a72eaa38d307f378410dff667e2c226d08d29",
+    "libmount.so.1.1.0": "8ae95c5bf1823240c271243dc8f69a7a6f5788bf478e1953b1bc8297acee3538",
+    "libogg.so.0.8.5": "faac9822d3667bbf735633005142ab314a62a00c1bc6c33acb97bc0cc5c17c23",
+    "libpcre2-8.so.0.14.0": "97b4e0f33829849a806c2d322f2febcd06c0cd5b22bff8c9422bf238ec265f75",
+    "libpng16.so.16.48.0": "7113982f81eef42c185f09262d20cd7024da0919df0b092f7918768bad7d6e1e",
+    "libselinux.so.1": "18a3d9b827b34c87c51cd5954868a8bf9aa206717b414987074b5fb11f74e952",
+    "libssl.so.3": "784b3c655dcb6780989c58fc94fc855847d8c809ddf91d000a5e898979da7f18",
+    "libstdc++.so.6.0.33": "fff1f0050a33ddf29c44634c7639ac16e2573a61e3daab4fcc4c007b432ccf19",
+    "libuuid.so.1.3.0": "0d9006452200e01835c6bb4d33bc93da4704410050e87f42475c9b24bcab555c",
+    "libz.so.1.3.1": "6fe00acadf8119ff245855e5dcc7f26c6c0ffaf4bfa2baa88feab58f23727d65",
+    "libzstd.so.1.5.7": "1279c4edfbfb08878b5b7fb40d392c1bdc9b30100d9b7a019d4aefaf10d2046c"
+  }
+}

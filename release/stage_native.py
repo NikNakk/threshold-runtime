@@ -16,10 +16,14 @@ def stage(prefix, android_host, linux_host):
              'bin/threshold-run': ROOT / 'bin/threshold-run',
              'android/prepare-sourcevr.py': ROOT / 'android/prepare-sourcevr.py',
              'android/sourcevr-0.1.28.json': ROOT / 'android/sourcevr-0.1.28.json'}
-    for name in ('threshold_run.py', 'managed_stack.py', 'package_backend.py', 'run_report.py', 'default_components.json'):
+    for name in ('threshold_run.py', 'managed_stack.py', 'package_backend.py', 'run_report.py',
+                 'steam_install.py', 'default_components.json'):
         files['launch/' + name] = ROOT / 'launch' / name
     for name in ('quest_import.py', 'quest_pin.py', 'quest_storage.py', 'apk_inspection.py'):
         files['android/tools/' + name] = ROOT / 'android/tools' / name
+    for name in ('steam.json', 'system-libraries.json', 'vr_fidelity_levels_override.csv', 'fetch_system_libraries.py',
+                 'steam-tool/compatibilitytool.vdf', 'steam-tool/toolmanifest.vdf', 'steam-tool/run'):
+        files['linux/alyx/' + name] = ROOT / 'linux/alyx' / name
     for name, source in files.items():
         target = prefix / name
         if target.exists():

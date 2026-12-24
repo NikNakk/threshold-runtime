@@ -43,6 +43,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from managed_stack import load_stack, native_selection, resolve_components
 from package_backend import store_lock, effective_stack
+import steam_install
 
 RUNTIME = Path(__file__).resolve().parents[1]
 HOME = Path.home()
@@ -196,7 +197,8 @@ def embedded_tag(path):
 
 
 def running(name):
-    return subprocess.run(['/usr/bin/pgrep', '-x', name], capture_output=True).returncode == 0
+    # -a: pgrep leaves out its own ancestors otherwise, and Steam is one when its Play button starts us.
+    return subprocess.run(['/usr/bin/pgrep', '-a', '-x', name], capture_output=True).returncode == 0
 
 
 def monado_ipc_dir(env):
@@ -318,6 +320,9 @@ class LinuxGuest:
     @staticmethod
     def check(section, components, problems):
         root, libs = Path(section['root']), Path(section['libs'])
+        if 'steam' in section:
+            steam_install.check(section['steam'], section['_title'], root, components['host'], section['system_libs'], problems)
+            return
         if not (root / 'clone-manifest.json').is_file():
             problems.append(f'game root is not an isolated clone: {root} (no clone-manifest.json)')
         if not (libs / 'libraries.json').is_file():
@@ -343,6 +348,8 @@ class LinuxGuest:
         ET.SubElement(fonts, 'dir').text = '/System/Library/Fonts'
         ET.SubElement(fonts, 'cachedir').text = str(out / 'cache/fontconfig')
         ET.ElementTree(fonts).write(out / 'config/fonts.conf', encoding='utf-8', xml_declaration=True)
+        if plan.get('steam_install'):
+            steam_install.prepare(plan['steam_install'], out)
 
 
 class AndroidGuest:
@@ -415,6 +422,19 @@ GUESTS = {'linux': LinuxGuest, 'android': AndroidGuest}
 _AUTO_STACK = object()
 
 
+def client_vulkan_loader(runtime_json, selected):
+    """The Vulkan loader the OpenXR client library links, which sits beside it.
+
+    The game, xrizer and Monado's client share one process, so they must share one loader. A local
+    Monado build brings its own copy, and xrizer refuses to run beside a second one."""
+    try:
+        library = json.loads(Path(runtime_json).read_text())['runtime']['library_path']
+        beside = (Path(runtime_json).parent / library).resolve().parent / 'libvulkan.1.dylib'
+    except (OSError, ValueError, KeyError, TypeError):
+        return selected
+    return beside if beside.is_file() else selected
+
+
 def guest_dependencies(profile, out, base_env, selected_stack, component_set=None,
                        component_overrides=None):
     try:
@@ -435,6 +455,8 @@ def guest_dependencies(profile, out, base_env, selected_stack, component_set=Non
         scope['monado.runtime_json'] = native['runtime_json']
         if managed.get('vulkan_loader'):
             scope['vulkan.loader'] = managed['vulkan_loader']
+        if profile['guest'] == 'linux':
+            scope['vulkan.loader'] = client_vulkan_loader(native['runtime_json'], scope['vulkan.loader'])
     components, errors, paths = {}, {}, {}
     for name, value in raw.items():
         try:
@@ -455,8 +477,15 @@ def guest_dependencies(profile, out, base_env, selected_stack, component_set=Non
 
 
 def build_plan(profile, out, params, component_set, component_overrides, extra_env, extra_args, base_env,
-               record_session=True, selected_stack=_AUTO_STACK):
+               record_session=True, selected_stack=_AUTO_STACK, steam_root=None):
     guest = GUESTS[profile['guest']]
+    steam = None
+    if steam_root:
+        steam = steam_install.load_game(RUNTIME, profile['id']) if profile['guest'] == 'linux' else None
+        if not steam:
+            raise ProfileError(f'{profile["id"]} cannot run from a Steam install')
+        profile['linux'] = {**profile['linux'], 'root': str(Path(steam_root).expanduser().resolve()),
+                            'libs': str(out / 'state/guest-libs')}
     selected, native, scope, components, errors, resolution = guest_dependencies(
         profile, out, base_env, selected_stack, component_set, component_overrides)
     if errors:
@@ -487,6 +516,9 @@ def build_plan(profile, out, params, component_set, component_overrides, extra_e
         scope['memory_mb'] = 0
     section = guest.scope(profile, scope)
     section['_run'] = str(out)
+    if steam:
+        section.update(steam=steam, _title=profile['title'],
+                       system_libs=str(steam_install.system_library_dir(HOME, profile['id'])))
     for name, path in components.items():
         if not path.exists():
             problems.append(f'{name} not found: {path}')
@@ -571,6 +603,9 @@ def build_plan(profile, out, params, component_set, component_overrides, extra_e
             'configured_environment': facts.get('service_env', {})},
         'environment': env, 'command': command, 'cwd': cwd, 'record_session': bool(record),
         'restore_files': [str(p) for p in expand(profile.get('restore_files', []), scope)],
+        'run_files': {str(Path(section['root']) / k): str(Path(steam['_dir']) / v)
+                      for k, v in (steam['run_files'] if steam else {}).items()},
+        'steam_install': {k: section[k] for k in ('root', 'system_libs', 'steam')} if steam else None,
         'directories': [str(p) for p in expand(profile.get('directories', []), scope)],
         'after_run': expand(profile.get('after_run'), scope) if profile.get('after_run') else None,
         'file_limit': profile.get('file_limit'), 'problems': problems,
@@ -640,6 +675,13 @@ def run(plan, guest_name, timeout, status, quiet=False):
             saved[path] = p.read_bytes()
             (out / 'restore').mkdir(exist_ok=True)
             (out / 'restore' / p.name).write_bytes(saved[path])
+    for path, source in plan['run_files'].items():  # ours for this run; the player's own comes back after it
+        p = Path(path)
+        saved[path] = p.read_bytes() if p.is_file() else None
+        if saved[path] is not None:
+            (out / 'restore').mkdir(exist_ok=True)
+            (out / 'restore' / p.name).write_bytes(saved[path])
+        p.write_bytes(Path(source).read_bytes())
     service_log = MONADO_LOGS / 'monado-service.err.log'
     log_offset = service_log.stat().st_size if service_log.is_file() else None
     started = time.time()
@@ -704,6 +746,9 @@ def run(plan, guest_name, timeout, status, quiet=False):
     restored = True
     if host_gone:
         for path, data in saved.items():
+            if data is None:
+                Path(path).unlink(missing_ok=True)
+                continue
             Path(path).write_bytes(data)
             restored &= Path(path).read_bytes() == data
     plan.update(ended=datetime.fromtimestamp(ended, timezone.utc).isoformat(), exit_code=exit_code, signal=died_by,
@@ -776,6 +821,8 @@ def main_with_cleanup(argv, cleanup):
                         help='set a profile parameter (Android also supports foveation, centre, strength, falloff and sigma)')
     parser.add_argument('--components', metavar='SET', help="use one of the profile's alternative component sets")
     parser.add_argument('--component', action='append', default=[], metavar='NAME=PATH', help='override one component')
+    parser.add_argument('--steam-install', type=Path, metavar='DIR',
+                        help="run the game from this Steam install folder instead of the profile's prepared copy")
     parser.add_argument('--env', action='append', default=[], metavar='KEY=VALUE', help='extra app environment')
     parser.add_argument('--no-record', action='store_true', help='do not record head and controller poses')
     parser.add_argument('--status-file', type=Path, help='append JSON-lines status events here')
@@ -793,7 +840,7 @@ def main_with_cleanup(argv, cleanup):
         if selection and selection.get('package_store'):
             cleanup.enter_context(store_lock(selection['package_store'], usage=True))
         if a.check_all:
-            if (a.list or a.profile or a.set or a.components or a.component or a.env or extra or a.output
+            if (a.list or a.profile or a.set or a.components or a.component or a.env or extra or a.output or a.steam_install
                     or a.status_file or a.timeout or a.no_record or a.dry_run):
                 parser.error('--check-all accepts only --stack and --json')
             entries = check_profiles(selection)
@@ -835,7 +882,7 @@ def main_with_cleanup(argv, cleanup):
         out = (a.output or workspace() / 'runs' / f'{profile["id"]}-{stamp}').expanduser().resolve()
         plan = build_plan(profile, out, pairs(a.set, '--set'), a.components, pairs(a.component, '--component'),
                           env_extra, extra, dict(os.environ), record_session=not a.no_record,
-                          selected_stack=selection)
+                          selected_stack=selection, steam_root=a.steam_install)
     except (ProfileError, ValueError) as error:
         print(f'threshold-run: {error}', file=sys.stderr)
         return 2

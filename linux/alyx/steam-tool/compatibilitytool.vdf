@@ -1,0 +1,13 @@
+"compatibilitytools"
+{
+  "compat_tools"
+  {
+    "txr-alyx-native"
+    {
+      "install_path" "."
+      "display_name" "Half-Life: Alyx (native)"
+      "from_oslist" "linux"
+      "to_oslist" "macos"
+    }
+  }
+}

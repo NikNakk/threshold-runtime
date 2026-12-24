@@ -17,9 +17,9 @@ Linux layer started from [VeRantyx](https://github.com/Ag3497120/VeRantyx)'s
 | `docs/android/` | Android bring-up, rendering, input and per-app notes. |
 | `foveation/` | Pinned shared-library dependency, experimental KK/DXMT adapters and offscreen checks; see [integration notes](foveation/README.md). |
 
-Application-specific fixes still live beside the generic code: the Alyx query
-repair is `linux/host/kl_query_*` (built only with `HOST_MODE=query-compat`),
-and per-app pins and preparation are in `android/`.
+Half-Life: Alyx has its own folder, [`linux/alyx/`](linux/alyx/README.md): the
+query repair (built only with `HOST_MODE=query-compat`), its support libraries
+and the Steam compatibility tool. Android pins and preparation are in `android/`.
 
 ## Components it needs
 
@@ -104,7 +104,7 @@ profile's `report_reference` when it has one.
 Profiles: `alyx` (the same environment and arguments as alyx-native's `./play`, which now calls
 it), `sourcevr`, `openbrush` and `openblocks` (the Quest pins in `android/`; the render scale is
 set client-side with `OXR_VIEWPORT_SCALE_PERCENTAGE`). Tests:
-`python3 launch/test_threshold_run.py` and `launch/test_run_report.py`.
+`python3 launch/test_threshold_run.py`, `launch/test_steam_install.py` and `launch/test_run_report.py`.
 
 ### What still comes from alyx-native
 

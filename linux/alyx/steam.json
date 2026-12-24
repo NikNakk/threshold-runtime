@@ -1,0 +1,9 @@
+{
+  "appid": 546560,
+  "depot": "546564",
+  "library_dirs": ["game/bin/linuxsteamrtarm64", "game/hlvr/bin/linuxsteamrtarm64"],
+  "replaced_libraries": ["libvulkan_freedreno_hlvr.so", "libmimalloc.so"],
+  "version_file": "game/bin/linuxsteamrtarm64/librendersystemvulkan.so",
+  "run_files": {"game/hlvr/vr_fidelity_levels_override.csv": "vr_fidelity_levels_override.csv"},
+  "system_libraries": "system-libraries.json"
+}
