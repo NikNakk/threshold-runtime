@@ -193,3 +193,10 @@ with explicit developer overrides available through `--component` and `--compone
 Android GLES launches default to Mesa Zink over KosmicKrisp with zero-copy
 runtime-image import. Use `--env QXR_ZINK_ZERO_COPY=0` for the copy fallback, or
 `--env KL_GLFB_BACKEND=angle --env KL_ANGLE_DIR=/path/to/angle` for ANGLE.
+
+### Native release build provenance
+
+`release/build-native-hosts.sh` writes `build-provenance.json` into the release prefix. Its
+versioned JSON records the Klepton and OpenXR SDK source mode (`fetched` or `explicit`) and Git
+commit. When Klepton was fetched at the pinned revision, it also records SHA-256 hashes for the
+local Klepton patch and Linux patch tree. The record contains only build metadata.

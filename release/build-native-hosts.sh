@@ -19,19 +19,32 @@ fetch_input() {
   printf '%s %s\n' "$url" "$revision" >> "$PREFIX/build-inputs.txt"
 }
 # Local development can use explicit dependency checkouts; CI fetches pinned commits.
-fetched_kl=0
-if [[ -z ${KL:-} ]]; then KL="$work/Klepton"; fetch_input klepton "$KL"; fetched_kl=1; fi
-if [[ -z ${XR_SDK:-} ]]; then XR_SDK="$work/OpenXR-SDK"; fetch_input openxr "$XR_SDK"; fi
-if [[ $fetched_kl == 1 ]]; then
-  python3 - "$root/release/native-inputs.json" "$root/release/klepton-local.patch" <<'PYVERIFY'
-import hashlib,json,sys
-expected=json.load(open(sys.argv[1]))['klepton']['patch_sha256']
-assert hashlib.sha256(open(sys.argv[2],'rb').read()).hexdigest()==expected, 'Klepton patch changed'
+kl_source=explicit
+xr_source=explicit
+if [[ -z ${KL:-} ]]; then KL="$work/Klepton"; fetch_input klepton "$KL"; kl_source=fetched; fi
+if [[ -z ${XR_SDK:-} ]]; then XR_SDK="$work/OpenXR-SDK"; fetch_input openxr "$XR_SDK"; xr_source=fetched; fi
+if [[ $kl_source == fetched ]]; then
+  python3 -B - "$root" <<'PYVERIFY'
+import json, sys
+from pathlib import Path
+root = Path(sys.argv[1])
+sys.path.insert(0, str(root / 'release'))
+from native_provenance import sha256_file, sha256_tree
+expected = json.loads((root / 'release/native-inputs.json').read_text())['klepton']
+if sha256_file(root / 'release/klepton-local.patch') != expected['patch_sha256']:
+    raise SystemExit('Klepton patch changed')
+if sha256_tree(root / 'linux/klepton-patches') != expected['patch_tree_sha256']:
+    raise SystemExit('Klepton Linux patch tree changed')
 PYVERIFY
   git -C "$KL" apply "$root/release/klepton-local.patch"
   python3 "$root/linux/klepton-patches/apply.py" "$KL"
+  printf '%s\n' "klepton-patch $(shasum -a 256 "$root/release/klepton-local.patch" | cut -d ' ' -f 1)" >> "$PREFIX/build-inputs.txt"
 fi
-printf '%s\n' "klepton-patch $(shasum -a 256 "$root/release/klepton-local.patch" | cut -d ' ' -f 1)" >> "$PREFIX/build-inputs.txt"
+python3 "$root/release/native_provenance.py" \
+  --klepton "$KL" --klepton-source "$kl_source" \
+  --openxr "$XR_SDK" --openxr-source "$xr_source" \
+  --patch "$root/release/klepton-local.patch" --patch-tree "$root/linux/klepton-patches" \
+  --output "$PREFIX/build-provenance.json"
 make -C "$root/android" all APK_ASSETS=1 KL="$KL" XR_SDK="$XR_SDK" OUT="$work/android" -j"${BUILD_JOBS:-4}"
 make -C "$root/linux/host" all HOST_MODE=query-compat VR_RUNTIME=xrizer KL="$KL" OUT="$work/linux" -j"${BUILD_JOBS:-4}"
 python3 "$root/release/stage_native.py" --prefix "$PREFIX" \
