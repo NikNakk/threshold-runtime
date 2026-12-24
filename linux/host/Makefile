@@ -12,7 +12,9 @@ CC  := clang
 
 RUNTIME := $(shell $(MAKE) -s -C $(KL) -f Makefile -f $(CURDIR)/print-runtime.mk print-runtime)
 VULKAN_INCLUDE ?= /opt/homebrew/include
-INC := -I$(VULKAN_INCLUDE) -I$(KL)/runtime -I$(KL)/runtime/jni -I$(KL)/runtime/libc -I$(KL)/runtime/gfx \
+# Fixes for one game live beside the general host, in ../alyx.
+ALYX := $(abspath ../alyx)
+INC := -I$(VULKAN_INCLUDE) -I$(CURDIR) -I$(ALYX) -I$(KL)/runtime -I$(KL)/runtime/jni -I$(KL)/runtime/libc -I$(KL)/runtime/gfx \
        -I$(KL)/runtime/xr -I$(KL)/runtime/media -I$(KL)/runtime/guest -I$(KL)/runtime/diag \
        -I$(KL)/vendor-moltenvk/out/include
 CFLAGS := -g -O1 -Wall -Wextra -Wno-unused-parameter -arch arm64 $(INC)
@@ -29,12 +31,13 @@ CFLAGS += -DALYX_CONSTRAINED_HOST=1
 HOST_SRCS := $(filter-out kl_luafix.c kl_guestfix.c,$(HOST_SRCS)) kl_lua_builtin.c kl_platform_vm.c
 ifeq ($(HOST_MODE),query-compat)
 CFLAGS += -DALYX_QUERY_COMPAT=1
-HOST_SRCS += kl_query_compat.c kl_query_lifecycle.c kl_query_hook.c
+HOST_SRCS += kl_query_hook.c
+ALYX_SRCS := kl_query_compat.c kl_query_lifecycle.c kl_renderer_find.c
 endif
 else ifneq ($(HOST_MODE),legacy)
 $(error HOST_MODE must be legacy, constrained or query-compat)
 endif
-HOST_OBJS := $(patsubst %,$(OUT)/%.o,$(HOST_SRCS))
+HOST_OBJS := $(patsubst %,$(OUT)/%.o,$(HOST_SRCS)) $(patsubst %,$(OUT)/alyx/%.o,$(ALYX_SRCS))
 # The OpenVR runtime (C++): ../vrruntime.
 VRRT_DIR  := ../vrruntime
 VRRT_SRCS := $(notdir $(wildcard $(VRRT_DIR)/*.cpp))
@@ -47,7 +50,7 @@ HOST_OBJS += $(OUT)/kl_xrizer.c.o
 endif
 CXXFLAGS  := -std=c++17 -g -O1 -Wall -Wno-unused-parameter -arch arm64 -I$(VRRT_DIR) -I$(KL)/vendor-moltenvk/out/include
 MVK_DIR   := $(abspath $(KL)/vendor-moltenvk/out/macos)
-HDRS      := $(wildcard $(KL)/runtime/*.h) $(wildcard $(KL)/runtime/*/*.h) $(wildcard *.h)
+HDRS      := $(wildcard $(KL)/runtime/*.h) $(wildcard $(KL)/runtime/*/*.h) $(wildcard *.h) $(wildcard $(ALYX)/*.h)
 
 all: $(OUT)/alyx_host
 
@@ -66,6 +69,10 @@ $(OUT)/vrrt/%.o: $(VRRT_DIR)/% $(VRRT_HDRS)
 $(OUT)/kl/%.o: $(KL)/% $(HDRS)
 	@mkdir -p $(dir $@)
 	cd $(KL) && $(CC) $(subst -I$(KL)/,-I,$(CFLAGS)) -w -c -o $(abspath $@) $*
+
+$(OUT)/alyx/%.o: $(ALYX)/% $(HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -c -o $@ $<
 
 $(OUT)/%.o: % $(HDRS)
 	@mkdir -p $(dir $@)
@@ -121,7 +128,7 @@ check-socket-flags: $(RT_OBJS) $(filter-out $(OUT)/alyx_host.c.o,$(HOST_OBJS))
 
 check-query-lifecycle:
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) -I. -o $(OUT)/check-query-lifecycle tests/query_lifecycle.c kl_query_lifecycle.c
+	$(CC) $(CFLAGS) -I. -o $(OUT)/check-query-lifecycle tests/query_lifecycle.c $(ALYX)/kl_query_lifecycle.c
 	$(OUT)/check-query-lifecycle
 
 check-query-hook:
@@ -133,10 +140,17 @@ check-query-hook:
 
 check-query-version:
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) -I. -o $(OUT)/check-query-version tests/query_version.c kl_query_compat.c kl_query_lifecycle.c kl_query_hook.c
+	$(CC) $(CFLAGS) -I. -o $(OUT)/check-query-version tests/query_version.c $(ALYX)/kl_query_compat.c $(ALYX)/kl_query_lifecycle.c $(ALYX)/kl_renderer_find.c kl_query_hook.c
 	$(OUT)/check-query-version
 
 .PHONY: check-query-version
+
+check-renderer-find:
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -I. -o $(OUT)/check-renderer-find tests/renderer_find.c $(ALYX)/kl_renderer_find.c
+	$(OUT)/check-renderer-find
+
+.PHONY: check-renderer-find
 
 check-svc-guard: $(RT_OBJS) $(filter-out $(OUT)/alyx_host.c.o,$(HOST_OBJS))
 	$(CC) $(CFLAGS) -o $(OUT)/check-svc-guard tests/svc_guard.c $^ $(LDLIBS) -I.

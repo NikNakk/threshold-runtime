@@ -3,6 +3,7 @@
 #include "kl_query_compat.h"
 #include "kl_query_hook.h"
 #include "kl_query_lifecycle.h"
+#include "kl_renderer_find.h"
 #include "kl_fault.h"
 #include <stddef.h>
 #include <stdio.h>
@@ -81,20 +82,27 @@ void kl_query_compat_image(const char *path, kl_image *image) {
     if (strcmp(name,"librendersystemvulkan.so")) return;
     void *base=kl_base(image);
     if (installed_base==base) return;
-    static const char expected[]="02edbf8f2040cd8a3103038583447865ca7d34f36f13daacab9d4d194cb9d04d";
-    if (installed_base || kl_span(image)<0xa546b0 || !kqc_file_matches(path,expected)) {
-        fputs("[query-compat] unsupported renderer identity; refusing execution\n",stderr); exit(3);
+    krf_renderer found, *r=&found; const char *why="the renderer was loaded twice";
+    if (installed_base || krf_find(path,r,&why) || kl_span(image)<r->query_api+sizeof(void *)) {
+        fprintf(stderr,"[query-compat] unsupported release of Half-Life: Alyx (%s); refusing execution\n",why?why:"unexpected size"); exit(3);
     }
     const kqc_hook hooks[]={
-        {0x20f860,"b52ab1463f4d8e8afcd60668d997ee115fed1b6de7aa268c8e537f094c39f8da",(uintptr_t)reset_entry},
-        {0x20f890,"8cd1d56700c2fadbb8f43d7f9913f9f0307e2ab66d89db57b719557f3c9585fc",(uintptr_t)begin_entry},
-        {0x20f9c4,"a5886b80afa0588cf80148e244cdab4ace67ce9e93c17c7b7eb70d4921094d8f",(uintptr_t)end_entry},
-        {0x20fa70,"3bddc0ab9eabe34cf453a821a8062511fdaecabaf201cacfcb09298d7671f52c",(uintptr_t)poll_entry},
+        {r->reset,"b52ab1463f4d8e8afcd60668d997ee115fed1b6de7aa268c8e537f094c39f8da",(uintptr_t)reset_entry},
+        {r->begin,"8cd1d56700c2fadbb8f43d7f9913f9f0307e2ab66d89db57b719557f3c9585fc",(uintptr_t)begin_entry},
+        {r->end,"a5886b80afa0588cf80148e244cdab4ace67ce9e93c17c7b7eb70d4921094d8f",(uintptr_t)end_entry},
+        {r->poll,"3bddc0ab9eabe34cf453a821a8062511fdaecabaf201cacfcb09298d7671f52c",(uintptr_t)poll_entry},
     };
-    query_api=(void **)((uint8_t *)base+0xa546a8);
+    query_api=(void **)((uint8_t *)base+r->query_api);
     if (kqc_install_hooks(base,kl_span(image),hooks,sizeof hooks/sizeof *hooks)) {
         fputs("[query-compat] renderer entry validation/write failed; refusing execution\n",stderr); exit(3);
     }
     installed_base=base;
-    fprintf(stderr,"[query-compat] installed lifecycle v1 renderer_sha256=%s hooks=4 old_results=discard\n",expected);
+    fprintf(stderr,"[query-compat] installed lifecycle v1 reset=%#zx begin=%#zx end=%#zx poll=%#zx api=%#zx old_results=discard\n",
+            r->reset,r->begin,r->end,r->poll,r->query_api);
+}
+int kl_query_compat_check(const char *path) {
+    krf_renderer r; const char *why;
+    if (krf_find(path,&r,&why)) { printf("unsupported: %s\n",why); return 3; }
+    printf("supported: reset=%#zx begin=%#zx end=%#zx poll=%#zx api=%#zx\n",r.reset,r.begin,r.end,r.poll,r.query_api);
+    return 0;
 }

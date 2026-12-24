@@ -146,6 +146,9 @@ static void host_atexit(void) {
     kl_fault_print_frames(stderr, __builtin_frame_address(0));
 }
 int main(int argc, char **argv) {
+#ifdef ALYX_QUERY_COMPAT
+    if (argc == 3 && !strcmp(argv[1], "--check-renderer")) return kl_query_compat_check(argv[2]);
+#endif
     { const char *e = getenv("KL_GLIBC_TRACE_EXIT"); g_host_trace_exit = e && *e && *e != '0'; }
     atexit(host_atexit);
     const char *game = NULL;
@@ -261,7 +264,7 @@ int main(int argc, char **argv) {
     kl_steambridge_install();      // steam_api -> the macOS Steam client
 #endif
     // fontconfig wants a writable cache; keep it beside the game root.
-    { char cache[PATH_MAX]; snprintf(cache, sizeof cache, "%s/cache", game); mkdir(cache, 0755); setenv("XDG_CACHE_HOME", cache, 0); }
+    if (!getenv("XDG_CACHE_HOME")) { char cache[PATH_MAX]; snprintf(cache, sizeof cache, "%s/cache", game); mkdir(cache, 0755); setenv("XDG_CACHE_HOME", cache, 0); }
     char hlvrdir[PATH_MAX];
     snprintf(hlvrdir, sizeof hlvrdir, "%s/game/hlvr", game);
     vrrt_init(hlvrdir);
