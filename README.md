@@ -62,6 +62,29 @@ bin/threshold-run sourcevr --set scale=60      # run; parameters with --set
 bin/threshold-run alyx --components previous -- +load quick   # app arguments only after --
 ```
 
+On macOS, use either command to check a launch without starting a guest or creating a run
+folder. The runner prefers the saved user profiles when present. Set `THRESHOLD_PROFILES`
+to check a different directory.
+
+```sh
+bin/threshold-run --check-all --json
+bin/threshold-run alyx --dry-run
+```
+
+`--check-all` checks each profile with its defaults. It exits with 0 for a clean check,
+1 for profile problems or 2 for an invocation error. The JSON array includes each profile's
+`problems` and `dependency_resolution`. This report identifies the stack and each component's
+resolved path and source. Use `--dry-run` to inspect one launch with custom options.
+
+For older profiles requiring the original workspace KosmicKrisp ICD, the runner checks the
+selected driver's path when the shared stack supplies `kk_icd`. Only the exact legacy default
+is substituted. Custom paths and unmanaged profiles keep their configured requirement.
+
+The Alyx template records `XRT_MACOS_WSI_PASSTHROUGH` from Monado. Existing profiles
+that require `0` keep that constraint. With a graphics compositor supporting WSI passthrough
+and the single-loader packaging fix, test the new template using
+`bin/threshold-run profiles/alyx.json --dry-run` before updating a saved profile.
+
 A profile (schema `threshold-runtime/app-profile-1`) gives the guest type (`linux` or
 `android`), its components and alternative `component_sets`, `parameters`, `environment`,
 arguments, the installed Monado settings it needs (`monado.requires`) and copies into the app
