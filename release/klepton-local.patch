@@ -790,3 +790,1248 @@ index 83736d9..2976c80 100644
      E("fegetenv", klb_fegetenv), E("fesetenv", klb_fesetenv),
      E("feholdexcept", klb_feholdexcept), E("feupdateenv", klb_feupdateenv),
      E("statvfs", klb_statvfs), E("fstatvfs", klb_fstatvfs),
+diff --git a/runtime/media/kl_aaudio.c b/runtime/media/kl_aaudio.c
+index 7452f47..8cfec50 100644
+--- a/runtime/media/kl_aaudio.c
++++ b/runtime/media/kl_aaudio.c
+@@ -135,11 +135,7 @@ typedef struct klaa_stream {
+     unsigned long callbacks, frames;   // for the report
+ } klaa_stream;
+ 
+-// The device is a singleton (kl_audio.c owns one output unit), so a second
+-// simultaneous output stream would silently fight the first for it. Nothing
+-// measured does that; this counter is here so that if it ever happens the log
+-// says so rather than the sound going strange.
+-static int g_open_streams;      // OUTPUT streams sharing the one output device
++static int g_open_streams;      // OUTPUT streams, for the report
+ static int g_input_streams;     // INPUT streams sharing the one capture device
+ static unsigned long g_short_writes;
+ static int g_input_refusals;    // input opens declined because the mic was off
+@@ -214,10 +210,9 @@ static void *klaa_feeder(void *arg) {
+         }
+ 
+         size_t bytes = (size_t)frames * (size_t)frame_out;
+-        // Tagged with this stream's pointer: the VR client runs two output
+-        // streams at once, and kl_audio mixes them per-source instead of letting
+-        // their feeder threads corrupt one ring.
+-        size_t played = kl_audio_write_src(s, pcm, bytes);
++        // Named by this stream's pointer: a guest can run several outputs at once,
++        // and each has its own queue.
++        size_t played = kl_audio_write(s, pcm, bytes);
+         if (played < bytes) {
+             // No device, KL_AUDIO=0, or one that stopped draining: pace the
+             // remainder ourselves, which is byte-for-byte what this loop would
+@@ -256,10 +251,8 @@ static void klaa_stop_join(klaa_stream *s) {
+     if (live) {
+         // An OUTPUT feeder can be parked inside kl_audio_write; kl_audio_pause()
+         // is what lets it out so the join returns. An INPUT feeder only ever
+-        // sleep-polls the mic, so it exits on its own once running is clear — and
+-        // it must NOT call kl_audio_pause(), which would pause a concurrent
+-        // OUTPUT stream sharing the device.
+-        if (s->direction != AAUDIO_DIRECTION_INPUT) kl_audio_pause();
++        // sleep-polls the mic, so it exits on its own once running is clear.
++        if (s->direction != AAUDIO_DIRECTION_INPUT) kl_audio_pause(s);
+         pthread_join(s->thread, NULL);
+     }
+     pthread_mutex_lock(&s->lock);
+@@ -631,16 +624,13 @@ static aaudio_result_t klaa_openStream(klaa_builder *b, klaa_stream **out) {
+         return AAUDIO_ERROR_NO_MEMORY;
+     }
+ 
+-    if (g_open_streams)
+-        fprintf(stderr, "  [aaudio] NOTE: a second output stream is open; the "
+-                        "device is a singleton and they will share it\n");
+     g_open_streams++;
+ 
+     // Open the device now rather than at start, so a failure is visible where
+     // the guest can still react to it. A failure is not fatal: the feeder
+     // paces with usleep, which is the null-audio behaviour every earlier
+     // measurement was taken against.
+-    kl_audio_open((unsigned)rate, (unsigned)channels, 16);
++    kl_audio_open(s, (unsigned)rate, (unsigned)channels, 16);
+ 
+     fprintf(stderr, "  [aaudio] openStream: %d Hz, %d ch, %s, burst %d frames%s\n",
+             rate, channels,
+@@ -693,7 +683,7 @@ static aaudio_result_t klaa_requestStart(klaa_stream *s) {
+     int want_feeder = s->data_cb != NULL;
+     pthread_mutex_unlock(&s->lock);
+ 
+-    kl_audio_play();
++    kl_audio_play(s);
+     if (!want_feeder) {
+         pthread_mutex_lock(&s->lock);
+         s->state = AAUDIO_STREAM_STATE_STARTED;
+@@ -719,7 +709,7 @@ static aaudio_result_t klaa_requestStop(klaa_stream *s) {
+     klaa_stop_join(s);
+     // Only the OUTPUT side has a device ring to flush; the capture unit keeps
+     // running for any other input stream and is torn down at close.
+-    if (s->direction != AAUDIO_DIRECTION_INPUT) kl_audio_flush();
++    if (s->direction != AAUDIO_DIRECTION_INPUT) kl_audio_flush(s);
+     return AAUDIO_OK;
+ }
+ 
+@@ -739,7 +729,7 @@ static aaudio_result_t klaa_read(klaa_stream *s, void *buffer, int32_t numFrames
+ // AAudioStream_write — the blocking-write OUTPUT path. SDL's AAudio backend
+ // pushes PCM here directly instead of registering a data callback, so this is the
+ // mirror of the feeder's inner loop: convert (float->int16 if needed) and hand it
+-// to kl_audio_write_src, which paces on the device ring. Chunked to s->burst so
++// to kl_audio_write, which paces on the device ring. Chunked to s->burst so
+ // the burst-sized staging buffer always fits. Returns frames accepted, per the
+ // ABI (a short write returns fewer, never an error).
+ static aaudio_result_t klaa_write(klaa_stream *s, const void *buffer,
+@@ -769,7 +759,7 @@ static aaudio_result_t klaa_write(klaa_stream *s, const void *buffer,
+             pcm = src;
+         }
+         size_t bytes = (size_t)chunk * (size_t)frame_out;
+-        size_t played = kl_audio_write_src(s, pcm, bytes);
++        size_t played = kl_audio_write(s, pcm, bytes);
+         if (played < bytes) {                 // no device / not draining — pace it
+             g_short_writes++;
+             uint64_t rem = ((uint64_t)bytes - played) / (uint64_t)frame_out;
+@@ -794,7 +784,8 @@ static aaudio_result_t klaa_close(klaa_stream *s) {
+         if (--g_input_streams <= 0) { g_input_streams = 0; kl_audio_mic_close(); }
+         free(s->in_hold);
+     } else {
+-        if (--g_open_streams <= 0) { g_open_streams = 0; kl_audio_close(); }
++        g_open_streams--;
++        kl_audio_close(s);
+     }
+     pthread_mutex_destroy(&s->lock);
+     free(s->scratch); free(s->staging); free(s);
+@@ -932,8 +923,7 @@ static int32_t klaa_getSessionId(klaa_stream *s) { (void)s; return -1; /* AAUDIO
+ // because FMOD polls it to decide whether to grow its buffer — a hardcoded 0
+ // says "never underruns", which is a claim about a device we do not have.
+ static int32_t klaa_getXRunCount(klaa_stream *s) {
+-    (void)s;
+-    return (int32_t)kl_audio_underruns();
++    return (int32_t)kl_audio_underruns(s);
+ }
+ 
+ // MMAP is the low-latency shared-memory path into the Android audio HAL. There
+diff --git a/runtime/media/kl_audio.c b/runtime/media/kl_audio.c
+index 55466e6..94c923f 100644
+--- a/runtime/media/kl_audio.c
++++ b/runtime/media/kl_audio.c
+@@ -1,18 +1,19 @@
+ // See kl_audio.h. The producer/consumer split, in one paragraph:
+ //
+-//   feeder thread (kl_opensl.c)          CoreAudio render thread
+-//   ----------------------------          -----------------------
+-//   pop guest buffer                      memcpy out of the ring
+-//   int16 -> float32, N ch -> out_ch      advance the read cursor
+-//   resample guest rate -> device rate    (nothing else, ever)
+-//   push into the ring, block if full
++//   feeder thread, one per output          CoreAudio render thread
++//   ---------------------------------      -----------------------
++//   pop guest buffer                       add each output's ring into the
++//   int16 -> float32, N ch -> 2 ch           device's buffer
++//   resample guest rate -> device rate     advance the read cursors
++//   push into its OWN ring, block if full  (nothing else, ever)
+ //   call the guest's buffer-queue cb
+ //
+-// The ring is single-producer/single-consumer with monotonic frame counters, so
+-// neither side needs a lock and the render callback is genuinely lock-free. The
+-// producer blocks by polling, not by waiting on a condvar, because signalling a
+-// condvar from the render callback is exactly the kind of thing that is fine
+-// until the day it is not.
++// Each guest output has its own ring, format and play state, so outputs share
++// nothing but the device. Every ring is single-producer/single-consumer with
++// monotonic frame counters: neither side needs a lock and the render callback is
++// genuinely lock-free. The producer blocks by polling, not by waiting on a
++// condvar, because signalling a condvar from the render callback is exactly the
++// kind of thing that is fine until the day it is not.
+ #include <math.h>
+ #include <pthread.h>
+ #include <stdatomic.h>
+@@ -31,10 +32,9 @@
+ 
+ // ---- state ----
+ static AudioUnit    g_unit;
+-static int          g_open;           // a unit exists and is initialised
++static _Atomic int  g_open;           // a unit exists and is initialised
+ static int          g_running;        // ...and AudioOutputUnitStart succeeded
+-static int          g_playing;        // the guest wants sound
+-static int          g_interrupted;    // the OS took the stream
++static _Atomic int  g_interrupted;    // the OS took the stream
+ static uint64_t     g_interrupt_ns;   // ...when, so a lost `.ended` is escapable
+ static unsigned     g_interrupt_max_ms = 1500;
+ // The recovery machinery lives at the bottom of the file, beside the producer
+@@ -43,66 +43,84 @@ static unsigned     g_wd_streak;      // consecutive restarts, for the backoff
+ static void         watchdog_start(void);
+ static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;   // unit lifecycle only
+ 
+-static unsigned g_in_rate, g_in_ch, g_in_bits;   // the guest's format
+-static unsigned g_out_ch = 2;
++#define KL_AUDIO_OUT_CH 2                        // mono fans out in convert()
+ static double   g_out_rate;                      // the device's, measured
+ static double   g_session_rate;                  // what Swift told us, if anything
++static _Atomic unsigned g_latency_ms = 80;       // fill each producer aims for
+ 
+-// The ring. Indices are monotonic frame counts; the modulo happens at use, so
+-// there is no full/empty ambiguity and no wrap flag to get wrong.
+-static float           *g_ring;
+-static size_t           g_cap;          // frames
+-static size_t           g_target;       // frames of fill the producer aims for
+-static _Atomic size_t   g_w, g_r;
+-
+-// Multiple producers, MIXED. Steam Link's VR client opens TWO output streams at
+-// once (a float one and an int16 one, both AAudio, both 48 kHz stereo after the
+-// feeder's conversion) and each has its own feeder thread calling in here. The
+-// ring is single-producer by construction, so two of them appending raced the
+-// write cursor and interleaved their audio — heard as the wild, unfixable
+-// stutter that no buffer touched. So writes now MIX (add) into the ring at a
+-// per-source position kept in step with the reader, and the render callback
+-// ZEROES each slot as it consumes it so the next pass sums from silence. One
+-// source is the old behaviour exactly (add into a zeroed slot == a copy). A
+-// small lock serialises the producers (never the reader): they run on feeder
+-// threads that can afford to block, the reader cannot.
+-#define KL_AU_MAX_SRC 4
+-static const void      *g_src_key[KL_AU_MAX_SRC];
+-static uint64_t         g_src_pos[KL_AU_MAX_SRC];   // next write frame, per source
+-static int              g_src_n;
+-static pthread_mutex_t  g_wlock = PTHREAD_MUTEX_INITIALIZER;
+-
+-// Slot for a producer key (NULL = the single-source/OpenSL path -> slot 0).
+-// Caller holds g_wlock. Overflow folds into slot 0 rather than dropping audio.
+-static int src_slot(const void *key) {
+-    if (!key) return 0;
+-    for (int i = 0; i < g_src_n; i++) if (g_src_key[i] == key) return i;
+-    if (g_src_n < KL_AU_MAX_SRC) { g_src_key[g_src_n] = key; g_src_pos[g_src_n] = 0; return g_src_n++; }
++// ---- the guest's outputs ----
++//
++// Several can be open at once: Steam Link's client opens two AAudio streams, and
++// a Unity game with Wwise has Unity's own OpenSL ES player beside Wwise's AAudio
++// one. They used to be mixed into ONE ring by the producers, which had to hold a
++// lock while they waited for room. The waiting output then kept the other from
++// writing at all (Pistol Whip's sound got about a sixth of the calls it needed),
++// and the last format opened was applied to both.
++//
++// The rings are static and the cursors never go backwards, even when a place is
++// reused, so the render thread can look at any of them at any time. Untouched
++// rings cost no memory.
++#define KL_AU_MAX_SRC  8
++#define KL_AU_RING     96000                     // frames: 2 s at 48 kHz
++typedef struct {
++    // Set last when an output opens and cleared first when it closes.
++    _Atomic int      open;
++    _Atomic int      playing;
++    const void *_Atomic key;                     // the guest's stream object
++    unsigned         rate, ch;                   // the guest's format
++    _Atomic size_t   w, r;                       // frames written / played
++    _Atomic size_t   drop_to;                    // the reader skips to here
++    _Atomic int      fed;                        // written to since it began
++    _Atomic uint32_t underruns;
++    // Producer-side only.
++    double           pos;                        // position in the input stream
++    float            prev[KL_AUDIO_MAX_CH];      // last input frame of the last chunk
++    float           *scratch;                    // converted+resampled staging
++    size_t           scratch_frames;
++} kl_au_src;
++static kl_au_src g_src[KL_AU_MAX_SRC];
++static float     g_rings[KL_AU_MAX_SRC][KL_AU_RING * KL_AUDIO_OUT_CH];
++
++static kl_au_src *src_find(const void *key) {
++    for (int i = 0; i < KL_AU_MAX_SRC; i++)
++        if (atomic_load_explicit(&g_src[i].open, memory_order_acquire) && g_src[i].key == key)
++            return &g_src[i];
++    return NULL;
++}
++static int src_count(void) {
++    int n = 0;
++    for (int i = 0; i < KL_AU_MAX_SRC; i++) n += atomic_load(&g_src[i].open);
++    return n;
++}
++static int any_playing(void) {
++    for (int i = 0; i < KL_AU_MAX_SRC; i++)
++        if (atomic_load(&g_src[i].open) && atomic_load(&g_src[i].playing)) return 1;
+     return 0;
+ }
++// Drop what is queued. The read cursor belongs to the render thread, so this
++// asks it to skip ahead rather than moving the cursor from here.
++static void src_drop(kl_au_src *s) {
++    atomic_store_explicit(&s->drop_to, atomic_load(&s->w), memory_order_release);
++    atomic_store(&s->fed, 0);
++}
+ 
+ // A driver-set floor for the fill target, in ms (0 = none). See kl_audio_open.
+ static unsigned         g_latency_override_ms;
+ void kl_audio_set_latency_ms(unsigned ms) { g_latency_override_ms = ms; }
+ 
+-// Resampler state, producer-side only.
+-static double g_pos;                     // position in the input stream
+-static float  g_prev[KL_AUDIO_MAX_CH];   // last input frame of the last chunk
+-static float *g_scratch;                 // converted+resampled staging
+-static size_t g_scratch_frames;
+-
+ // Counters, for the report and for the watchdog.
+ static _Atomic uint64_t g_last_render_ns;
+ static _Atomic uint64_t g_frames_played, g_frames_silent;
+ static _Atomic uint32_t g_underruns;
+-static unsigned long    g_writes, g_short_writes, g_restarts;
++static _Atomic unsigned long g_writes, g_short_writes;
++static unsigned long    g_restarts;
+ static int              g_trace;
+ // The peak sample the guest ever handed us. A buffer count says the mixer ran;
+ // this says the mixer produced audio — the same distinction `make check` draws
+ // for the opus roundtrip, and the one that would have caught "3,238 buffers
+ // consumed, nothing heard" years earlier.
+-static int              g_peak;
+-static unsigned long    g_silent_buffers;
++static _Atomic int      g_peak;
++static _Atomic unsigned long g_silent_buffers;
+ 
+ // ---- microphone capture state ----
+ //
+@@ -160,12 +178,16 @@ static uint64_t now_ns(void) { return clock_gettime_nsec_np(CLOCK_UPTIME_RAW); }
+ // will hand the hardware, and that file is playable evidence. The GL twin is
+ // KL_GLFB_OUT, and it earned its keep for the same reason.
+ //
+-// What it records is what the producer accepted, contiguously — so a pause is
+-// elided rather than rendered as silence, and the file is shorter than the run.
+-// That is deliberate: the question this answers is "is what we send correct",
+-// and silence between tracks is not evidence either way.
++// What it records is what the render callback handed the device, every output
++// mixed and any gap included, so a dropout is in the file as it was heard. The
++// callback may not write files: it copies into a ring that the watchdog thread
++// empties.
+ static FILE  *g_dump;
+ static size_t g_dump_frames;
++static float  g_dump_ring[KL_AU_RING * KL_AUDIO_OUT_CH];
++static _Atomic size_t g_dump_w, g_dump_r;
++static _Atomic int    g_dump_on;
++static pthread_mutex_t g_dump_lock = PTHREAD_MUTEX_INITIALIZER;   // never the callback's
+ 
+ static void put32(FILE *f, uint32_t v) { fwrite(&v, 4, 1, f); }
+ static void put16(FILE *f, uint16_t v) { fwrite(&v, 2, 1, f); }
+@@ -176,37 +198,54 @@ static void dump_open(void) {
+     g_dump = fopen(path, "wb");
+     if (!g_dump) { fprintf(stderr, "  [au] cannot write %s\n", path); return; }
+     g_dump_frames = 0;
+-    // Sizes are patched in dump_close(); a run that dies without closing leaves
+-    // a header claiming zero, which most players read as an empty file. Better
+-    // than a header claiming a length the data does not have.
++    // Sizes are filled in by dump_drain().
+     fwrite("RIFF", 1, 4, g_dump); put32(g_dump, 0); fwrite("WAVEfmt ", 1, 8, g_dump);
+-    put32(g_dump, 16); put16(g_dump, 1); put16(g_dump, (uint16_t)g_out_ch);
++    put32(g_dump, 16); put16(g_dump, 1); put16(g_dump, (uint16_t)KL_AUDIO_OUT_CH);
+     put32(g_dump, (uint32_t)g_out_rate);
+-    put32(g_dump, (uint32_t)(g_out_rate * g_out_ch * 2));
+-    put16(g_dump, (uint16_t)(g_out_ch * 2)); put16(g_dump, 16);
++    put32(g_dump, (uint32_t)(g_out_rate * KL_AUDIO_OUT_CH * 2));
++    put16(g_dump, (uint16_t)(KL_AUDIO_OUT_CH * 2)); put16(g_dump, 16);
+     fwrite("data", 1, 4, g_dump); put32(g_dump, 0);
+     fprintf(stderr, "  [au] capturing the device stream to %s\n", path);
++    atomic_store(&g_dump_on, 1);
+ }
+ 
+-static void dump_write(const float *frames, size_t n) {
+-    if (!g_dump || !n) return;
+-    for (size_t i = 0; i < n * g_out_ch; i++) {
+-        float v = frames[i];
+-        if (v > 1.0f) v = 1.0f; else if (v < -1.0f) v = -1.0f;
+-        put16(g_dump, (uint16_t)(int16_t)lrintf(v * 32767.0f));
+-    }
+-    g_dump_frames += n;
++static void dump_tap(const float *frames, size_t n) {          // render thread
++    size_t w = atomic_load_explicit(&g_dump_w, memory_order_relaxed);
++    if (w + n - atomic_load_explicit(&g_dump_r, memory_order_acquire) > KL_AU_RING) return;
++    for (size_t i = 0; i < n; i++)
++        for (unsigned c = 0; c < KL_AUDIO_OUT_CH; c++)
++            g_dump_ring[((w + i) % KL_AU_RING) * KL_AUDIO_OUT_CH + c] = frames[i * KL_AUDIO_OUT_CH + c];
++    atomic_store_explicit(&g_dump_w, w + n, memory_order_release);
+ }
+ 
+-static void dump_close(void) {
+-    if (!g_dump) return;
+-    uint32_t bytes = (uint32_t)(g_dump_frames * g_out_ch * 2);
+-    fseek(g_dump, 4, SEEK_SET);  put32(g_dump, 36 + bytes);
+-    fseek(g_dump, 40, SEEK_SET); put32(g_dump, bytes);
+-    fclose(g_dump);
+-    g_dump = NULL;
+-    fprintf(stderr, "  [au] capture closed: %.2f s\n",
+-            g_out_rate > 0 ? (double)g_dump_frames / g_out_rate : 0.0);
++static void dump_drain(int last) {
++    pthread_mutex_lock(&g_dump_lock);
++    if (g_dump) {
++        size_t r = atomic_load(&g_dump_r), w = atomic_load_explicit(&g_dump_w, memory_order_acquire);
++        g_dump_frames += w - r;
++        for (; r < w; r++)
++            for (unsigned c = 0; c < KL_AUDIO_OUT_CH; c++) {
++                float v = g_dump_ring[(r % KL_AU_RING) * KL_AUDIO_OUT_CH + c];
++                if (v > 1.0f) v = 1.0f; else if (v < -1.0f) v = -1.0f;
++                put16(g_dump, (uint16_t)(int16_t)lrintf(v * 32767.0f));
++            }
++        atomic_store_explicit(&g_dump_r, r, memory_order_release);
++        // The sizes are kept up to date, so a run that is killed leaves a file
++        // that still plays.
++        uint32_t bytes = (uint32_t)(g_dump_frames * KL_AUDIO_OUT_CH * 2);
++        fseek(g_dump, 4, SEEK_SET);  put32(g_dump, 36 + bytes);
++        fseek(g_dump, 40, SEEK_SET); put32(g_dump, bytes);
++        fseek(g_dump, 0, SEEK_END);
++        fflush(g_dump);
++        if (last) {
++            atomic_store(&g_dump_on, 0);
++            fclose(g_dump);
++            g_dump = NULL;
++            fprintf(stderr, "  [au] capture closed: %.2f s\n",
++                    g_out_rate > 0 ? (double)g_dump_frames / g_out_rate : 0.0);
++        }
++    }
++    pthread_mutex_unlock(&g_dump_lock);
+ }
+ 
+ static void nap_ms(unsigned ms) {
+@@ -216,7 +255,7 @@ static void nap_ms(unsigned ms) {
+ 
+ // ---- the render callback ----
+ //
+-// Everything here is a load, a memcpy and a store. No locks, no allocation, no
++// Everything here is loads, additions and stores. No locks, no allocation, no
+ // guest code — the guest's callback runs on the feeder thread and always has.
+ static OSStatus render_cb(void *ref, AudioUnitRenderActionFlags *flags,
+                           const AudioTimeStamp *ts, UInt32 bus, UInt32 nframes,
+@@ -226,45 +265,43 @@ static OSStatus render_cb(void *ref, AudioUnitRenderActionFlags *flags,
+ 
+     if (!io || io->mNumberBuffers < 1) return noErr;
+     float *dst = (float *)io->mBuffers[0].mData;
+-    size_t want = nframes;
+-    if (!dst || !g_ring) {
+-        if (dst) memset(dst, 0, io->mBuffers[0].mDataByteSize);
+-        if (flags) *flags |= kAudioUnitRenderAction_OutputIsSilence;
+-        return noErr;
+-    }
+-
+-    size_t r = atomic_load_explicit(&g_r, memory_order_relaxed);
+-    size_t w = atomic_load_explicit(&g_w, memory_order_acquire);
+-    size_t have = w - r;
+-    size_t take = have < want ? have : want;
+-
+-    for (size_t done = 0; done < take; ) {
+-        size_t off = (r + done) % g_cap;
+-        size_t run = g_cap - off;
+-        if (run > take - done) run = take - done;
+-        memcpy(dst + done * g_out_ch, g_ring + off * g_out_ch,
+-               run * g_out_ch * sizeof(float));
+-        // Zero what we just took: the ring is a mix accumulator now, and a slot
+-        // reused on the next wrap must start from silence so producers can add
+-        // into it. Harmless for the single-source case (it re-zeros a slot the
+-        // one producer will fully overwrite anyway).
+-        memset(g_ring + off * g_out_ch, 0, run * g_out_ch * sizeof(float));
+-        done += run;
+-    }
+-    if (take < want) {
+-        memset(dst + take * g_out_ch, 0, (want - take) * g_out_ch * sizeof(float));
+-        atomic_fetch_add_explicit(&g_frames_silent, want - take, memory_order_relaxed);
+-        // An underrun while the guest thinks it is playing is a real dropout;
+-        // one while it is stopped is just an idle device, and counting those
+-        // would bury the signal under thousands of them.
+-        if (take == 0 && !g_playing) {
+-            if (flags) *flags |= kAudioUnitRenderAction_OutputIsSilence;
+-        } else {
+-            atomic_fetch_add_explicit(&g_underruns, 1, memory_order_relaxed);
++    if (!dst) return noErr;
++    size_t want = nframes, longest = 0;
++    int late = 0;
++    memset(dst, 0, want * KL_AUDIO_OUT_CH * sizeof(float));
++
++    for (int i = 0; i < KL_AU_MAX_SRC; i++) {
++        kl_au_src *s = &g_src[i];
++        if (!atomic_load_explicit(&s->open, memory_order_acquire)) continue;
++        size_t r = atomic_load_explicit(&s->r, memory_order_relaxed);
++        size_t d = atomic_load_explicit(&s->drop_to, memory_order_acquire);
++        size_t w = atomic_load_explicit(&s->w, memory_order_acquire);
++        if (d > r) r = d;
++        size_t take = w - r < want ? w - r : want;
++        for (size_t done = 0; done < take; ) {
++            size_t off = (r + done) % KL_AU_RING;
++            size_t run = KL_AU_RING - off;
++            if (run > take - done) run = take - done;
++            const float *in = g_rings[i] + off * KL_AUDIO_OUT_CH;
++            float *out = dst + done * KL_AUDIO_OUT_CH;
++            for (size_t k = 0; k < run * KL_AUDIO_OUT_CH; k++) out[k] += in[k];
++            done += run;
++        }
++        atomic_store_explicit(&s->r, r + take, memory_order_release);
++        if (take > longest) longest = take;
++        // An underrun in an output that has begun is a real dropout; an empty one
++        // that has not (or is stopped) is just idle, and counting those would
++        // bury the signal under thousands of them.
++        if (take < want && atomic_load(&s->playing) && atomic_load(&s->fed)) {
++            atomic_fetch_add_explicit(&s->underruns, 1, memory_order_relaxed);
++            late = 1;
+         }
+     }
+-    atomic_fetch_add_explicit(&g_frames_played, take, memory_order_relaxed);
+-    atomic_store_explicit(&g_r, r + take, memory_order_release);
++    if (late) atomic_fetch_add_explicit(&g_underruns, 1, memory_order_relaxed);
++    if (!longest && flags) *flags |= kAudioUnitRenderAction_OutputIsSilence;
++    atomic_fetch_add_explicit(&g_frames_silent, want - longest, memory_order_relaxed);
++    atomic_fetch_add_explicit(&g_frames_played, longest, memory_order_relaxed);
++    if (atomic_load_explicit(&g_dump_on, memory_order_acquire)) dump_tap(dst, want);
+     return noErr;
+ }
+ 
+@@ -314,17 +351,17 @@ static int unit_create(void) {
+     CHECK(AudioComponentInstanceNew(comp, &g_unit), "AudioComponentInstanceNew");
+ 
+     double hw = measure_device_rate(g_unit);
+-    if (hw <= 0.0) hw = g_session_rate > 0.0 ? g_session_rate : (double)g_in_rate;
++    if (hw <= 0.0) hw = g_session_rate > 0.0 ? g_session_rate : 48000.0;
+     g_out_rate = hw;
+ 
+     AudioStreamBasicDescription fmt = {0};
+     fmt.mSampleRate       = g_out_rate;
+     fmt.mFormatID         = kAudioFormatLinearPCM;
+     fmt.mFormatFlags      = kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked;
+-    fmt.mChannelsPerFrame = g_out_ch;
++    fmt.mChannelsPerFrame = KL_AUDIO_OUT_CH;
+     fmt.mFramesPerPacket  = 1;
+     fmt.mBitsPerChannel   = 32;
+-    fmt.mBytesPerFrame    = (UInt32)(sizeof(float) * g_out_ch);
++    fmt.mBytesPerFrame    = (UInt32)(sizeof(float) * KL_AUDIO_OUT_CH);
+     fmt.mBytesPerPacket   = fmt.mBytesPerFrame;
+     CHECK(AudioUnitSetProperty(g_unit, kAudioUnitProperty_StreamFormat,
+                                kAudioUnitScope_Input, 0, &fmt, sizeof fmt),
+@@ -365,7 +402,7 @@ static int unit_start(void) {
+ }
+ 
+ // ---- open / close ----
+-int kl_audio_open(unsigned rate, unsigned channels, unsigned bits) {
++int kl_audio_open(const void *key, unsigned rate, unsigned channels, unsigned bits) {
+     if (!kl_env_on("KL_AUDIO", 1)) {
+         static int said;
+         if (!said++) fprintf(stderr, "  [au] KL_AUDIO=0 — no device, the feeder keeps its own clock\n");
+@@ -380,23 +417,24 @@ int kl_audio_open(unsigned rate, unsigned channels, unsigned bits) {
+     }
+ 
+     pthread_mutex_lock(&g_lock);
+-    if (g_open && rate == g_in_rate && channels == g_in_ch && bits == g_in_bits) {
++    if (src_find(key)) { pthread_mutex_unlock(&g_lock); return 0; }
++    kl_au_src *s = NULL;
++    for (int i = 0; i < KL_AU_MAX_SRC && !s; i++)
++        if (!atomic_load(&g_src[i].open)) s = &g_src[i];
++    if (!s) {
+         pthread_mutex_unlock(&g_lock);
+-        return 0;
++        fprintf(stderr, "  [au] %d outputs are open already — this one stays silent\n",
++                KL_AU_MAX_SRC);
++        return -1;
+     }
+-    if (g_open) unit_destroy();
+-    g_open = 0;
+-
+-    g_in_rate = rate; g_in_ch = channels; g_in_bits = bits;
+-    g_out_ch = channels == 1 ? 1 : 2;
+-    g_trace = kl_env_on("KL_AUDIO_TRACE", 0);
+-
+-    if (unit_create() != 0) { pthread_mutex_unlock(&g_lock); return -1; }
+-
+-    // The ring holds a full second so a scheduling hiccup on either side cannot
+-    // wrap it; the *fill target* is what sets latency, and it is much smaller.
+-    // Keeping those two separate is what lets the target grow to fit an
+-    // unexpectedly large guest buffer without reallocating anything.
++    // The device outlives any one output and never depends on its format, so a
++    // second output joins a running device without disturbing the first.
++    int first = !g_open;
++    if (first) g_trace = kl_env_on("KL_AUDIO_TRACE", 0);
++    if (first && unit_create() != 0) { pthread_mutex_unlock(&g_lock); return -1; }
++
++    // The ring holds far more than the *fill target*, which is what sets latency,
++    // so a scheduling hiccup on either side cannot wrap it.
+     // 80 ms is fine for a LOCAL mixer (FMOD), which never starves its own feed.
+     // A streamed guest (Steam Link) delivers audio over the network in bursts,
+     // and a stall shorter than the fill target is silently absorbed while a
+@@ -408,93 +446,86 @@ int kl_audio_open(unsigned rate, unsigned channels, unsigned bits) {
+     if (lat_ms < 10) lat_ms = 10;
+     if (lat_ms > 500) lat_ms = 500;
+ 
+-    free(g_ring);
+-    g_cap = (size_t)g_out_rate + 1;
+-    g_ring = calloc(g_cap * g_out_ch, sizeof(float));
+-    free(g_scratch);
+-    g_scratch_frames = 0;
+-    g_scratch = NULL;
+-    if (!g_ring) { unit_destroy(); pthread_mutex_unlock(&g_lock); return -1; }
+-
+-    g_target = (size_t)(g_out_rate * lat_ms / 1000.0);
+-    atomic_store(&g_w, 0); atomic_store(&g_r, 0);
+-    g_pos = 0.0;
+-    memset(g_prev, 0, sizeof g_prev);
+-    g_open = 1;
+-    g_interrupted = 0;
+-    // Once per process, not once per open: FMOD destroys and re-creates the
+-    // player, and a capture that restarted with it would silently keep only the
+-    // last few seconds of a long run.
+-    static int dump_tried;
+-    if (!dump_tried++) dump_open();
+-
+-    g_interrupt_ns = now_ns();
+-    // Shorter than the original 3 s, but NOT so short it fires before the audio
+-    // session has finished reactivating. The common interruption here is the
+-    // shell window closing as the immersive space takes over, whose ".ended" this
+-    // OS routinely drops; the session comes back on its own ~1–1.5 s later. Fire
+-    // BEFORE that and the restart lands on a still-dead session, plays silence,
+-    // and the heartbeat restarts again — several short jumps instead of one gap
+-    // (600 ms did exactly that). 1.5 s lands just past the reactivation, so the
+-    // single escape restart takes and the handoff recovers in one step.
+-    // KL_AUDIO_INTERRUPT_MAX_MS overrides — lower it if your recovery is faster.
+-    g_interrupt_max_ms = kl_env_int("KL_AUDIO_INTERRUPT_MAX_MS", 1500);
+-    // Start the unit immediately, even with nothing queued. A stopped unit is
+-    // one the OS is free to tear down harder than a running silent one, and the
+-    // render callback's timestamp is the watchdog's only heartbeat.
+-    unit_start();
++    atomic_store(&g_latency_ms, lat_ms);
++
++    s->key = key;
++    s->rate = rate; s->ch = channels;
++    s->pos = 0.0;
++    memset(s->prev, 0, sizeof s->prev);
++    src_drop(s);
++    atomic_store(&s->playing, 0);
++    atomic_store(&s->underruns, 0);
++    atomic_store_explicit(&s->open, 1, memory_order_release);
++    if (first) {
++        g_open = 1;
++        g_interrupted = 0;
++        // Once per process, not once per open: FMOD destroys and re-creates the
++        // player, and a capture that restarted with it would silently keep only the
++        // last few seconds of a long run.
++        static int dump_tried;
++        if (!dump_tried++) dump_open();
++
++        g_interrupt_ns = now_ns();
++        // Shorter than the original 3 s, but NOT so short it fires before the audio
++        // session has finished reactivating. The common interruption here is the
++        // shell window closing as the immersive space takes over, whose ".ended" this
++        // OS routinely drops; the session comes back on its own ~1–1.5 s later. Fire
++        // BEFORE that and the restart lands on a still-dead session, plays silence,
++        // and the heartbeat restarts again — several short jumps instead of one gap
++        // (600 ms did exactly that). 1.5 s lands just past the reactivation, so the
++        // single escape restart takes and the handoff recovers in one step.
++        // KL_AUDIO_INTERRUPT_MAX_MS overrides — lower it if your recovery is faster.
++        g_interrupt_max_ms = kl_env_int("KL_AUDIO_INTERRUPT_MAX_MS", 1500);
++        // Start the unit immediately, even with nothing queued. A stopped unit is
++        // one the OS is free to tear down harder than a running silent one, and the
++        // render callback's timestamp is the watchdog's only heartbeat.
++        unit_start();
++    }
++    int outputs = src_count();
+     pthread_mutex_unlock(&g_lock);
+     watchdog_start();
+ 
+     fprintf(stderr, "  [au] CoreAudio out: guest %u Hz/%u ch -> device %.0f Hz/%u ch, "
+-                    "%u ms target%s\n",
+-            rate, channels, g_out_rate, g_out_ch, lat_ms,
+-            fabs(g_out_rate - (double)rate) > 1.0 ? " (resampling)" : "");
++                    "%u ms target%s, %d output(s) open\n",
++            rate, channels, g_out_rate, KL_AUDIO_OUT_CH, lat_ms,
++            fabs(g_out_rate - (double)rate) > 1.0 ? " (resampling)" : "", outputs);
+     return 0;
+ }
+ 
+-void kl_audio_close(void) {
++// The caller has stopped the thread that writes to this output.
++void kl_audio_close(const void *key) {
+     pthread_mutex_lock(&g_lock);
+-    g_playing = 0;
+-    unit_destroy();
+-    // NOT dump_close(): FMOD destroys and re-creates the player during startup,
+-    // so closing here ended the capture 0.12 s into a 12.8 s run. The capture is
++    kl_au_src *s = src_find(key);
++    if (s) {
++        atomic_store(&s->playing, 0);
++        atomic_store_explicit(&s->open, 0, memory_order_release);
++    }
++    // NOT the capture: FMOD destroys and re-creates the player during startup, so
++    // closing it here ended the capture 0.12 s into a 12.8 s run. The capture is
+     // per-process and the report closes it.
+-    g_open = 0;
+-    free(g_ring);   g_ring = NULL;   g_cap = 0;
+-    free(g_scratch); g_scratch = NULL; g_scratch_frames = 0;
+-    atomic_store(&g_w, 0); atomic_store(&g_r, 0);
++    if (s && g_open && !src_count()) { unit_destroy(); g_open = 0; }
+     pthread_mutex_unlock(&g_lock);
+ }
+ 
+ int kl_audio_active(void) { return g_open && g_running; }
+ 
+-void kl_audio_play(void) {
+-    if (!g_open) return;
+-    g_playing = 1;
++void kl_audio_play(const void *key) {
++    kl_au_src *s = src_find(key);
++    if (!s) return;
++    atomic_store(&s->playing, 1);
+     pthread_mutex_lock(&g_lock);
+-    unit_start();
++    if (g_open && !g_interrupted) unit_start();
+     pthread_mutex_unlock(&g_lock);
+ }
+ 
+-void kl_audio_pause(void) { g_playing = 0; }
++void kl_audio_pause(const void *key) {
++    kl_au_src *s = src_find(key);
++    if (s) atomic_store(&s->playing, 0);
++}
+ 
+-void kl_audio_flush(void) {
+-    if (!g_open) return;
+-    // The read cursor belongs to the render thread, so it cannot simply be
+-    // assigned from here: a callback that had already loaded `r` would store
+-    // r+take afterwards and rewind the ring over stale audio. AudioOutputUnitStop
+-    // blocks until the callback has returned, which is the only cheap way to get
+-    // exclusive ownership of that cursor. Flushes happen on a play-state change,
+-    // so the cost is not on any hot path.
+-    pthread_mutex_lock(&g_lock);
+-    int was = g_running;
+-    if (was && g_unit) { AudioOutputUnitStop(g_unit); g_running = 0; }
+-    atomic_store(&g_r, atomic_load(&g_w));
+-    g_pos = 0.0;
+-    memset(g_prev, 0, sizeof g_prev);
+-    if (was) unit_start();
+-    pthread_mutex_unlock(&g_lock);
++void kl_audio_flush(const void *key) {
++    kl_au_src *s = src_find(key);
++    if (s) src_drop(s);
+ }
+ 
+ // ---- the OS taking the stream away ----
+@@ -518,25 +549,15 @@ void kl_audio_interrupted(int began) {
+ // the unit initialised against a sample rate the hardware no longer has, and
+ // that unit will start successfully and never call back.
+ int kl_audio_restart(void) {
+-    if (!g_open) return -1;
+     pthread_mutex_lock(&g_lock);
++    if (!g_open) { pthread_mutex_unlock(&g_lock); return -1; }   // closed meanwhile
+     unit_destroy();
+     int rc = unit_create();
+     if (rc == 0) {
+-        // A rate change means the ring's contents are at the wrong rate; drop
+-        // them rather than play them slow. Latency target scales with the rate.
+-        if (g_cap != (size_t)g_out_rate + 1) {
+-            size_t frames = (size_t)g_out_rate + 1;
+-            float *nr = calloc(frames * g_out_ch, sizeof(float));
+-            if (nr) {
+-                free(g_ring); g_ring = nr;
+-                g_target = (size_t)((double)g_target * g_out_rate / (double)(g_cap - 1));
+-                g_cap = frames;
+-            }
+-        }
+-        atomic_store(&g_r, atomic_load(&g_w));
+-        g_pos = 0.0;
+-        memset(g_prev, 0, sizeof g_prev);
++        // What is queued may be at the wrong rate now; drop it rather than play
++        // it slow. The latency target is in seconds, so it needs no change.
++        for (int i = 0; i < KL_AU_MAX_SRC; i++)
++            if (atomic_load(&g_src[i].open)) src_drop(&g_src[i]);
+         unit_start();
+     }
+     pthread_mutex_unlock(&g_lock);
+@@ -561,20 +582,20 @@ void kl_audio_session_ready(double sample_rate) {
+ // int16 interleaved at the guest rate -> float32 interleaved at the device
+ // rate, with linear interpolation across the chunk boundary. The virtual input
+ // stream is v[-1] = the last frame of the previous chunk, v[0..n-1] = this one,
+-// so g_pos carries fractional position between calls and a rate ratio of
++// so s->pos carries fractional position between calls and a rate ratio of
+ // exactly 1.0 degenerates to a straight copy.
+-static size_t convert(const int16_t *src, size_t n, float **out) {
+-    double ratio = (double)g_in_rate / g_out_rate;
++static size_t convert(kl_au_src *s, const int16_t *src, size_t n, float **out) {
++    double ratio = (double)s->rate / g_out_rate;
+     size_t max_out = (size_t)((double)(n + 2) / ratio) + 2;
+-    if (max_out > g_scratch_frames) {
+-        float *p = realloc(g_scratch, max_out * g_out_ch * sizeof(float));
++    if (max_out > s->scratch_frames) {
++        float *p = realloc(s->scratch, max_out * KL_AUDIO_OUT_CH * sizeof(float));
+         if (!p) return 0;
+-        g_scratch = p;
+-        g_scratch_frames = max_out;
++        s->scratch = p;
++        s->scratch_frames = max_out;
+     }
+-    float *dst = g_scratch;
+-    unsigned ich = g_in_ch, och = g_out_ch;
+-    double pos = g_pos;
++    float *dst = s->scratch;
++    unsigned ich = s->ch, och = KL_AUDIO_OUT_CH;
++    double pos = s->pos;
+     size_t produced = 0;
+ 
+     // The frame fetch folds channel mapping in: mono fans out, anything wider
+@@ -586,7 +607,7 @@ static size_t convert(const int16_t *src, size_t n, float **out) {
+     // interpolation weight there is 0, so the value is discarded — but the read
+     // is not, and it is two bytes past the guest's buffer.
+     #define FETCH(idx, ch) \
+-        ((idx) < 0 ? g_prev[ch] \
++        ((idx) < 0 ? s->prev[ch] \
+                    : (float)src[(size_t)((idx) < (long)n ? (idx) : (long)n - 1) * ich \
+                                 + ((ch) < ich ? (ch) : 0)] * (1.0f / 32768.0f))
+ 
+@@ -604,10 +625,10 @@ static size_t convert(const int16_t *src, size_t n, float **out) {
+ 
+     if (n > 0) {
+         for (unsigned c = 0; c < och; c++)
+-            g_prev[c] = (float)src[(n - 1) * ich + (c < ich ? c : 0)] * (1.0f / 32768.0f);
++            s->prev[c] = (float)src[(n - 1) * ich + (c < ich ? c : 0)] * (1.0f / 32768.0f);
+     }
+-    g_pos = pos - (double)n;
+-    if (g_pos < -1.0) g_pos = -1.0;
++    s->pos = pos - (double)n;
++    if (s->pos < -1.0) s->pos = -1.0;
+     *out = dst;
+     return produced;
+ }
+@@ -645,7 +666,7 @@ static void watchdog(void) {
+     if (idle <= limit) { g_wd_streak = 0; return; }
+     // The callback has genuinely stopped. Only worth rebuilding if the guest still
+     // wants sound; a stopped guest is just an idle device, not a fault to fight.
+-    if (!g_playing)    { g_wd_streak = 0; return; }
++    if (!any_playing()) { g_wd_streak = 0; return; }
+     if (g_wd_streak < 4 || (g_wd_streak % 20) == 0)
+         fprintf(stderr, "  [au] no render callback for %.2f s — restarting%s\n",
+                 (double)idle / 1e9,
+@@ -677,13 +698,14 @@ static void *watchdog_thread(void *unused) {
+     pthread_setname_np("klepton-audio-watchdog");
+     for (;;) {
+         nap_ms(250);
++        dump_drain(0);
+         if (!g_open) continue;
+         // The stuck-interruption escape. The OS deactivated the session on the
+         // way in and is supposed to tell us on the way out; when it does not,
+         // the only thing that distinguishes "still interrupted" from "the
+         // notification was lost" is trying. Bounded, so a real interruption (a
+         // call, another app taking the route) is not fought over.
+-        if (g_interrupted && g_playing) {
++        if (g_interrupted && any_playing()) {
+             uint64_t since = now_ns() - g_interrupt_ns;
+             if (since > (uint64_t)g_interrupt_max_ms * 1000000ull) {
+                 fprintf(stderr, "  [au] interrupted for %.1f s with no resume — "
+@@ -741,168 +763,112 @@ void kl_audio_resume(void) {
+     kl_audio_restart();
+ }
+ 
+-size_t kl_audio_write(const void *pcm, size_t bytes) {
+-    return kl_audio_write_src(NULL, pcm, bytes);
+-}
+-
+-size_t kl_audio_write_src(const void *src, const void *pcm, size_t bytes) {
++size_t kl_audio_write(const void *key, const void *pcm, size_t bytes) {
+     if (!g_open || !pcm || !bytes) return 0;
+-    unsigned in_frame = g_in_ch * 2;              // 16-bit, checked at open
++    kl_au_src *s = src_find(key);
++    if (!s) return 0;
++    unsigned in_frame = s->ch * 2;                // 16-bit, checked at open
+     size_t n = bytes / in_frame;
+     if (!n) return 0;
+ 
+     int peak = 0;
+     const int16_t *s16 = (const int16_t *)pcm;
+-    for (size_t i = 0; i < n * g_in_ch; i++) {
++    for (size_t i = 0; i < n * s->ch; i++) {
+         int v = s16[i] < 0 ? -s16[i] : s16[i];
+         if (v > peak) peak = v;
+     }
+-    if (peak > g_peak) g_peak = peak;
+-    if (!peak) g_silent_buffers++;
+-
+-    // The convert()/scratch state and the mix cursors are shared, so the whole
+-    // body is serialised: two feeder threads (Steam Link's two output streams)
+-    // reach here at once. The reader never takes this lock.
+-    pthread_mutex_lock(&g_wlock);
++    if (peak > atomic_load(&g_peak)) atomic_store(&g_peak, peak);
++    if (!peak) atomic_fetch_add(&g_silent_buffers, 1);
+ 
+     float *conv = NULL;
+-    size_t frames = convert((const int16_t *)pcm, n, &conv);
+-    if (!frames) { pthread_mutex_unlock(&g_wlock); return 0; }
+-    g_writes++;
+-
+-    // The target has to be able to hold at least two of these, or the wait
+-    // below can never be satisfied and every write times out.
+-    if (g_target < frames * 2) {
+-        g_target = frames * 2;
+-        if (g_target > g_cap - 1) g_target = g_cap - 1;
+-    }
+-
+-    int slot = src_slot(src);
+-    // **One source takes the shared write cursor, and that is the whole of the
+-    // single-producer path.** The per-source cursor and the mix exist for a
+-    // guest with TWO output streams (Steam Link opens a float one and an int16
+-    // one); every other guest has exactly one, and for it `g_w` IS that
+-    // source's position by definition. Deriving it from a second cursor instead
+-    // was measured to starve the producer outright: Beat Saber went from 13692
+-    // writes with 0 underruns to 78 writes with 8599, i.e. the guest's mixer —
+-    // which is paced by this call — stalled. The equivalence was argued rather
+-    // than constructed; this constructs it.
+-    int mixing = g_src_n > 1;
+-    uint64_t r0 = atomic_load_explicit(&g_r, memory_order_acquire);
+-    uint64_t pos;
+-    if (!mixing) {
+-        pos = atomic_load_explicit(&g_w, memory_order_relaxed);
+-    } else {
+-        pos = g_src_pos[slot];
+-        // (Re)sync a new or stalled source to the latency target ahead of the
+-        // reader, so its samples mix with the others in step — not in the past
+-        // (already played as silence) nor so far ahead the ring wraps under it.
+-        if (pos < r0 || pos > r0 + g_cap) {
+-            uint64_t back = g_target > frames ? g_target - frames : 0;
+-            pos = r0 + back;
+-        }
+-    }
+-
+-    // Block until this source is no more than the latency target ahead of the
+-    // reader — THIS is the clock, exactly as the single-source path was, and it
+-    // paces both streams to the device rate.
++    size_t frames = convert(s, s16, n, &conv);
++    // Fewer than one device frame came out of a very short buffer: it is held in
++    // the resampler, not refused.
++    if (!frames) return conv ? bytes : 0;
++    unsigned long count = atomic_fetch_add(&g_writes, 1) + 1;
++
++    // The target has to be able to hold at least two of these, or the wait below
++    // can never be satisfied and every write times out.
++    size_t target = (size_t)(g_out_rate * atomic_load(&g_latency_ms) / 1000.0);
++    if (target < frames * 2) target = frames * 2;
++    if (target > KL_AU_RING) target = KL_AU_RING;
++
++    // Block until this output is no more than the target ahead of the device.
++    // THIS is the guest's clock. Nothing is held while it waits.
++    float *ring = g_rings[s - g_src];
++    size_t w = atomic_load_explicit(&s->w, memory_order_relaxed);
+     uint64_t deadline = now_ns() + 2000ull * 1000000ull;
+     size_t written = 0;
+     while (written < frames) {
+-        uint64_t r = atomic_load_explicit(&g_r, memory_order_acquire);
+-        uint64_t here = pos + written;
+-        if (here < r) here = r;                       // never write in the past
+-        uint64_t ahead = here - r;
+-        size_t room = ahead < g_target ? (size_t)(g_target - ahead) : 0;
+-        if (ahead < g_cap && g_cap - (size_t)ahead < room) room = g_cap - (size_t)ahead;
+-        size_t take = frames - written;
+-        if (take > room) take = room;
+-
++        size_t fill = w - atomic_load_explicit(&s->r, memory_order_acquire);
++        size_t take = fill < target ? target - fill : 0;
++        if (take > frames - written) take = frames - written;
+         if (take) {
+-            if (!mixing) {
+-                // A COPY, in runs, exactly as the single-producer path always
+-                // did: with one source there is nothing to sum with, and a
+-                // read-modify-write of every sample is both slower and only
+-                // correct if the slot is already silent.
+-                for (size_t done = 0; done < take; ) {
+-                    size_t off = (size_t)((here + done) % g_cap);
+-                    size_t run = g_cap - off;
+-                    if (run > take - done) run = take - done;
+-                    memcpy(g_ring + off * g_out_ch,
+-                           conv + (written + done) * g_out_ch,
+-                           run * g_out_ch * sizeof(float));
+-                    done += run;
+-                }
+-            } else {
+-                for (size_t k = 0; k < take; k++) {
+-                    size_t off = (size_t)((here + k) % g_cap);
+-                    const float *sp = conv + (written + k) * g_out_ch;
+-                    float *dp = g_ring + off * g_out_ch;
+-                    for (unsigned c = 0; c < g_out_ch; c++) dp[c] += sp[c];   // MIX
+-                }
++            for (size_t done = 0; done < take; ) {
++                size_t off = (w + done) % KL_AU_RING;
++                size_t run = KL_AU_RING - off;
++                if (run > take - done) run = take - done;
++                memcpy(ring + off * KL_AUDIO_OUT_CH, conv + (written + done) * KL_AUDIO_OUT_CH,
++                       run * KL_AUDIO_OUT_CH * sizeof(float));
++                done += run;
+             }
+             written += take;
+-            uint64_t nf = pos + written;
+-            if (nf < r) nf = r;
+-            uint64_t curw = atomic_load_explicit(&g_w, memory_order_relaxed);
+-            if (nf > curw) atomic_store_explicit(&g_w, nf, memory_order_release);
++            w += take;
++            atomic_store_explicit(&s->w, w, memory_order_release);
++            atomic_store(&s->fed, 1);
+             continue;
+         }
+ 
+         // Full. A stop / interruption / lost device must break the loop, or the
+         // feeder wedges holding nothing and the guest's mixer stalls behind it.
+-        if (!g_playing || g_interrupted) break;
+-        watchdog();
+-        if (now_ns() > deadline) { g_short_writes++; break; }
++        if (!atomic_load(&s->playing) || g_interrupted) break;
++        if (now_ns() > deadline) { atomic_fetch_add(&g_short_writes, 1); break; }
+         nap_ms(2);
+     }
+-    g_src_pos[slot] = pos + written < r0 ? r0 : pos + written;
+-    // A source that appears LATE must not inherit a cursor from the
+-    // single-source era: the moment a second one registers, both are resynced
+-    // against the reader on their next write by the ladder above.
+-    if (!mixing && g_src_n > 1) g_src_pos[slot] = 0;
+-
+-    dump_write(conv, written);
+ 
+-    if (g_trace && (g_writes % 200) == 1) {
+-        size_t fill = atomic_load(&g_w) - atomic_load(&g_r);
++    if (g_trace && (count % 200) == 1) {
++        size_t fill = w - atomic_load(&s->r);
+         fprintf(stderr, "  [au] write #%lu src%d: %zu in -> %zu out, fill %zu/%zu "
+                         "(%.1f ms), %d src(s), underruns %u\n",
+-                g_writes, slot, n, frames, fill, g_target,
+-                1000.0 * (double)fill / g_out_rate, g_src_n,
+-                atomic_load(&g_underruns));
++                count, (int)(s - g_src), n, frames, fill, target,
++                1000.0 * (double)fill / g_out_rate, src_count(),
++                atomic_load(&s->underruns));
+     }
+ 
+     // Periodic peak verdict, WITHOUT the trace flag: "can I hear anything?" is a
+     // question a normal run has to be able to answer. A peak of 0 across hundreds
+     // of buffers means the guest's mixer is running but producing silence (banks
+     // not loaded, no events) — a different bug from an output that never opened.
+-    if ((g_writes % 1000) == 1) {
++    if ((count % 1000) == 1) {
++        int pk = atomic_load(&g_peak);
+         fprintf(stderr, "  [au] guest PCM so far: peak %d/32767, %lu of %lu "
+-                        "buffers all-zero — %s\n",
+-                g_peak, g_silent_buffers, g_writes,
+-                g_peak ? "producing audio" : "ONLY SILENCE so far");
++                        "buffers all-zero, %u underrun(s) — %s\n",
++                pk, atomic_load(&g_silent_buffers), count, atomic_load(&g_underruns),
++                pk ? "producing audio" : "ONLY SILENCE so far");
+     }
+-    pthread_mutex_unlock(&g_wlock);
+-    return written == frames ? bytes : written * in_frame;
++    return written == frames ? bytes : n * written / frames * in_frame;
+ }
+ 
+-unsigned kl_audio_underruns(void) { return atomic_load(&g_underruns); }
++unsigned kl_audio_underruns(const void *key) {
++    kl_au_src *s = src_find(key);
++    return s ? atomic_load(&s->underruns) : 0;
++}
+ 
+ void kl_audio_report(FILE *f) {
+     if (!g_writes && !g_open) return;
+-    dump_close();   // the report is the last thing a clean run does
++    dump_drain(1);   // the report is the last thing a clean run does
+     uint64_t played = atomic_load(&g_frames_played);
++    int pk = atomic_load(&g_peak);
+     fprintf(f, "  CoreAudio: %.2f s played, %u underruns (%.3f s of silence filled), "
+                "%lu writes (%lu short), %lu restarts\n",
+             g_out_rate > 0 ? (double)played / g_out_rate : 0.0,
+             atomic_load(&g_underruns),
+             g_out_rate > 0 ? (double)atomic_load(&g_frames_silent) / g_out_rate : 0.0,
+-            g_writes, g_short_writes, g_restarts);
++            atomic_load(&g_writes), atomic_load(&g_short_writes), g_restarts);
+     fprintf(f, "  guest PCM: peak %d/32767 (%.1f dBFS), %lu of %lu buffers all-zero — %s\n",
+-            g_peak, g_peak ? 20.0 * log10((double)g_peak / 32767.0) : -1e9,
+-            g_silent_buffers, g_writes,
+-            g_peak ? "the guest produced audio" : "THE GUEST PRODUCED ONLY SILENCE");
++            pk, pk ? 20.0 * log10((double)pk / 32767.0) : -1e9,
++            atomic_load(&g_silent_buffers), atomic_load(&g_writes),
++            pk ? "the guest produced audio" : "THE GUEST PRODUCED ONLY SILENCE");
+     // The capture twin of the line above: it ran only if a guest opened an input
+     // stream with the mic toggle on, so it is silent (no line) on the common
+     // playback-only run.
+diff --git a/runtime/media/kl_audio.h b/runtime/media/kl_audio.h
+index 60915ba..d305f69 100644
+--- a/runtime/media/kl_audio.h
++++ b/runtime/media/kl_audio.h
+@@ -24,31 +24,31 @@
+ #include <stdio.h>
+ #include <stdint.h>
+ 
+-// Open the device for a guest stream of `rate` Hz, `channels` channels,
++// A guest may have several outputs open at once. `src` names one: any pointer the
++// caller owns for as long as the output is open. Each has its own format, queue
++// and play state, and the device mixes them; it opens with the first and closes
++// with the last.
++//
++// Open an output for a guest stream of `rate` Hz, `channels` channels,
+ // `bits` bits per sample (16 is the only width FMOD produces and the only one
+ // implemented). Returns 0 on success; on failure the caller must keep its own
+-// clock. Idempotent for an identical format, reopens for a different one.
+-int  kl_audio_open(unsigned rate, unsigned channels, unsigned bits);
+-void kl_audio_close(void);
++// clock. Does nothing for a `src` that is open already. Stop writing to an output
++// before closing it.
++int  kl_audio_open(const void *src, unsigned rate, unsigned channels, unsigned bits);
++void kl_audio_close(const void *src);
+ 
+ // Playback state. Stopping drops whatever is still queued, because the guest
+ // stops precisely when it is about to release the buffers it enqueued.
+-void kl_audio_play(void);
+-void kl_audio_pause(void);
+-void kl_audio_flush(void);
++void kl_audio_play(const void *src);
++void kl_audio_pause(const void *src);
++void kl_audio_flush(const void *src);
+ 
+ // Push one guest buffer. Converts, resamples and blocks until it fits inside
+ // the latency target — i.e. returns after roughly the buffer's own duration,
+ // paced by the audio device rather than by a sleep. Returns the number of
+ // bytes accepted; short only when the sink is stopping or wedged, which the
+ // caller should treat as "fall back to your own clock for this buffer".
+-size_t kl_audio_write(const void *pcm, size_t bytes);
+-
+-// Same, but tagged with an opaque per-producer key so several producers can feed
+-// ONE device and be MIXED rather than corrupt each other's writes. Steam Link's
+-// VR client opens two output streams at once; each passes its stream pointer as
+-// `src`. kl_audio_write(pcm,bytes) is exactly this with src == NULL (one source).
+-size_t kl_audio_write_src(const void *src, const void *pcm, size_t bytes);
++size_t kl_audio_write(const void *src, const void *pcm, size_t bytes);
+ 
+ // True once a device is open and running, i.e. kl_audio_write is the clock.
+ int  kl_audio_active(void);
+@@ -75,11 +75,11 @@ void kl_audio_resume(void);
+ // output unit initialised against the wrong rate fails at AudioUnitInitialize.
+ void kl_audio_session_ready(double sample_rate);
+ 
+-// How many times the render callback found the ring empty while the guest
+-// thought it was playing. Exposed because AAudio's AAudioStream_getXRunCount is
++// How many times the render callback found this output empty after it had begun
++// playing. Exposed because AAudio's AAudioStream_getXRunCount is
+ // exactly this number and FMOD polls it to size its own buffer — answering a
+ // constant 0 there is a claim that the device never underruns.
+-unsigned kl_audio_underruns(void);
++unsigned kl_audio_underruns(const void *src);
+ 
+ void kl_audio_report(FILE *f);
+ 
+diff --git a/runtime/media/kl_opensl.c b/runtime/media/kl_opensl.c
+index fe63a6c..9752101 100644
+--- a/runtime/media/kl_opensl.c
++++ b/runtime/media/kl_opensl.c
+@@ -209,7 +209,6 @@ typedef struct kl_sl_player {
+     unsigned generation;                    // bumped on every re-creation
+ 
+     unsigned rate, channels, bits;          // from the PCM format
+-    int      mixes;                          // 1: feed kl_audio; 0: usleep-pace only
+     unsigned long consumed;
+ } kl_sl_player;
+ 
+@@ -263,14 +262,11 @@ static kl_sl_recorder g_recorder;
+ // 44.1 kHz output. A single g_player made the second CreateAudioPlayer memset the
+ // first out of existence (player_stop + memset), so FMOD's live, playing output
+ // was destroyed the instant UE4's was created and the game went silent. Each slot
+-// is an independent player with its own feeder; kl_audio mixes them by source key
+-// (kl_audio_write_src, the same per-source path Steam Link's two streams use).
++// is an independent player with its own feeder and its own kl_audio output.
+ #define KL_SL_MAX_PLAYERS 4
+ static kl_sl_player g_players[KL_SL_MAX_PLAYERS];
+-static int          g_audio_users;     // players that opened kl_audio (refcount)
+-static unsigned     g_device_rate;     // the rate the device was opened at (first player)
+ static pthread_mutex_t g_players_lock = PTHREAD_MUTEX_INITIALIZER;
+-static unsigned long g_buffers_consumed;
++static _Atomic unsigned long g_buffers_consumed;
+ 
+ // Resolve the owning player from an interface pointer. The object interface
+ // pointer IS the player (obj_vt is the first field); the play/bq/cfg pointers sit
+@@ -349,7 +345,7 @@ static void *feeder(void *arg) {
+         // draining) leaves the remainder to be paced the old way. That keeps one
+         // code path for both cases: with no audio, `played` is 0 and this is
+         // byte-for-byte the usleep loop it replaced.
+-        size_t played = (buf && p->mixes) ? kl_audio_write_src(p, buf, size) : 0;
++        size_t played = buf ? kl_audio_write(p, buf, size) : 0;
+         if (played < size) {
+             uint64_t rem = ((uint64_t)size - played) / frame;
+             useconds_t us = (useconds_t)(rem * 1000000ull / rate);
+@@ -399,31 +395,10 @@ static SLresult obj_Realize(SLObjectItf self, SLboolean async) {
+     kl_sl_player *p = obj_as_player(self);
+     if (p && !p->started) {
+         // Open the device before the feeder exists, so its first buffer already
+-        // has somewhere to go. Only the FIRST player opens it (and fixes the
+-        // ring's format); later players mix into that same device by source key.
+-        // A failure here is not fatal — the feeder falls back to usleep pacing,
+-        // which is what this player did for its whole life before kl_audio.c.
+-        // kl_audio has ONE input rate (the ring + per-source mix cursors assume
+-        // it). The first player fixes that rate; a later player at the SAME rate
+-        // mixes in, but one at a DIFFERENT rate (vampire: UE4's 44.1 kHz output
+-        // alongside FMOD's 48 kHz) would advance the mix cursor at the wrong step
+-        // and desync the ring — heard as the render callback starving and the
+-        // device restarting (the "no render callback for N s" breakup). So a
+-        // mismatched-rate player does NOT feed kl_audio; it paces with usleep and
+-        // stays silent to the device, which is correct when it is the secondary,
+-        // near-silent output (UE4's here). Same-rate players mix as before.
+-        if (g_audio_users == 0) {
+-            kl_audio_open(p->rate, p->channels, p->bits);
+-            g_device_rate = p->rate;
+-            p->mixes = 1;
+-        } else {
+-            p->mixes = (p->rate == g_device_rate);
+-            if (!p->mixes)
+-                fprintf(stderr, "  [sl] player #%d at %u Hz != device %u Hz — pacing "
+-                        "silently (not mixed) to avoid ring desync\n",
+-                        (int)(p - g_players), p->rate, g_device_rate);
+-        }
+-        g_audio_users++;
++        // has somewhere to go. A failure here is not fatal — the feeder falls back
++        // to usleep pacing, which is what this player did for its whole life
++        // before kl_audio.c.
++        kl_audio_open(p, p->rate, p->channels, p->bits);
+         p->started = p->running = 1;
+         pthread_create(&p->thread, NULL, feeder, p);
+     }
+@@ -469,21 +444,13 @@ static const struct SLObjectItf_ g_obj_vt = {
+ };
+ 
+ // ---- SLPlayItf ----
+-static int any_player_playing(void) {
+-    for (int i = 0; i < KL_SL_MAX_PLAYERS; i++)
+-        if (g_players[i].started && g_players[i].state == SL_PLAYSTATE_PLAYING)
+-            return 1;
+-    return 0;
+-}
+ static SLresult play_SetPlayState(SLPlayItf self, SLuint32 state) {
+     kl_sl_player *p = KL_SL_PLAY_P(self);
+     // Before the lock, and before waiting: the feeder may be parked inside
+     // kl_audio_write waiting for the ring to drain, and that wait only ends
+     // when the sink stops being "playing". Doing this after player_wait_cb
+-    // would be waiting for a thread we have not yet told to stop. The device is
+-    // SHARED across players, so this briefly unblocks every feeder — the others
+-    // re-check their own state (still PLAYING) and carry on once it resumes.
+-    if (state != SL_PLAYSTATE_PLAYING) kl_audio_pause();
++    // would be waiting for a thread we have not yet told to stop.
++    if (state != SL_PLAYSTATE_PLAYING) kl_audio_pause(p);
+     pthread_mutex_lock(&p->lock);
+     p->state = state;
+     pthread_cond_signal(&p->wake);
+@@ -494,11 +461,9 @@ static SLresult play_SetPlayState(SLPlayItf self, SLuint32 state) {
+     // The queued audio is dropped rather than drained, for the same reason the
+     // callback wait above exists: the guest stops precisely when it is about to
+     // release the buffers it enqueued, and real OpenSL does not go on playing
+-    // them. Draining would sound better and be wrong. Only PAUSE/FLUSH the
+-    // shared device when NO other player is left playing, or one output stopping
+-    // would silence the others (vampire's FMOD would die when UE4's stops).
+-    if (state == SL_PLAYSTATE_PLAYING || any_player_playing()) kl_audio_play();
+-    else                                                       kl_audio_flush();
++    // them. Draining would sound better and be wrong.
++    if (state == SL_PLAYSTATE_PLAYING) kl_audio_play(p);
++    else                               kl_audio_flush(p);
+     fprintf(stderr, "  [sl] play state -> %s\n",
+             state == SL_PLAYSTATE_PLAYING ? "PLAYING" :
+             state == SL_PLAYSTATE_PAUSED  ? "PAUSED" : "STOPPED");
+@@ -585,7 +550,7 @@ static SLresult eng_CreateOutputMix(SLEngineItf self, SLObjectItf *out, SLuint32
+ // memmove through a null pointer, several layers from the actual mistake.
+ static void player_stop(kl_sl_player *p) {
+     if (!p->started) return;
+-    kl_audio_pause();          // so a feeder parked in kl_audio_write can be joined
++    kl_audio_pause(p);         // so a feeder parked in kl_audio_write can be joined
+     pthread_mutex_lock(&p->lock);
+     p->running = 0;
+     p->state = SL_PLAYSTATE_STOPPED;
+@@ -594,12 +559,7 @@ static void player_stop(kl_sl_player *p) {
+     pthread_mutex_unlock(&p->lock);
+     pthread_join(p->thread, NULL);
+     p->started = 0;
+-    // The device is shared: close it only when the LAST player is gone, and if
+-    // others remain, un-pause it so their feeders resume (the pause above hit
+-    // every feeder, not just this one's).
+-    if (g_audio_users > 0) g_audio_users--;
+-    if (g_audio_users == 0) kl_audio_close();   // only after the join: feeder is the producer
+-    else if (any_player_playing()) kl_audio_play();
++    kl_audio_close(p);         // only after the join: the feeder writes to it
+     pthread_mutex_destroy(&p->lock);
+     pthread_cond_destroy(&p->wake);
+     pthread_cond_destroy(&p->cb_done);
