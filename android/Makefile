@@ -89,8 +89,8 @@ $(OUT)/kl/%.o: $(KL)/% $(RT_HEADERS) Makefile apk_assets.h apk_assets_redirect.h
 	@mkdir -p $(dir $@)
 	cd $(KL) && $(CC) $(RT_CFLAGS) $(if $(filter %.c,$<),$(APK_IO_FLAGS)) -c $< -o $@
 
-$(OUT)/quest_host: main.c guest_loader.c openbrush.c native_app.c libc_extra.c gl_caps.c sourcevr_shader_probe.c wide_va.S openbrush_probe.c space_trace.c space_trace.h openbrush_probe.h bridge.h apk_assets.c apk_assets.h $(OUT)/bridge.o $(OUT)/gles_metal.o $(RT_OBJS) $(APK_MODE)
-	$(CC) $(CFLAGS) $(KL_INC) main.c guest_loader.c openbrush.c native_app.c libc_extra.c gl_caps.c sourcevr_shader_probe.c wide_va.S openbrush_probe.c space_trace.c apk_assets.c $(OUT)/bridge.o $(OUT)/gles_metal.o $(RT_OBJS) $(FRAMEWORKS) -o $@
+$(OUT)/quest_host: main.c guest_loader.c openbrush.c native_app.c libc_extra.c gl_caps.c sourcevr_shader_probe.c wide_va.S openbrush_probe.c space_trace.c space_trace.h openbrush_probe.h bridge.h apk_assets.c steam_client.c apk_assets.h $(OUT)/bridge.o $(OUT)/gles_metal.o $(RT_OBJS) $(APK_MODE)
+	$(CC) $(CFLAGS) $(KL_INC) main.c guest_loader.c openbrush.c native_app.c libc_extra.c gl_caps.c sourcevr_shader_probe.c wide_va.S openbrush_probe.c space_trace.c apk_assets.c steam_client.c $(OUT)/bridge.o $(OUT)/gles_metal.o $(RT_OBJS) $(FRAMEWORKS) -o $@
 
 $(OUT)/mock-runtime.dylib: tests/mock_runtime.c bridge.h
 	@mkdir -p $(OUT)

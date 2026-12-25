@@ -315,6 +315,20 @@ class ThresholdRun(unittest.TestCase):
         staged = run / 'userdata' / 'obb' / obb.name
         self.assertEqual(staged.read_bytes(), b'assets')
         self.assertEqual(staged.resolve(), obb.resolve())
+        # A profile's own folder keeps saves between runs, and restaging the asset file is harmless.
+        saves = fixture.dir / 'saves'
+        fixture.profile(id='quest', guest='android', linux=None, restore_files=[], record_session=False,
+                        android={'pin': str(pin), 'app_root': str(fixture.dir), 'apk': str(apk), 'loader': '/x/loader',
+                                 'userdata': str(saves),
+                                 'obb': {'path': str(obb), 'bytes': 6, 'sha256': tr.sha256(obb)}})
+        for name in ('first', 'second'):
+            code, _, err = fixture.run('quest', '--output', str(fixture.ws / 'runs' / name))
+            self.assertEqual(code, 0, err)
+            self.assertFalse((fixture.ws / 'runs' / name / 'userdata').exists())
+            self.assertEqual((saves / 'obb' / obb.name).resolve(), obb.resolve())
+            if name == 'first':
+                (saves / 'progress').write_text('level 3')
+        self.assertEqual((saves / 'progress').read_text(), 'level 3')
         obb.write_bytes(b'edited')
         code, _, err = fixture.run('quest', '--output', str(fixture.ws / 'runs' / 'modified'))
         self.assertEqual(code, 2, err)

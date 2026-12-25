@@ -388,6 +388,15 @@ class AndroidGuest:
         for path in section.get('files', []):
             if not Path(path).exists():
                 problems.append(f'missing: {path}')
+        saves = section.get('userdata')
+        if saves is not None and (not isinstance(saves, str) or not Path(saves).is_absolute()):
+            raise ProfileError('android.userdata must be an absolute folder path')
+
+    @staticmethod
+    def userdata(section, out):
+        """The app's private storage: the profile's own folder, which keeps saves between runs, or
+        without one a fresh folder in the run."""
+        return Path(section.get('userdata') or Path(out) / 'userdata')
 
     @staticmethod
     def environment(out, scope):
@@ -401,18 +410,21 @@ class AndroidGuest:
         mode = (['--native-app', pin['target']] if pin.get('kind') == 'native' else
                 ['--openbrush'] if pin.get('target', 'openbrush') == 'openbrush' else ['--unity-app', pin['target']])
         return ([str(components['host']), '--loader', section['loader'], *mode, section['app_root'],
-                 '--apk', section['apk'], '--userdata', str(Path(section['_run']) / 'userdata'), *arguments],
+                 '--apk', section['apk'], '--userdata', str(AndroidGuest.userdata(section, section['_run'])), *arguments],
                 str(Path(components['host']).parent))
 
     @staticmethod
     def prepare(out, plan):
-        userdata = out / 'userdata'
+        userdata = AndroidGuest.userdata(plan, out)
         userdata.mkdir(parents=True, exist_ok=True)
         if 'obb' in plan:
             source = Path(plan['obb']['path'])
             directory = userdata / 'obb'
-            directory.mkdir()
-            (directory / source.name).symlink_to(source)
+            directory.mkdir(exist_ok=True)
+            link = directory / source.name
+            if link.is_symlink():
+                link.unlink()
+            link.symlink_to(source)
 
 
 GUESTS = {'linux': LinuxGuest, 'android': AndroidGuest}
@@ -426,7 +438,8 @@ def client_vulkan_loader(runtime_json, selected):
     """The Vulkan loader the OpenXR client library links, which sits beside it.
 
     The game, xrizer and Monado's client share one process, so they must share one loader. A local
-    Monado build brings its own copy, and xrizer refuses to run beside a second one."""
+    Monado build brings its own copy, and xrizer refuses to run beside a second one. For Android
+    guests this folder is also DYLD_LIBRARY_PATH, so it decides which Monado client is loaded."""
     try:
         library = json.loads(Path(runtime_json).read_text())['runtime']['library_path']
         beside = (Path(runtime_json).parent / library).resolve().parent / 'libvulkan.1.dylib'
@@ -455,8 +468,7 @@ def guest_dependencies(profile, out, base_env, selected_stack, component_set=Non
         scope['monado.runtime_json'] = native['runtime_json']
         if managed.get('vulkan_loader'):
             scope['vulkan.loader'] = managed['vulkan_loader']
-        if profile['guest'] == 'linux':
-            scope['vulkan.loader'] = client_vulkan_loader(native['runtime_json'], scope['vulkan.loader'])
+        scope['vulkan.loader'] = client_vulkan_loader(native['runtime_json'], scope['vulkan.loader'])
     components, errors, paths = {}, {}, {}
     for name, value in raw.items():
         try:
@@ -610,6 +622,7 @@ def build_plan(profile, out, params, component_set, component_overrides, extra_e
         'after_run': expand(profile.get('after_run'), scope) if profile.get('after_run') else None,
         'file_limit': profile.get('file_limit'), 'problems': problems,
         **({'obb': section['obb']} if profile['guest'] == 'android' and 'obb' in section else {}),
+        **({'userdata': section['userdata']} if profile['guest'] == 'android' and 'userdata' in section else {}),
     }
 
 
