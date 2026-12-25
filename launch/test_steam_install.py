@@ -5,11 +5,10 @@
 
   python3 launch/test_steam_install.py
 """
-import importlib.machinery
-import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import shlex
 import shutil
 import struct
@@ -22,15 +21,12 @@ from unittest import mock
 HERE = Path(__file__).resolve().parent
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(HERE))
+import android_steam
 import steam_install as si
 import test_threshold_run as base
 
 tr = base.tr
-TOOL = HERE.parent / 'linux/alyx/steam-tool/run'
-loader = importlib.machinery.SourceFileLoader('steam_tool', str(TOOL))
-tool = importlib.util.module_from_spec(importlib.util.spec_from_loader('steam_tool', loader))
-loader.exec_module(tool)
-
+TOOL = HERE.parent / 'steam-tool/run'
 
 def library(name=None):
     """A minimal ELF library, with a SONAME if given."""
@@ -176,45 +172,147 @@ class Running(unittest.TestCase):
             self.assertEqual(out.stdout.strip(), 'True', out.stderr)
 
 
+class PlayerArguments(unittest.TestCase):
+    STEAM = ['-vr', '-steam', '-noasserts', '-nopassiveasserts', '+map', 'startup', '-vulkan']
+
+    def test_alyx_keeps_only_the_players_own_options(self):
+        with mock.patch.object(tr, 'RUNTIME', HERE.parent):
+            self.assertEqual(tr.steam_app('546560', [*self.STEAM, 'MWXR_ALYX=native']), ('alyx', []))
+            self.assertEqual(tr.steam_app('546560', [*self.STEAM, 'A=1', '%command%', '-novid', '+map', 'a1_intro']),
+                             ('alyx', ['-novid', '+map', 'a1_intro']))
+
+    def test_android_games_are_found_by_app_id_and_others_are_refused(self):
+        with mock.patch.object(tr, 'RUNTIME', HERE.parent):
+            self.assertEqual(tr.steam_app('617830', ['-x']), ('superhot-vr', []))
+            self.assertEqual(tr.steam_app('1079800', []), ('pistol-whip', []))
+            with self.assertRaisesRegex(tr.SteamProblems, 'choose a different tool'):
+                tr.steam_app('620', [])
+
+
+class AndroidSteam(unittest.TestCase):
+    """The APK contents are stubbed here; android/tools has the tests for reading and unpacking one."""
+
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp(prefix='android-steam-test-')).resolve()
+        self.addCleanup(shutil.rmtree, self.dir, ignore_errors=True)
+        self.root = self.dir / 'steamapps/common/Demo'
+        self.root.mkdir(parents=True)
+        self.apk = self.root / 'demo.apk'
+        self.apk.write_bytes(b'one')
+        self.game = {'id': 'demo', 'appid': 7, 'depot': '9', 'title': 'Demo', 'apk': 'demo.apk', 'package': 'com.demo'}
+        self.calls = 0
+        self.package, self.supported, self.fail = 'com.demo', True, False
+        test = self
+
+        class Adapter:
+            id = 'stub'
+
+            @staticmethod
+            def prepare(apk, pin, tree, *rest):
+                test.calls += 1
+                tree.mkdir()
+                (tree / 'content').write_bytes(apk.read_bytes())
+                if test.fail:
+                    raise ValueError('disk full')
+                pin.write_text(json.dumps({'app': 'com.demo'}))
+                return {'files': [], 'environment': {}, 'component_defaults': {'zink': 'z'}}
+
+        self.quest = android_steam.importer(HERE.parent)
+        for p in (mock.patch.object(self.quest, 'ADAPTERS', (Adapter,)), mock.patch('shutil.which', lambda name: '/bin/' + name),
+                  mock.patch.object(self.quest, 'inspect', lambda apk: {'supported': test.supported, 'problems': ['no OpenXR'],
+                                    'package': test.package, 'adapter': 'stub', 'engine': 'Unity', 'title': 'x'})):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def prepare(self):
+        return android_steam.prepare(HERE.parent, self.dir / 'home', self.game, self.root)
+
+    def test_unpacked_once_and_again_after_an_update(self):
+        folder, record = self.prepare()
+        self.assertEqual(self.prepare(), (folder, record))
+        self.assertEqual(self.calls, 1)
+        self.apk.write_bytes(b'two!')
+        self.assertEqual(self.prepare()[0], folder)
+        self.assertEqual((self.calls, (folder / 'app/content').read_bytes()), (2, b'two!'))
+        self.assertEqual([p.name for p in folder.parent.iterdir()], ['demo'])
+        self.assertEqual(sorted(p.name for p in folder.iterdir()), ['app', 'pin.json', 'prepared.json'])
+
+    def test_a_failure_leaves_the_previous_version_and_no_litter(self):
+        folder, _ = self.prepare()
+        self.apk.write_bytes(b'two!')
+        self.fail = True
+        with self.assertRaisesRegex(ValueError, 'disk full'):
+            self.prepare()
+        self.assertEqual((folder / 'app/content').read_bytes(), b'one')
+        self.assertEqual([p.name for p in folder.parent.iterdir()], ['demo'])
+
+    def test_other_or_unsupported_apps_are_refused(self):
+        self.package = 'com.other'
+        with self.assertRaisesRegex(ValueError, 'is not Demo'):
+            self.prepare()
+        self.package, self.supported = 'com.demo', False
+        with self.assertRaisesRegex(ValueError, 'cannot run yet: no OpenXR'):
+            self.prepare()
+        self.assertEqual(self.calls, 0)
+
+    def test_profile_uses_steams_apk_and_keeps_saves_apart(self):
+        folder, record = self.prepare()
+        p = android_steam.profile(HERE.parent, self.dir / 'home', self.game, self.root, folder, record)
+        self.assertEqual((p['title'], p['guest'], p['android']['apk']), ('Demo', 'android', str(self.apk)))
+        self.assertTrue(p['android']['userdata'].endswith('Threshold XR/AppData/com.demo'))
+        self.assertNotIn(str(folder), p['android']['userdata'])
+        self.assertEqual(p['environment']['QXR_STEAM_APP_ID'], '7')
+
+    def test_the_wrong_version_is_explained(self):
+        manifest = self.root.parents[1] / 'appmanifest_7.acf'
+        for flags, depot, message in ((4, '8', 'not installed the Android version'), (6, '9', 'still updating')):
+            manifest.write_text('"AppState"\n{\n\t"StateFlags"\t\t"%d"\n\t"InstalledDepots"\n\t{\n\t\t"%s"\n\t\t{\n\t\t}\n\t}\n}\n' % (flags, depot))
+            self.assertIn(message, android_steam.problems(self.game, self.root)[0])
+        manifest.write_text(manifest.read_text().replace('"6"', '"4"'))
+        self.assertEqual(android_steam.problems(self.game, self.root), [])
+        self.apk.unlink()
+        self.assertIn('demo.apk is missing', android_steam.problems(self.game, self.root)[0])
+
+
 class SteamTool(unittest.TestCase):
-    STEAM = ['/g/hlvr.sh', '-vr', '-steam', '-noasserts', '-nopassiveasserts', '+map', 'startup', '-vulkan']
-
-    def test_only_the_players_own_options_are_kept(self):
-        self.assertEqual(tool.player_arguments([*self.STEAM, 'MWXR_ALYX=native']), [])
-        self.assertEqual(tool.player_arguments([*self.STEAM, 'A=1', '%command%', '-novid', '+map', 'a1_intro']),
-                         ['-novid', '+map', 'a1_intro'])
-
     def call(self, folder, *arguments, runner=None, **env):
         shutil.copy2(TOOL, folder / 'run')
         if runner:
             (folder / 'runner').write_text(runner)
             (folder / 'runner').chmod(0o755)
-            (folder / 'config.json').write_text(json.dumps({'runner': str(folder / 'runner'), 'arguments': ['--x', 'y']}))
+            (folder / 'config.json').write_text(json.dumps({
+                'runner': str(folder / 'runner'), 'arguments': ['--x', 'y'], 'apps': {'7': ['--mine'], '8': ['--other']}}))
         return subprocess.run([str(folder / 'run'), *arguments], capture_output=True, text=True, env={
             'PATH': '/usr/bin:/bin', 'HOME': str(folder), 'TXR_NO_DIALOG': '1', **env})
 
-    def test_other_games_other_verbs_and_missing_setup(self):
+    def test_one_entry_for_each_platform(self):
+        text = (TOOL.parent / 'compatibilitytool.vdf').read_text()
+        self.assertEqual(re.findall(r'"display_name" "(.*?)"\s+"from_oslist" "(.*?)"\s+"to_oslist" "macos"', text),
+                         [(si.TOOL, 'linux'), (android_steam.TOOL, 'android')])
+
+    def test_other_verbs_and_missing_setup(self):
         with tempfile.TemporaryDirectory() as d:
             d = Path(d)
             self.assertEqual(self.call(d, 'getcompatpath', 'x').returncode, 0)
-            r = self.call(d, 'waitforexitandrun', 'x', SteamAppId='620')
+            r = self.call(d, 'waitforexitandrun', 'x', SteamAppId='7')
             self.assertEqual(r.returncode, 1)
-            self.assertIn('only runs Half-Life: Alyx', r.stderr)
-            r = self.call(d, 'waitforexitandrun', 'x', SteamAppId='546560', STEAM_COMPAT_INSTALL_PATH='/g')
+            self.assertIn('Restart Steam', r.stderr)
+            r = self.call(d, 'waitforexitandrun', 'x', SteamAppId='7', STEAM_COMPAT_INSTALL_PATH='/g')
             self.assertIn('not set up', r.stderr)
 
     def test_starts_the_runner_and_reports_problems(self):
-        steam = {'SteamAppId': '546560', 'STEAM_COMPAT_INSTALL_PATH': '/Steam Library/Alyx'}
+        steam = {'SteamAppId': '7', 'STEAM_COMPAT_INSTALL_PATH': '/Steam Library/Demo'}
         status = 'for a in "$@"; do [ "$p" = --status-file ] && s="$a"; p="$a"; echo "$a" >> "$HOME/args"; done\n'
         with tempfile.TemporaryDirectory() as d:
             d = Path(d)
-            r = self.call(d, 'waitforexitandrun', *self.STEAM, '-novid', **steam,
-                          runner='#!/bin/sh\n' + status + 'echo \'{"event":"started"}\' > "$s"\n')
+            r = self.call(d, 'waitforexitandrun', '/g/demo.sh', '-novid', **steam,
+                          runner='#!/bin/sh\necho "$PATH" > "$HOME/path"\n' + status + 'echo \'{"event":"started"}\' > "$s"\n')
             self.assertEqual((r.returncode, r.stderr), (0, ''))
             args = (d / 'args').read_text().splitlines()
-            self.assertEqual(args[:3], ['alyx', '--steam-install', '/Steam Library/Alyx'])
-            self.assertEqual(args[-4:], ['--x', 'y', '--', '-novid'])
-            r = self.call(d, 'waitforexitandrun', *self.STEAM, **steam,
+            self.assertEqual(args[:4], ['--steam-app', '7', '--steam-install', '/Steam Library/Demo'])
+            self.assertEqual(args[-5:], ['--x', 'y', '--mine', '--', '-novid'])
+            self.assertIn('/opt/homebrew/bin', (d / 'path').read_text())
+            r = self.call(d, 'waitforexitandrun', '/g/demo.sh', **steam,
                           runner='#!/bin/sh\n' + status + 'echo \'{"event":"problems","problems":["no headset"]}\' > "$s"; exit 2\n')
             self.assertEqual(r.returncode, 2)
             self.assertIn('No headset.', r.stderr)

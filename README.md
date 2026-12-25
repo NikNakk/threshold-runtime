@@ -15,11 +15,12 @@ Linux layer started from [VeRantyx](https://github.com/Ag3497120/VeRantyx)'s
 | `linux/` | Linux ARM64 guests: the native host (`host/`), glibc/SDL/Steam shims, launcher (`scripts/launch_xrizer.py`), OpenVR runtime and Klepton patches. Currently runs Half-Life: Alyx. |
 | `android/` | Android/Quest guests (`quest_host`): NDK/JNI, GLES over Vulkan through Zink, OpenXR bridge, app preparation and pin tools. Runs SourceVR (Half-Life 2), Open Brush and Open Blocks. |
 | `docs/android/` | Android bring-up, rendering, input and per-app notes. |
+| `steam-tool/` | Starts Linux and Android versions of supported games from Steam's Play button; see [its README](steam-tool/README.md). |
 | `foveation/` | Pinned shared-library dependency, experimental KK/DXMT adapters and offscreen checks; see [integration notes](foveation/README.md). |
 
 Half-Life: Alyx has its own folder, [`linux/alyx/`](linux/alyx/README.md): the
-query repair (built only with `HOST_MODE=query-compat`), its support libraries
-and the Steam compatibility tool. Android pins and preparation are in `android/`.
+query repair (built only with `HOST_MODE=query-compat`) and its support libraries.
+Android pins and preparation are in `android/`.
 
 ## Components it needs
 

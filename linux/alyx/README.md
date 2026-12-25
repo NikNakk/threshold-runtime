@@ -10,22 +10,13 @@ Steam folder is changed permanently: files a run replaces are put back when it e
 | `steam.json` | Where the game keeps its libraries, and which files a run replaces |
 | `system-libraries.json`, `fetch_system_libraries.py` | Pinned Debian libraries the game expects from Linux |
 | `vr_fidelity_levels_override.csv` | Render scales used by the profile's fidelity setting |
-| `steam-tool/` | Compatibility tool that starts the game from Steam's Play button |
 
 ## Set up
 
-1. Install the support libraries: `python3 linux/alyx/fetch_system_libraries.py`
-2. Copy `steam-tool` to `~/Library/Application Support/Steam/compatibilitytools.d/txr-alyx-native`
-   and add a `config.json` naming the runner:
-
-   ```json
-   {"runner": "/path/to/threshold-runtime/bin/threshold-run", "arguments": []}
-   ```
-
-3. Restart Steam. In the game's Properties, choose "Half-Life: Alyx (native)" under
-   Compatibility, then press Play. Steam downloads the Linux program files (about
-   190 MB if the Windows version is installed), and Play starts the game after that.
-   The first start is slow for about 25 seconds while macOS compiles shaders.
+Follow [`steam-tool/README.md`](../../steam-tool/README.md) and choose "Threshold XR (Linux version)".
+Steam downloads the Linux program files (about 190 MB if the Windows version is installed), and
+Play starts the game after that. The first start is slow for about 25 seconds while macOS compiles
+shaders.
 
 To go back, choose another tool there. To run it without Steam's Play button (Steam must
 still be open): `bin/threshold-run alyx --steam-install "<Steam library>/steamapps/common/Half-Life Alyx"`.

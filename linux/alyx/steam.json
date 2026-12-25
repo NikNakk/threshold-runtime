@@ -5,5 +5,6 @@
   "replaced_libraries": ["libvulkan_freedreno_hlvr.so", "libmimalloc.so"],
   "version_file": "game/bin/linuxsteamrtarm64/librendersystemvulkan.so",
   "run_files": {"game/hlvr/vr_fidelity_levels_override.csv": "vr_fidelity_levels_override.csv"},
-  "system_libraries": "system-libraries.json"
+  "system_libraries": "system-libraries.json",
+  "steam_arguments": [["-vr"], ["-steam"], ["-vulkan"], ["-noasserts"], ["-nopassiveasserts"], ["+map", "startup"]]
 }

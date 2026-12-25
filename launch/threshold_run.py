@@ -36,6 +36,7 @@ import sys
 import threading
 import time
 import xml.etree.ElementTree as ET
+import zipfile
 
 sys.dont_write_bytecode = True
 
@@ -43,6 +44,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from managed_stack import load_stack, native_selection, resolve_components
 from package_backend import store_lock, effective_stack
+import android_steam
 import steam_install
 
 RUNTIME = Path(__file__).resolve().parents[1]
@@ -814,6 +816,42 @@ def check_profiles(selection):
     return results
 
 
+class SteamProblems(Exception):
+    """Something about a Steam game that the player can act on."""
+
+    def __init__(self, problems):
+        super().__init__('; '.join(problems))
+        self.problems = problems
+
+
+def steam_app(appid, arguments):
+    """The game with this Steam app ID, and the player's own arguments for it."""
+    linux = steam_install.app_profile(RUNTIME, appid)
+    if linux:
+        defaults = steam_install.load_game(RUNTIME, linux).get('steam_arguments', [])
+        return linux, steam_install.player_arguments(arguments, defaults)
+    android = next((g['id'] for g in android_steam.games(RUNTIME) if str(g['appid']) == str(appid)), None)
+    if android:
+        return android, []  # Android games take no arguments
+    raise SteamProblems(["Threshold XR cannot run this game this way. In Steam, open the game's Properties, then "
+                         'Compatibility, and choose a different tool'])
+
+
+def android_steam_profile(game, root, status, dry_run):
+    problems = android_steam.problems(game, root)
+    if problems:
+        raise SteamProblems(problems)
+    try:
+        if dry_run and not android_steam.prepared(android_steam.support(HOME) / 'SteamGames' / game['id'],
+                                                  Path(root).resolve() / game['apk']):
+            raise ValueError(f'{game["title"]} has not been set up yet; the first start does that')
+        folder, record = android_steam.prepare(RUNTIME, HOME, game, root,
+                                               lambda: status.emit('preparing', title=game['title']))
+        return android_steam.profile(RUNTIME, HOME, game, root, folder, record)
+    except (OSError, ValueError, KeyError, zipfile.BadZipFile, ET.ParseError, subprocess.CalledProcessError) as error:
+        raise SteamProblems([str(error)]) from error
+
+
 def main(argv=None):
     # Pruning cannot remove packages while any launcher is using this store.
     with ExitStack() as cleanup:
@@ -836,6 +874,8 @@ def main_with_cleanup(argv, cleanup):
     parser.add_argument('--component', action='append', default=[], metavar='NAME=PATH', help='override one component')
     parser.add_argument('--steam-install', type=Path, metavar='DIR',
                         help="run the game from this Steam install folder instead of the profile's prepared copy")
+    parser.add_argument('--steam-app', metavar='ID', help='with --steam-install, choose the game by its Steam app ID; arguments '
+                        "after -- are the ones Steam gave, and only the player's own are passed on")
     parser.add_argument('--env', action='append', default=[], metavar='KEY=VALUE', help='extra app environment')
     parser.add_argument('--no-record', action='store_true', help='do not record head and controller poses')
     parser.add_argument('--status-file', type=Path, help='append JSON-lines status events here')
@@ -853,7 +893,7 @@ def main_with_cleanup(argv, cleanup):
         if selection and selection.get('package_store'):
             cleanup.enter_context(store_lock(selection['package_store'], usage=True))
         if a.check_all:
-            if (a.list or a.profile or a.set or a.components or a.component or a.env or extra or a.output or a.steam_install
+            if (a.list or a.profile or a.set or a.components or a.component or a.env or extra or a.output or a.steam_install or a.steam_app
                     or a.status_file or a.timeout or a.no_record or a.dry_run):
                 parser.error('--check-all accepts only --stack and --json')
             entries = check_profiles(selection)
@@ -873,11 +913,20 @@ def main_with_cleanup(argv, cleanup):
                     ok = all(c['exists'] for c in e['components'].values())
                     print(f"  {e['id']:14s} {e['guest']:8s} {e['title']}{'' if ok else '  (components missing)'}")
             return 0
-        if not a.profile:
+        if a.steam_app and (a.profile or not a.steam_install):
+            parser.error('--steam-app needs --steam-install and no profile')
+        if not a.profile and not a.steam_app:
             parser.error('give a profile (see --list)')
         if a.timeout < 0:
             parser.error('--timeout must be 0 (no limit) or positive')
-        profile = load_profile(a.profile)
+        status = Status(a.status_file)
+        if status.file:
+            cleanup.callback(status.file.close)
+        if a.steam_app:
+            a.profile, extra = steam_app(a.steam_app, extra)
+        android_game = android_steam.load_game(RUNTIME, a.profile) if a.steam_install else None
+        profile = (android_steam_profile(android_game, a.steam_install, status, a.dry_run) if android_game
+                   else load_profile(a.profile))
 
         def pairs(items, flag):
             result = {}
@@ -895,7 +944,12 @@ def main_with_cleanup(argv, cleanup):
         out = (a.output or workspace() / 'runs' / f'{profile["id"]}-{stamp}').expanduser().resolve()
         plan = build_plan(profile, out, pairs(a.set, '--set'), a.components, pairs(a.component, '--component'),
                           env_extra, extra, dict(os.environ), record_session=not a.no_record,
-                          selected_stack=selection, steam_root=a.steam_install)
+                          selected_stack=selection, steam_root=None if android_game else a.steam_install)
+    except SteamProblems as error:
+        for problem in error.problems:
+            print(f'threshold-run: {problem}', file=sys.stderr)
+        status.emit('problems', problems=error.problems)
+        return 2
     except (ProfileError, ValueError) as error:
         print(f'threshold-run: {error}', file=sys.stderr)
         return 2
@@ -904,9 +958,6 @@ def main_with_cleanup(argv, cleanup):
         print('\n'.join(['Problems:'] + ['  ' + p for p in plan['problems']]) if plan['problems'] else 'Checks passed.',
               file=sys.stderr)
         return 0
-    status = Status(a.status_file)
-    if status.file:
-        cleanup.callback(status.file.close)
     if plan['problems']:
         for problem in plan['problems']:
             print(f'threshold-run: {problem}', file=sys.stderr)

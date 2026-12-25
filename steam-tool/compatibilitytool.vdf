@@ -1,0 +1,20 @@
+"compatibilitytools"
+{
+  "compat_tools"
+  {
+    "txr-alyx-native"
+    {
+      "install_path" "."
+      "display_name" "Threshold XR (Linux version)"
+      "from_oslist" "linux"
+      "to_oslist" "macos"
+    }
+    "txr-android"
+    {
+      "install_path" "."
+      "display_name" "Threshold XR (Android version)"
+      "from_oslist" "android"
+      "to_oslist" "macos"
+    }
+  }
+}

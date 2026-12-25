@@ -13,6 +13,8 @@ import re
 import struct
 import subprocess
 
+TOOL = 'Threshold XR (Linux version)'
+
 
 def load_game(runtime, profile_id):
     path = Path(runtime) / 'linux' / profile_id / 'steam.json'
@@ -86,20 +88,47 @@ def manifest_state(root, appid):
     return int(flags.group(1)) if flags else 0, re.findall(r'\n\t\t"(\d+)"', depots.group(1)) if depots else []
 
 
-def check(game, title, root, host, libraries, problems):
-    """Say what is wrong with this install in terms a player can act on."""
-    root = Path(root)
+def app_profile(runtime, appid):
+    """The profile id of the Linux game with this Steam app ID, or None."""
+    return next((p.parent.name for p in sorted((Path(runtime) / 'linux').glob('*/steam.json'))
+                 if str(json.loads(p.read_text())['appid']) == str(appid)), None)
+
+
+def player_arguments(arguments, defaults):
+    """The player's own launch options, without the publisher's and any KEY=VALUE settings."""
+    kept, items = [], list(arguments)
+    while items:
+        default = next((d for d in defaults if items[:len(d)] == d), None)
+        if default:
+            del items[:len(default)]
+        else:
+            item = items.pop(0)
+            if item != '%command%' and not re.match(r'[A-Za-z_][A-Za-z0-9_]*=', item):
+                kept.append(item)
+    return kept
+
+
+def check_installed(game, title, tool, platform, root, problems):
+    """Whether Steam has finished installing the version for this platform."""
     state = manifest_state(root, game['appid'])
     if state is None:
         problems.append(f'{root} is not a Steam install of {title}')
-        return
+        return False
     flags, depots = state
     if game['depot'] not in depots:
-        problems.append(f'Steam has not installed the Linux version of {title}. In Steam, open its Properties, choose '
-                        f'"{title} (native)" under Compatibility, then press Play to download it')
-        return
+        problems.append(f'Steam has not installed the {platform} version of {title}. In Steam, open its Properties, '
+                        f'choose "{tool}" under Compatibility, then press Play to download it')
+        return False
     if not flags & 4 or flags & 2:
         problems.append(f'Steam is still updating {title}; try again when the download has finished')
+        return False
+    return True
+
+
+def check(game, title, root, host, libraries, problems):
+    """Say what is wrong with this install in terms a player can act on."""
+    root = Path(root)
+    if not check_installed(game, title, TOOL, 'Linux', root, problems):
         return
     version = root / game['version_file']
     if not version.is_file():

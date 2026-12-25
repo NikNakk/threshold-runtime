@@ -17,13 +17,16 @@ def stage(prefix, android_host, linux_host):
              'android/prepare-sourcevr.py': ROOT / 'android/prepare-sourcevr.py',
              'android/sourcevr-0.1.28.json': ROOT / 'android/sourcevr-0.1.28.json'}
     for name in ('threshold_run.py', 'managed_stack.py', 'package_backend.py', 'run_report.py',
-                 'steam_install.py', 'default_components.json'):
+                 'steam_install.py', 'android_steam.py', 'default_components.json'):
         files['launch/' + name] = ROOT / 'launch' / name
     for name in ('quest_import.py', 'quest_pin.py', 'quest_storage.py', 'apk_inspection.py'):
         files['android/tools/' + name] = ROOT / 'android/tools' / name
-    for name in ('steam.json', 'system-libraries.json', 'vr_fidelity_levels_override.csv', 'fetch_system_libraries.py',
-                 'steam-tool/compatibilitytool.vdf', 'steam-tool/toolmanifest.vdf', 'steam-tool/run'):
+    for name in ('steam.json', 'system-libraries.json', 'vr_fidelity_levels_override.csv', 'fetch_system_libraries.py'):
         files['linux/alyx/' + name] = ROOT / 'linux/alyx' / name
+    for name in ('compatibilitytool.vdf', 'toolmanifest.vdf', 'run'):
+        files['steam-tool/' + name] = ROOT / 'steam-tool' / name
+    for source in sorted((ROOT / 'android/steam').glob('*.json')):
+        files['android/steam/' + source.name] = source
     for name, source in files.items():
         target = prefix / name
         if target.exists():

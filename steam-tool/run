@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright 2026, Nick Kennedy
+"""Steam calls this when a game is played with one of the Threshold XR compatibility tools.
+
+  run waitforexitandrun <install>/<game file> <the publisher's arguments> <the player's launch options>
+
+It starts the game through threshold-run from the folder Steam installed; threshold-run knows which
+games it can run. config.json beside this file names the runner, with extra arguments for every game
+and, if needed, for one: {"runner": "/path/bin/threshold-run", "arguments": [], "apps": {"546560": []}}.
+"""
+from datetime import datetime, timezone
+import json
+import os
+from pathlib import Path
+import shutil
+import signal
+import subprocess
+import sys
+
+TITLE = 'Threshold XR'
+HERE = Path(__file__).resolve().parent
+LOGS = Path.home() / 'Library/Logs/ThresholdXR/steam'  # no spaces: Monado's session recorder needs that
+KEEP = 5
+# Steam starts tools without the folders Homebrew installs into.
+TOOLS = ('/opt/homebrew/bin', '/usr/local/bin')
+
+
+def dialog(text):
+    print(text, file=sys.stderr)
+    if os.environ.get('TXR_NO_DIALOG'):
+        return
+    script = 'on run argv\ndisplay dialog (item 1 of argv) with title (item 2 of argv) buttons {"OK"} default button 1\nend run'
+    subprocess.run(['/usr/bin/osascript', '-e', script, text, TITLE], capture_output=True)
+
+
+def prune(folder):
+    runs = sorted(p for p in folder.glob('run-*Z') if (p / 'run.json').is_file() and not p.is_symlink())
+    for old in runs[:-KEEP]:
+        shutil.rmtree(old, ignore_errors=True)
+
+
+def main(argv):
+    if not argv or argv[0] not in ('waitforexitandrun', 'run'):
+        return 0  # Steam also asks tools about paths and prefixes; there are none here
+    app = os.environ.get('SteamAppId') or os.environ.get('STEAM_COMPAT_APP_ID') or ''
+    root = os.environ.get('STEAM_COMPAT_INSTALL_PATH')
+    if not app.isdigit() or not root:
+        dialog('Steam did not say which game to start or where it is installed. Restart Steam and try again.')
+        return 1
+    try:
+        config = json.loads((HERE / 'config.json').read_text())
+        runner = config['runner']
+        extra = [str(a) for a in [*config.get('arguments', []), *config.get('apps', {}).get(app, [])]]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        runner, extra = None, []
+    if not runner or not os.access(runner, os.X_OK):
+        dialog('Threshold XR is not set up to run Steam games. Open Threshold XR and set the game up again.')
+        return 1
+    runs = LOGS / app
+    runs.mkdir(parents=True, exist_ok=True)
+    prune(runs)
+    out = runs / f'run-{datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")}'
+    status, log = runs / 'last-status.jsonl', runs / 'last-launch.log'
+    status.unlink(missing_ok=True)
+    command = [runner, '--steam-app', app, '--steam-install', root, '--output', str(out), '--no-record',
+               '--status-file', str(status), *extra, '--', *argv[2:]]
+    env = {**os.environ, 'PATH': os.pathsep.join([os.environ.get('PATH', '/usr/bin:/bin:/usr/sbin:/sbin'), *TOOLS])}
+    with log.open('w') as file:
+        child = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=file, stderr=subprocess.STDOUT, env=env)
+        for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+            signal.signal(number, lambda received, frame: child.send_signal(signal.SIGTERM))
+        code = child.wait()
+    events = []
+    for line in status.read_text().splitlines() if status.is_file() else []:
+        try:
+            events.append(json.loads(line))
+        except ValueError:
+            pass
+    problems = [p for event in events for p in event.get('problems', [])]
+    if problems:
+        dialog('The game could not start.\n\n' + '\n\n'.join(p[:1].upper() + p[1:] + '.' for p in problems))
+    elif not any(event.get('event') == 'started' for event in events):
+        dialog(f'The game could not start.\n\n{log.read_text(errors="replace").strip()[-600:]}')
+    elif any(event.get('crashed') for event in events):
+        dialog(f'The game stopped unexpectedly. Its log is in {out}.')
+    return code
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))
