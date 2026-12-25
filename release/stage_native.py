@@ -28,6 +28,11 @@ def stage(prefix, android_host, linux_host):
         files['steam-tool/' + name] = ROOT / 'steam-tool' / name
     for source in sorted((ROOT / 'android/steam').glob('*.json')):
         files['android/steam/' + source.name] = source
+    for name, source in {'LICENSE': 'LICENSE', 'NOTICE.md': 'NOTICE.md', 'VeRantyx-LICENSE': 'linux/LICENSE.VeRantyx',
+                         'VeRantyx-THIRD_PARTY_NOTICES.md': 'linux/THIRD_PARTY_NOTICES.VeRantyx.md',
+                         'OpenVR-LICENSE': 'linux/vrruntime/openvr/LICENSE',
+                         'ALVR-hand_skeleton.inc': 'linux/vrruntime/hand_skeleton_alvr.inc'}.items():
+        files['licenses/' + name] = ROOT / source
     for name, source in files.items():
         target = prefix / name
         if target.exists():

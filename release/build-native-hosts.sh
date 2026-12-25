@@ -49,7 +49,6 @@ make -C "$root/android" all APK_ASSETS=1 KL="$KL" XR_SDK="$XR_SDK" OUT="$work/an
 make -C "$root/linux/host" all HOST_MODE=query-compat VR_RUNTIME=xrizer KL="$KL" OUT="$work/linux" -j"${BUILD_JOBS:-4}"
 python3 "$root/release/stage_native.py" --prefix "$PREFIX" \
   --android-host "$work/android/quest_host" --linux-host "$work/linux/alyx_host"
-cp "$root/LICENSE" "$root/NOTICE.md" "$PREFIX/licenses/"
 for name in LICENSE LICENSE.md COPYING; do
   if [[ -f "$KL/$name" ]]; then cp "$KL/$name" "$PREFIX/licenses/Klepton-$name"; fi
 done

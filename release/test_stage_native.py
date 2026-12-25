@@ -32,6 +32,9 @@ class NativeStageTests(unittest.TestCase):
             self.assertEqual(json.loads((prefix / 'linux/alyx/profile.json').read_text())['id'], 'alyx')
             self.assertTrue((prefix / 'steam-tool/run').stat().st_mode & 0o100)
             self.assertFalse(list(prefix.rglob('*.apk')))
+            for name, words in {'LICENSE': 'Nick Kennedy', 'VeRantyx-LICENSE': 'Ag3497120', 'OpenVR-LICENSE': 'Valve',
+                                'ALVR-hand_skeleton.inc': 'alvr-org'}.items():
+                self.assertIn(words, (prefix / 'licenses' / name).read_text())
             self.assertTrue((prefix / 'bin/quest_host').is_file())
             self.assertTrue((prefix / 'bin/alyx_host').is_file())
 
