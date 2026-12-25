@@ -111,8 +111,22 @@ $(OUT)/guest.o: tests/guest.c
 $(OUT)/guest.so: $(OUT)/guest.o
 	$(ELF_LD) -shared --hash-style=both -soname libquest_fixture.so $< -o $@
 
-check: $(OUT)/bridge-test $(OUT)/mock-runtime.dylib $(OUT)/guest.so $(OUT)/quest_host
+# Two guest sound outputs through Klepton's own entry points, on a stand-in for
+# the Mac's sound device: the test supplies the Audio Unit calls named here.
+AUDIO_FAKES := AudioComponentFindNext=fake_FindNext AudioComponentInstanceNew=fake_New \
+ AudioComponentInstanceDispose=fake_Dispose AudioUnitInitialize=fake_Init \
+ AudioUnitUninitialize=fake_Uninit AudioUnitRender=fake_Render \
+ AudioUnitGetProperty=fake_Get AudioUnitSetProperty=fake_Set \
+ AudioOutputUnitStart=fake_Start AudioOutputUnitStop=fake_Stop
+AUDIO_SRCS := $(addprefix $(KL)/runtime/media/,kl_audio.c kl_aaudio.c kl_opensl.c)
+$(OUT)/audio-streams-test: tests/audio_streams_test.c $(AUDIO_SRCS) $(RT_HEADERS)
+	@mkdir -p $(OUT)
+	$(CC) -g -O1 -Wall -Wextra $(KL_INC) $(addprefix -D,$(AUDIO_FAKES)) $< $(AUDIO_SRCS) \
+	 -framework AudioToolbox -framework CoreAudio -framework CoreFoundation -o $@
+
+check: $(OUT)/bridge-test $(OUT)/mock-runtime.dylib $(OUT)/guest.so $(OUT)/audio-streams-test $(OUT)/quest_host
 	$(OUT)/bridge-test
+	$(OUT)/audio-streams-test 2>$(OUT)/audio-streams-test.log || { cat $(OUT)/audio-streams-test.log; exit 1; }
 	$(OUT)/quest_host --loader $(OUT)/mock-runtime.dylib --fixture $(OUT)/guest.so
 
 .PHONY: render-fixtures
