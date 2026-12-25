@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: MIT
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import unittest
 import zipfile
-from stage_native import stage
+from stage_native import ROOT, stage
 
 
 class NativeStageTests(unittest.TestCase):
@@ -16,6 +17,8 @@ class NativeStageTests(unittest.TestCase):
             host.write_text('#!/bin/sh\nexit 0\n')
             host.chmod(0o755)
             prefix = root / 'release'
+            (prefix / 'licenses').mkdir(parents=True)
+            shutil.copy2(ROOT / 'LICENSE', prefix / 'licenses')  # as the release script does
             stage(prefix, host, host)
             result = subprocess.run([str(prefix / 'bin/threshold-run'), '--help'], capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)

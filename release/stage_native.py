@@ -36,6 +36,9 @@ def stage(prefix, android_host, linux_host):
     for name, source in files.items():
         target = prefix / name
         if target.exists():
+            # The release script has already copied the main licence and notice.
+            if name.startswith('licenses/') and target.read_bytes() == source.read_bytes():
+                continue
             raise FileExistsError(target)
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, target)
