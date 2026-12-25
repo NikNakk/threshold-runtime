@@ -86,8 +86,10 @@ class ProfileError(Exception):
     pass
 
 
-def load_profile(name):
+def load_profile(name, steam=False):
     path = Path(name) if name.endswith('.json') else profiles_dir() / f'{name}.json'
+    if not path.is_file() and steam:  # the player's own copy comes first, then the one this runtime came with
+        path = next((p for p in (RUNTIME / 'linux' / name / 'profile.json', RUNTIME / f'profiles/{name}.json') if p.is_file()), path)
     try:
         profile = json.loads(path.read_text())
     except FileNotFoundError:
@@ -938,7 +940,7 @@ def main_with_cleanup(argv, cleanup):
             a.profile, extra = steam_app(a.steam_app, extra)
         android_game = android_steam.load_game(RUNTIME, a.profile) if a.steam_install else None
         profile = (android_steam_profile(android_game, a.steam_install, status, a.dry_run) if android_game
-                   else load_profile(a.profile))
+                   else load_profile(a.profile, steam=bool(a.steam_install)))
 
         def pairs(items, flag):
             result = {}

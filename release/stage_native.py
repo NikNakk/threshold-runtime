@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Stage native hosts and runtime tools. App profiles, APKs and saves are excluded."""
+"""Stage native hosts and runtime tools. Players' profiles, APKs and saves are excluded."""
 import argparse
 from pathlib import Path
 import shutil
@@ -19,7 +19,8 @@ def stage(prefix, android_host, linux_host):
     for name in ('threshold_run.py', 'managed_stack.py', 'package_backend.py', 'run_report.py',
                  'steam_install.py', 'android_steam.py', 'save_backup.py', 'default_components.json'):
         files['launch/' + name] = ROOT / 'launch' / name
-    for name in ('quest_import.py', 'quest_pin.py', 'quest_storage.py', 'apk_inspection.py'):
+    files['linux/alyx/profile.json'] = ROOT / 'profiles/alyx.json'  # for Steam; kept out of the list of profiles
+    for name in ('apk_metadata.py', 'quest_import.py', 'quest_pin.py', 'quest_storage.py', 'apk_inspection.py'):
         files['android/tools/' + name] = ROOT / 'android/tools' / name
     for name in ('steam.json', 'system-libraries.json', 'vr_fidelity_levels_override.csv', 'fetch_system_libraries.py'):
         files['linux/alyx/' + name] = ROOT / 'linux/alyx' / name

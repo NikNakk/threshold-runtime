@@ -14,6 +14,42 @@ NONE = 0xffffffff
 MAX_METADATA = 8 * 1024 * 1024
 
 
+def string_pool(chunk):
+    """The strings of a ResStringPool chunk."""
+    header = struct.unpack_from('<H', chunk, 2)[0]
+    if header < 28:
+        raise ValueError('Invalid manifest string pool.')
+    count, _, flags, start = struct.unpack_from('<IIII', chunk, 8)
+    if header + count * 4 > len(chunk):
+        raise ValueError('Invalid manifest string offsets.')
+    strings = []
+    for index in range(count):
+        pos = start + struct.unpack_from('<I', chunk, header + index * 4)[0]
+        if pos < start or pos >= len(chunk):
+            raise ValueError('Invalid manifest string offset.')
+        if flags & 0x100:
+            def length8(pos):
+                value = chunk[pos]
+                return (((value & 0x7f) << 8) | chunk[pos + 1], pos + 2) if value & 0x80 else (value, pos + 1)
+            _, pos = length8(pos)  # UTF-16 character count
+            length, pos = length8(pos)
+            raw = chunk[pos:pos + length]
+            if len(raw) != length:
+                raise ValueError('Truncated manifest string.')
+            strings.append(raw.decode('utf-8'))
+        else:
+            length = struct.unpack_from('<H', chunk, pos)[0]
+            pos += 2
+            if length & 0x8000:
+                length = ((length & 0x7fff) << 16) | struct.unpack_from('<H', chunk, pos)[0]
+                pos += 2
+            raw = chunk[pos:pos + length * 2]
+            if len(raw) != length * 2:
+                raise ValueError('Truncated manifest string.')
+            strings.append(raw.decode('utf-16le'))
+    return strings
+
+
 def manifest_elements(data):
     if data.lstrip().startswith(b'<'):
         return [(element.tag, {key.rsplit('}', 1)[-1]: value for key, value in element.attrib.items()})
@@ -39,36 +75,7 @@ def manifest_elements(data):
             raise ValueError('Invalid manifest chunk.')
         chunk = data[offset:offset + size]
         if kind == 1:
-            if header < 28:
-                raise ValueError('Invalid manifest string pool.')
-            count, _, flags, start = struct.unpack_from('<IIII', chunk, 8)
-            if header + count * 4 > len(chunk):
-                raise ValueError('Invalid manifest string offsets.')
-            strings = []
-            for index in range(count):
-                pos = start + struct.unpack_from('<I', chunk, header + index * 4)[0]
-                if pos < start or pos >= len(chunk):
-                    raise ValueError('Invalid manifest string offset.')
-                if flags & 0x100:
-                    def length8(pos):
-                        value = chunk[pos]
-                        return (((value & 0x7f) << 8) | chunk[pos + 1], pos + 2) if value & 0x80 else (value, pos + 1)
-                    _, pos = length8(pos)  # UTF-16 character count
-                    length, pos = length8(pos)
-                    raw = chunk[pos:pos + length]
-                    if len(raw) != length:
-                        raise ValueError('Truncated manifest string.')
-                    strings.append(raw.decode('utf-8'))
-                else:
-                    length = struct.unpack_from('<H', chunk, pos)[0]
-                    pos += 2
-                    if length & 0x8000:
-                        length = ((length & 0x7fff) << 16) | struct.unpack_from('<H', chunk, pos)[0]
-                        pos += 2
-                    raw = chunk[pos:pos + length * 2]
-                    if len(raw) != length * 2:
-                        raise ValueError('Truncated manifest string.')
-                    strings.append(raw.decode('utf-16le'))
+            strings = string_pool(chunk)
         elif kind == 0x102:
             name = string(struct.unpack_from('<I', chunk, 20)[0])
             start, stride, count = struct.unpack_from('<HHH', chunk, 24)

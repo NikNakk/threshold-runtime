@@ -20,9 +20,7 @@ python3 android/tools/quest_import.py --apk /path/to/app.apk \
   --expected-sha256 SHA256_FROM_INSPECTION
 ```
 
-Inspection needs Python 3. Preparation additionally needs apktool and its Java
-runtime. On macOS, install apktool using `brew install apktool` after installing
-[Homebrew](https://brew.sh/). Output directories must be new; failed preparation
+Both steps need only Python 3. Output directories must be new; failed preparation
 removes its output and does not publish a profile.
 
 For Unity APKs that declare an expansion, keep the matching
@@ -53,7 +51,7 @@ importer copies the bytes instead. The preparation receipt's `storage` field
 records `clone` or `copy` for each archive. File sizes and ordinary `du` output
 can count shared blocks more than once; they do not measure clone savings.
 
-Unity preparation decodes a small metadata-only APK with apktool, then extracts
+Unity preparation writes the app's manifest and version as text (`apk_metadata.py`), then extracts
 all assets and ARM64 libraries from the original APK. It omits DEX bytecode,
 other native ABIs and unrelated archive entries from the prepared tree. The
 original APK remains intact, with the same hash and launch-time verification.
@@ -98,5 +96,5 @@ need their adapter's preparation instead.
 Tests:
 
 ```sh
-python3 -m unittest discover -s android/tools -p 'test_quest*.py'
+python3 -m unittest discover -s android/tools -p 'test_*.py'
 ```

@@ -123,8 +123,7 @@ profiles replace `run-headset.py` once they have run on the headset.
 command-line callers. APK acquisition is external: the runtime accepts local files and
 does not include store sign-in, account-token handling, library enumeration or store
 download clients. See [local APK preparation](docs/android/apk-preparation.md). It inspects APK identity, ARM64/other ABI evidence, engine and
-XR libraries without apktool or Java. Preparing a supported APK requires Python 3,
-Java (for apktool) and apktool (`brew install apktool` on macOS).
+XR libraries without apktool or Java. Inspecting and preparing an APK need only Python 3.
 
 ```sh
 python3 android/tools/quest_import.py --inspect --apk /path/to/app.apk
@@ -141,7 +140,7 @@ The ordered adapters currently cover ARM64 Unity OpenXR and the hash-pinned Sour
 0.1.28 release. SourceVR uses its existing native preparer; `--game` selects `hl2`,
 `lostcoast`, `ep1`, `ep2` or `portal`. Portal also needs `--portal-content /path/to/Portal`.
 Content is linked rather than copied; missing retail folders or `gameinfo.txt` fail
-preparation. SourceVR's apktool cache stays inside the import output. Other SourceVR
+preparation. Other SourceVR
 releases are detected but require an updated adapter/pin. Unreal, other native apps,
 non-OpenXR Unity and unknown APKs are inspected with an unsupported explanation;
 engine detection never asserts runtime compatibility.
@@ -172,7 +171,7 @@ Add engine adapters to `ADAPTERS` in `quest_import.py`. Keep package-specific
 exceptions ahead of general engines, and reuse existing preparers rather than
 moving staging rules into the desktop app. The old `quest_pin.py`,
 `prepare-openbrush.py` and `prepare-sourcevr.py` entry points remain supported.
-Tests: `python3 -m unittest discover -s android/tools -p 'test_quest*.py'`.
+Tests: `python3 -m unittest discover -s android/tools -p 'test_*.py'`.
 
 ## Licence
 

@@ -6,8 +6,9 @@
   run waitforexitandrun <install>/<game file> <the publisher's arguments> <the player's launch options>
 
 It starts the game through threshold-run from the folder Steam installed; threshold-run knows which
-games it can run. config.json beside this file names the runner, with extra arguments for every game
-and, if needed, for one: {"runner": "/path/bin/threshold-run", "arguments": [], "apps": {"546560": []}}.
+games it can run. The runner is the one in the stack chosen in Threshold XR, read at every start. For
+development, config.json beside this file can name another, with extra arguments for every game or for
+one: {"runner": "/path/bin/threshold-run", "arguments": [], "apps": {"546560": []}}.
 """
 from datetime import datetime, timezone
 import json
@@ -21,6 +22,7 @@ import sys
 TITLE = 'Threshold XR'
 HERE = Path(__file__).resolve().parent
 LOGS = Path.home() / 'Library/Logs/ThresholdXR/steam'  # no spaces: Monado's session recorder needs that
+STACK = Path.home() / 'Library/Application Support/Threshold XR/selected-launch-stack.json'
 KEEP = 5
 # Steam starts tools without the folders Homebrew installs into.
 TOOLS = ('/opt/homebrew/bin', '/usr/local/bin')
@@ -40,6 +42,25 @@ def prune(folder):
         shutil.rmtree(old, ignore_errors=True)
 
 
+class NotReady(Exception):
+    pass
+
+
+def chosen_runner(app):
+    """The runner and any extra arguments for this game."""
+    try:
+        config = json.loads((HERE / 'config.json').read_text()) if (HERE / 'config.json').exists() else {}
+        extra = [str(a) for a in [*config.get('arguments', []), *config.get('apps', {}).get(app, [])]]
+        runner = config.get('runner') or json.loads(STACK.read_text())['framework_runner']
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        runner = None
+    if not runner or not os.access(runner, os.X_OK):
+        raise NotReady('Threshold XR is not set up to run Steam games. Open Threshold XR and set the game up again.')
+    if not config.get('runner') and not (Path(runner).parents[1] / 'steam-tool/run').is_file():
+        raise NotReady('The installed VR files are too old to run this game. Open Threshold XR and install the latest ones.')
+    return runner, extra
+
+
 def main(argv):
     if not argv or argv[0] not in ('waitforexitandrun', 'run'):
         return 0  # Steam also asks tools about paths and prefixes; there are none here
@@ -49,13 +70,9 @@ def main(argv):
         dialog('Steam did not say which game to start or where it is installed. Restart Steam and try again.')
         return 1
     try:
-        config = json.loads((HERE / 'config.json').read_text())
-        runner = config['runner']
-        extra = [str(a) for a in [*config.get('arguments', []), *config.get('apps', {}).get(app, [])]]
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        runner, extra = None, []
-    if not runner or not os.access(runner, os.X_OK):
-        dialog('Threshold XR is not set up to run Steam games. Open Threshold XR and set the game up again.')
+        runner, extra = chosen_runner(app)
+    except NotReady as problem:
+        dialog(str(problem))
         return 1
     runs = LOGS / app
     runs.mkdir(parents=True, exist_ok=True)

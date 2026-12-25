@@ -29,6 +29,8 @@ class NativeStageTests(unittest.TestCase):
             self.assertIn('sha256', json.loads(result.stdout))
             self.assertFalse(list(prefix.rglob('__pycache__')))
             self.assertFalse((prefix / 'profiles').exists())
+            self.assertEqual(json.loads((prefix / 'linux/alyx/profile.json').read_text())['id'], 'alyx')
+            self.assertTrue((prefix / 'steam-tool/run').stat().st_mode & 0o100)
             self.assertFalse(list(prefix.rglob('*.apk')))
             self.assertTrue((prefix / 'bin/quest_host').is_file())
             self.assertTrue((prefix / 'bin/alyx_host').is_file())

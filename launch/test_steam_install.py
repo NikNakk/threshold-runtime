@@ -300,6 +300,27 @@ class SteamTool(unittest.TestCase):
             r = self.call(d, 'waitforexitandrun', 'x', SteamAppId='7', STEAM_COMPAT_INSTALL_PATH='/g')
             self.assertIn('not set up', r.stderr)
 
+    def test_the_selected_stack_names_the_runner(self):
+        steam = {'SteamAppId': '7', 'STEAM_COMPAT_INSTALL_PATH': '/g'}
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            runner = d / 'Stack One/bin/threshold-run'
+            runner.parent.mkdir(parents=True)
+            runner.write_text('#!/bin/sh\necho "$@" > "$HOME/ran"\nfor a in "$@"; do [ "$p" = --status-file ] && s="$a"; p="$a"; done\n'
+                              'echo \'{"event":"started"}\' > "$s"\n')
+            runner.chmod(0o755)
+            stack = d / 'Library/Application Support/Threshold XR/selected-launch-stack.json'
+            stack.parent.mkdir(parents=True)
+            stack.write_text(json.dumps({'framework_runner': str(runner)}))
+            r = self.call(d, 'waitforexitandrun', '/g/x.sh', **steam)
+            self.assertIn('too old', r.stderr)
+            self.assertFalse((d / 'ran').exists())
+            (runner.parents[1] / 'steam-tool').mkdir()
+            shutil.copy2(TOOL, runner.parents[1] / 'steam-tool/run')
+            r = self.call(d, 'waitforexitandrun', '/g/x.sh', **steam)
+            self.assertEqual((r.returncode, r.stderr), (0, ''))
+            self.assertTrue((d / 'ran').read_text().startswith('--steam-app 7 --steam-install /g'))
+
     def test_starts_the_runner_and_reports_problems(self):
         steam = {'SteamAppId': '7', 'STEAM_COMPAT_INSTALL_PATH': '/Steam Library/Demo'}
         status = 'for a in "$@"; do [ "$p" = --status-file ] && s="$a"; p="$a"; echo "$a" >> "$HOME/args"; done\n'

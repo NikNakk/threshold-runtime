@@ -302,11 +302,11 @@ def main(argv=None, home=None, runtime=None):
     games = {g['id']: g for g in android_steam.games(runtime) if 'saves' in g}
     parser = argparse.ArgumentParser(prog='threshold-saves', description='Backups of game saves.')
     commands = parser.add_subparsers(dest='command')
-    commands.add_parser('list', help='show the backups (the default)')
+    commands.add_parser('list', help='show the backups (the default)').add_argument('--json', action='store_true')
     commands.add_parser('backup', help='back up every game now')
     put = commands.add_parser('restore', help='go back to an earlier save; the present one is backed up first')
     put.add_argument('game', choices=sorted(games))
-    put.add_argument('number', type=int, help='its number in the list')
+    put.add_argument('backup', help='its number in the list, or its file name')
     commands.add_parser('icloud', help='keep the backups in iCloud Drive too').add_argument('state', choices=('on', 'off'))
     a = parser.parse_args(argv)
     try:
@@ -316,6 +316,12 @@ def main(argv=None, home=None, runtime=None):
             set_icloud(home, a.state == 'on')
             print('Backups are now kept in iCloud Drive too, in Threshold XR/Saves.' if a.state == 'on'
                   else 'Backups now stay on this Mac. Copies already in iCloud Drive were left there.')
+        if getattr(a, 'json', False):
+            print(json.dumps({'icloud': icloud_enabled(home), 'games': [
+                {'id': g['id'], 'appid': g['appid'], 'backups': [
+                    {'name': path.name, 'time': when(stamp).astimezone(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')}
+                    for stamp, _, path in Saves(home, g, icloud=False).local.list()[::-1]]} for g in games.values()]}))
+            return 0
         for game in games.values():
             saves = Saves(home, game)
             if a.command in ('backup', 'icloud'):
@@ -324,9 +330,10 @@ def main(argv=None, home=None, runtime=None):
                     print(f'{game["title"]}: {note}')
             backups = saves.local.list()[::-1]
             if a.command == 'restore' and game['id'] == a.game:
-                if not 1 <= a.number <= len(backups):
-                    raise ValueError(f'{game["title"]} has no backup number {a.number}')
-                stamp, _, path = backups[a.number - 1]
+                found = next((b for i, b in enumerate(backups, 1) if a.backup in (str(i), b[2].name)), None)
+                if not found:
+                    raise ValueError(f'{game["title"]} has no backup {a.backup}')
+                stamp, _, path = found
                 saves.restore(path.name, path.read_bytes())
                 print(f'{game["title"]} is back to {spoken(when(stamp))}.')
             elif a.command in (None, 'list', 'backup'):

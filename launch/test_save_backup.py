@@ -125,6 +125,26 @@ class Local(Base):
         mac.saves().restore(newest.name, newest.read_bytes())
         self.assertEqual((mac.read(), mac.read('files/second.dat')), ('level 2', 'extra'))
 
+    def command(self, mac, *arguments):
+        out = io.StringIO()
+        game = {**GAME, 'appid': 7}
+        with mock.patch.object(android_steam, 'games', return_value=[game]), \
+                mock.patch.object(tr, 'running', return_value=False), contextlib.redirect_stdout(out):
+            self.assertEqual(sb.main(list(arguments), mac.home, self.dir), 0)
+        return out.getvalue()
+
+    def test_threshold_xr_can_list_and_restore_by_name(self):
+        mac = Mac(self, 'a')
+        self.assertEqual(json.loads(self.command(mac, 'list', '--json')),
+                         {'icloud': False, 'games': [{'id': 'demo', 'appid': 7, 'backups': []}]})
+        for text in ('level 1', 'level 2'):
+            mac.write(text)
+            mac.saves().backup()
+        backups = json.loads(self.command(mac, 'list', '--json'))['games'][0]['backups']
+        self.assertEqual([b['time'] for b in backups], ['2026-01-01T00:02:00Z', '2026-01-01T00:01:00Z'])
+        self.command(mac, 'restore', 'demo', backups[1]['name'])
+        self.assertEqual(mac.read(), 'level 1')
+
     def test_damaged_or_unexpected_backups_change_nothing(self):
         mac = Mac(self, 'a')
         mac.write('level 1')

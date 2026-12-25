@@ -76,8 +76,6 @@ def prepare(runtime, home, game, root, announce=lambda: None):
         raise ValueError(f'this version of {game["title"]} cannot run yet: ' + '; '.join(info['problems']))
     if info['package'] != game['package']:
         raise ValueError(f'{apk} is not {game["title"]}')
-    if not shutil.which('apktool'):
-        raise ValueError(f'{game["title"]} needs apktool to be set up. Install it with Homebrew: brew install apktool')
     folder.parent.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix=f'.{game["id"]}-', dir=folder.parent))
     try:

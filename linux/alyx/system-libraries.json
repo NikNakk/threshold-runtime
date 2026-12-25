@@ -5,121 +5,141 @@
       "name": "libatomic1",
       "version": "14.2.0-19",
       "url": "https://deb.debian.org/debian/pool/main/g/gcc-14/libatomic1_14.2.0-19_arm64.deb",
-      "sha256": "7ccff90234484bf21ae5ecb79d25b6a84b2f4038f65dd139085b2e3a937cd8dc"
+      "sha256": "7ccff90234484bf21ae5ecb79d25b6a84b2f4038f65dd139085b2e3a937cd8dc",
+      "archive": "https://snapshot.debian.org/file/1c253948664b91d1351b0fe793a8528d75369561"
     },
     {
       "name": "libblkid1",
       "version": "2.41.5-0+deb13u1",
       "url": "https://deb.debian.org/debian/pool/main/u/util-linux/libblkid1_2.41.5-0+deb13u1_arm64.deb",
-      "sha256": "d7d122b4c7a0a8ae6135a1687c9c4ce80a88f9e498c01998f634dd32caab9016"
+      "sha256": "d7d122b4c7a0a8ae6135a1687c9c4ce80a88f9e498c01998f634dd32caab9016",
+      "archive": "https://snapshot.debian.org/file/9f696b0017a347f60e6fad4e19865012a4219e94"
     },
     {
       "name": "libbrotli1",
       "version": "1.1.0-2+b7",
       "url": "https://deb.debian.org/debian/pool/main/b/brotli/libbrotli1_1.1.0-2+b7_arm64.deb",
-      "sha256": "10270398c4842e71c72b4081fa1761728b3225d6c8dce7c58d5baafe58a5e18f"
+      "sha256": "10270398c4842e71c72b4081fa1761728b3225d6c8dce7c58d5baafe58a5e18f",
+      "archive": "https://snapshot.debian.org/file/f69489c8e806e77920c1cdd98ca8c2c52257d237"
     },
     {
       "name": "libbz2-1.0",
       "version": "1.0.8-6",
       "url": "https://deb.debian.org/debian/pool/main/b/bzip2/libbz2-1.0_1.0.8-6_arm64.deb",
-      "sha256": "3537fe4fc577a60c8a9568873cd577db7ebc135eb8bb1825f18caf8972d9d2f2"
+      "sha256": "3537fe4fc577a60c8a9568873cd577db7ebc135eb8bb1825f18caf8972d9d2f2",
+      "archive": "https://snapshot.debian.org/file/776bcf9f762ce2e2a1af4b72a697817058c9ece4"
     },
     {
       "name": "libexpat1",
       "version": "2.8.3-1~deb13u1",
       "url": "https://deb.debian.org/debian/pool/main/e/expat/libexpat1_2.8.3-1~deb13u1_arm64.deb",
-      "sha256": "c3248c4beb721c8290e6e34527ae56b1fc965aa6a14982ca602df4458ef0854e"
+      "sha256": "c3248c4beb721c8290e6e34527ae56b1fc965aa6a14982ca602df4458ef0854e",
+      "archive": "https://snapshot.debian.org/file/91f866fbf91fb293a12b0e97805c06aa1c4a1274"
     },
     {
       "name": "libffi8",
       "version": "3.4.8-2",
       "url": "https://deb.debian.org/debian/pool/main/libf/libffi/libffi8_3.4.8-2_arm64.deb",
-      "sha256": "d84a783b818f2386627604e64b793eb4ac5bb9ea1ba321a194a1c9c82fe09a01"
+      "sha256": "d84a783b818f2386627604e64b793eb4ac5bb9ea1ba321a194a1c9c82fe09a01",
+      "archive": "https://snapshot.debian.org/file/4c9a0dae1e87367e6794583e71d9bac024e71ac7"
     },
     {
       "name": "libfribidi0",
       "version": "1.0.16-1",
       "url": "https://deb.debian.org/debian/pool/main/f/fribidi/libfribidi0_1.0.16-1_arm64.deb",
-      "sha256": "5f5bfdf6ef126b0a38f8ebb8751cbbb845fe2cd4e1dd5258d241be243e09897f"
+      "sha256": "5f5bfdf6ef126b0a38f8ebb8751cbbb845fe2cd4e1dd5258d241be243e09897f",
+      "archive": "https://snapshot.debian.org/file/859b302ab5fde6d681e47510aced93ce59de4778"
     },
     {
       "name": "libgcc-s1",
       "version": "14.2.0-19",
       "url": "https://deb.debian.org/debian/pool/main/g/gcc-14/libgcc-s1_14.2.0-19_arm64.deb",
-      "sha256": "1108bc87879833d6d9a145f22a4a15cddb34e065b4b5f4b97bee586adbac2851"
+      "sha256": "1108bc87879833d6d9a145f22a4a15cddb34e065b4b5f4b97bee586adbac2851",
+      "archive": "https://snapshot.debian.org/file/8f3629cf95590aa5492ea87bbfd3ae785c99ebf3"
     },
     {
       "name": "libglib2.0-0t64",
       "version": "2.84.4-3~deb13u5",
       "url": "https://deb.debian.org/debian/pool/main/g/glib2.0/libglib2.0-0t64_2.84.4-3~deb13u5_arm64.deb",
-      "sha256": "d446f0ea85fb9dc411219ce861e59e5eabe1981c796918771a7d2aa97cc72481"
+      "sha256": "d446f0ea85fb9dc411219ce861e59e5eabe1981c796918771a7d2aa97cc72481",
+      "archive": "https://snapshot.debian.org/file/f03f8c72728bd9bb77e96e90d7171e695ea079f1"
     },
     {
       "name": "libicu67",
       "version": "67.1-7",
       "url": "https://deb.debian.org/debian/pool/main/i/icu/libicu67_67.1-7_arm64.deb",
-      "sha256": "776303db230b275d8a17dfe8f0012bf61093dfc910f0d51f175be36707686efe"
+      "sha256": "776303db230b275d8a17dfe8f0012bf61093dfc910f0d51f175be36707686efe",
+      "archive": "https://snapshot.debian.org/file/4402dace58fe875abb3162599bbc181f31b75370"
     },
     {
       "name": "libmount1",
       "version": "2.41.5-0+deb13u1",
       "url": "https://deb.debian.org/debian/pool/main/u/util-linux/libmount1_2.41.5-0+deb13u1_arm64.deb",
-      "sha256": "14e2d555459f3c0b1442bb49dd2d266ea202a003198c86f65508a1dbfaa18732"
+      "sha256": "14e2d555459f3c0b1442bb49dd2d266ea202a003198c86f65508a1dbfaa18732",
+      "archive": "https://snapshot.debian.org/file/be681b8a439475a222cf782d1ad6e8ba88adc0d7"
     },
     {
       "name": "libogg0",
       "version": "1.3.5-3+b2",
       "url": "https://deb.debian.org/debian/pool/main/libo/libogg/libogg0_1.3.5-3+b2_arm64.deb",
-      "sha256": "d59a83ab352bf0c16ce9513fdf264f87214813ca8c628c652801ef476ece8286"
+      "sha256": "d59a83ab352bf0c16ce9513fdf264f87214813ca8c628c652801ef476ece8286",
+      "archive": "https://snapshot.debian.org/file/dc0010c88284b88a4f92bb983ca2ec92b91c34fc"
     },
     {
       "name": "libpcre2-8-0",
       "version": "10.46-1~deb13u2",
       "url": "https://deb.debian.org/debian/pool/main/p/pcre2/libpcre2-8-0_10.46-1~deb13u2_arm64.deb",
-      "sha256": "e7d2c997dac145c16457be0fed3d084c98cd030bec7633eec7e5bde6dbb97712"
+      "sha256": "e7d2c997dac145c16457be0fed3d084c98cd030bec7633eec7e5bde6dbb97712",
+      "archive": "https://snapshot.debian.org/file/4c9e1f42f6c956a02e5e07ed7a3c9c4be25d8dbc"
     },
     {
       "name": "libpng16-16t64",
       "version": "1.6.48-1+deb13u5",
       "url": "https://deb.debian.org/debian/pool/main/libp/libpng1.6/libpng16-16t64_1.6.48-1+deb13u5_arm64.deb",
-      "sha256": "11096ad43504ca24e8044bcc89e922d932a2812ff25568613b28d22235190ba5"
+      "sha256": "11096ad43504ca24e8044bcc89e922d932a2812ff25568613b28d22235190ba5",
+      "archive": "https://snapshot.debian.org/file/cb76f79eaa8e053872508586ad41688af5b84dc5"
     },
     {
       "name": "libselinux1",
       "version": "3.8.1-1",
       "url": "https://deb.debian.org/debian/pool/main/libs/libselinux/libselinux1_3.8.1-1_arm64.deb",
-      "sha256": "fc13da4c7783b8f4361d92ef1045931f298d1b0ac78ed1a85c2232615f49fc6f"
+      "sha256": "fc13da4c7783b8f4361d92ef1045931f298d1b0ac78ed1a85c2232615f49fc6f",
+      "archive": "https://snapshot.debian.org/file/fb4a4673feba6e9418143e9bf3f43743f94bb494"
     },
     {
       "name": "libssl3t64",
       "version": "3.5.7-1~deb13u2",
       "url": "https://deb.debian.org/debian/pool/main/o/openssl/libssl3t64_3.5.7-1~deb13u2_arm64.deb",
-      "sha256": "ec131326aa9fa9ec934eca386bc7991f328fe383eaefd3e43bd8901a9199c5ae"
+      "sha256": "ec131326aa9fa9ec934eca386bc7991f328fe383eaefd3e43bd8901a9199c5ae",
+      "archive": "https://snapshot.debian.org/file/0fe8373a670506d7e7633d3ddfc9a4f3f58bfe49"
     },
     {
       "name": "libstdc++6",
       "version": "14.2.0-19",
       "url": "https://deb.debian.org/debian/pool/main/g/gcc-14/libstdc++6_14.2.0-19_arm64.deb",
-      "sha256": "6669b0c52a2e7c6af9adfdabce3ff6e286065cdfbc7b85280862b5f799daebee"
+      "sha256": "6669b0c52a2e7c6af9adfdabce3ff6e286065cdfbc7b85280862b5f799daebee",
+      "archive": "https://snapshot.debian.org/file/4582e5523e677deab65d98eae40f56372f6dc456"
     },
     {
       "name": "libuuid1",
       "version": "2.41.5-0+deb13u1",
       "url": "https://deb.debian.org/debian/pool/main/u/util-linux/libuuid1_2.41.5-0+deb13u1_arm64.deb",
-      "sha256": "448ad6b190184dbff24508ef2eda88bd737a5ffc0f9750eb779fcf9885292bea"
+      "sha256": "448ad6b190184dbff24508ef2eda88bd737a5ffc0f9750eb779fcf9885292bea",
+      "archive": "https://snapshot.debian.org/file/1ad299a5af2ee4ca4fbfafaf32cc83b09bf937c7"
     },
     {
       "name": "libzstd1",
       "version": "1.5.7+dfsg-1",
       "url": "https://deb.debian.org/debian/pool/main/libz/libzstd/libzstd1_1.5.7+dfsg-1_arm64.deb",
-      "sha256": "924540bd59fdbfa77a0604360efdaca54411a43daf11c7e002a3c64791b67448"
+      "sha256": "924540bd59fdbfa77a0604360efdaca54411a43daf11c7e002a3c64791b67448",
+      "archive": "https://snapshot.debian.org/file/fb2129135f3cc38e40faa0d7cdc7bc0048955075"
     },
     {
       "name": "zlib1g",
       "version": "1:1.3.dfsg+really1.3.1-1+b1",
       "url": "https://deb.debian.org/debian/pool/main/z/zlib/zlib1g_1.3.dfsg+really1.3.1-1+b1_arm64.deb",
-      "sha256": "209aa5cf671e97b9eb0410844fa6df4cae2e75b0c72e7802ab6c8ece13e6ddef"
+      "sha256": "209aa5cf671e97b9eb0410844fa6df4cae2e75b0c72e7802ab6c8ece13e6ddef",
+      "archive": "https://snapshot.debian.org/file/37dbdb01f106b4b2246e8b4e2a09988081baae4d"
     }
   ],
   "libraries": {

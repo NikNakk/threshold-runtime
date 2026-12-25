@@ -13,10 +13,12 @@ Both use the same `run` script, which passes the game's app ID to `threshold-run
 
 ## Set up
 
+Threshold XR does this for you: choose **Set Up…** beside the game. By hand:
+
 1. Alyx only: install its support libraries with `python3 linux/alyx/fetch_system_libraries.py`.
-   Android games need `apktool` (`brew install apktool`).
-2. Copy this folder to `~/Library/Application Support/Steam/compatibilitytools.d/threshold-xr` and
-   add a `config.json` that names the runner. `arguments` apply to every game, `apps` to one:
+2. Copy this folder to `~/Library/Application Support/Steam/compatibilitytools.d/threshold-xr`. It uses
+   the stack chosen in Threshold XR. To use another runner, add a `config.json` that names it;
+   `arguments` apply to every game, `apps` to one:
 
    ```json
    {"runner": "/path/to/threshold-runtime/bin/threshold-run", "arguments": [], "apps": {"546560": []}}

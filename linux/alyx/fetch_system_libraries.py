@@ -4,7 +4,7 @@
 """Install the Debian ARM64 libraries Half-Life: Alyx expects from a Linux system.
 
 system-libraries.json pins every package and library by SHA-256. Packages are downloaded from
-Debian, or taken from --from DIR when it already holds them. Only the listed libraries and the
+Debian or its archive, or taken from --from DIR when it already holds them. Only the listed libraries and the
 packages' copyright files are kept.
 
   python3 linux/alyx/fetch_system_libraries.py [--from DIR] [--output DIR]
@@ -26,6 +26,21 @@ def sha256(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
+def download(package, target):
+    """Debian's servers drop a version once a newer one is out; its archive keeps every one."""
+    for url in (package['url'], package['archive']):
+        try:
+            with urllib.request.urlopen(url, timeout=60) as response, target.open('wb') as file:
+                shutil.copyfileobj(response, file)
+            if sha256(target) == package['sha256']:
+                return
+        except OSError as error:  # includes HTTP errors and timeouts
+            problem = error
+        else:
+            problem = 'it is not the pinned file'
+    raise ValueError(f'could not download {target.name}: {problem}')
+
+
 def install(manifest, output, local=None):
     output = Path(output)
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -38,8 +53,7 @@ def install(manifest, output, local=None):
             deb = available.get(name)
             if not deb:
                 deb = work / name
-                with urllib.request.urlopen(package['url'], timeout=60) as response, deb.open('wb') as file:
-                    shutil.copyfileobj(response, file)
+                download(package, deb)
             if sha256(deb) != package['sha256']:
                 raise ValueError(f'{name} does not match its pinned checksum')
             tree = work / package['name']
@@ -71,5 +85,8 @@ if __name__ == '__main__':
     parser.add_argument('--from', dest='local', type=Path, metavar='DIR', help='use .deb files already in this folder')
     parser.add_argument('--output', type=Path, default=DEFAULT)
     options = parser.parse_args()
-    install(json.loads((HERE / 'system-libraries.json').read_text()), options.output, options.local)
+    try:
+        install(json.loads((HERE / 'system-libraries.json').read_text()), options.output, options.local)
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        parser.exit(1, f'{str(error)[:1].upper()}{str(error)[1:]}. Check the internet connection and try again.\n')
     print(f'Installed support libraries in {options.output}')

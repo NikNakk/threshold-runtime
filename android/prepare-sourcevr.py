@@ -22,17 +22,16 @@ written or modified.
 import argparse
 import hashlib
 import json
-import os
 from pathlib import Path
 import shutil
 import struct
-import subprocess
 import sys
 import zipfile
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE / 'tools'))
+import apk_metadata
 # Builds, app trees, APKs and runs live in the workspace (THRESHOLD_WORKSPACE).
-ROOT = Path(os.environ.get('THRESHOLD_WORKSPACE', Path.home() / 'Code/alyx-native')).expanduser().resolve()
 # ProfileAssetStage.vrLayers, in the launcher's order.
 VR_LAYERS = {
     'hl2': ['hl2bodyhla', 'hl2bodyvr', 'hl2vr'],
@@ -161,7 +160,6 @@ def main():
                              '"~/Library/Application Support/Steam/steamapps/common/Half-Life 2")')
     parser.add_argument('--portal-content', type=Path, help='Steam Portal folder (holds portal/)')
     parser.add_argument('--pin', type=Path, default=HERE / 'sourcevr-0.1.28.json')
-    parser.add_argument('--framework', type=Path, help='apktool framework cache (default: workspace cache)')
     parser.add_argument('--apk-assets', action='store_true', help='Read runtime overlays from the APK through checked aliases')
     parser.add_argument('--apk-libraries', action='store_true', help='Load the native graph from APK blobs in memory')
     args = parser.parse_args()
@@ -177,12 +175,8 @@ def main():
         parser.error(f"APK must match the pinned {pin['asset']} release.")
     output.mkdir(parents=True)
     # Klepton identifies the app from a text manifest and apktool.yml.
-    framework = args.framework or ROOT / 'workspace/quest-apktool-framework'
-    subprocess.run(['apktool', 'd', '-s', '-f', '--no-assets', '-p', str(framework), '-o', str(output / 'decoded'),
-                    str(args.apk)], check=True, stdout=subprocess.DEVNULL)
-    for name in ('AndroidManifest.xml', 'apktool.yml'):
-        shutil.move(output / 'decoded' / name, output / name)
-    shutil.rmtree(output / 'decoded')
+    with zipfile.ZipFile(args.apk) as apk:
+        apk_metadata.write(apk, output)
     (output / 'assets').mkdir()
     record = {'pin': pin, 'game': args.game, 'libraries': {}, 'staged': {}}
     aliases = []
