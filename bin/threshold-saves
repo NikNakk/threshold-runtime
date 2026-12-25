@@ -1,0 +1,4 @@
+#!/bin/sh
+# List and restore backups of game saves; see launch/save_backup.py or --help.
+export PYTHONDONTWRITEBYTECODE=1
+exec python3 "$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)/launch/save_backup.py" "$@"

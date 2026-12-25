@@ -4,7 +4,6 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
 import zipfile
 
 import quest_pin as pin
@@ -20,23 +19,14 @@ class QuestPinTests(unittest.TestCase):
             for library in pin.REQUIRED:
                 archive.writestr('lib/arm64-v8a/' + library, b'fixture')
             archive.writestr(pin.BOOT, 'xrsdk-pre-init-library=UnityOpenXR\nxr-meta-enabled=1\n')
+            archive.writestr('AndroidManifest.xml', '''<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+                package="com.example.game" android:versionCode="42" android:versionName="1.2.3">
+                <application android:label="Example Game"/></manifest>''')
         self.output = self.root / 'pins' / 'example.json'
         self.tree = self.root / 'apps' / 'example'
 
-    def decode(self, command, **kwargs):
-        tree = Path(command[command.index('-o') + 1])
-        tree.mkdir(parents=True)
-        with zipfile.ZipFile(command[-1]) as archive:
-            archive.extractall(tree)
-        (tree / 'AndroidManifest.xml').write_text('''<manifest
-            xmlns:android="http://schemas.android.com/apk/res/android" package="com.example.game">
-            <application android:label="Example Game"/></manifest>''')
-        (tree / 'apktool.yml').write_text('versionInfo:\n  versionCode: 42\n  versionName: 1.2.3\nresourcesInfo:\n  packageId: 127\n')
-
     def test_creates_pin_preparation_and_dry_run_command(self):
-        with patch.object(pin.subprocess, 'run', side_effect=self.decode) as run:
-            result = pin.create(self.apk, self.output, self.tree)
-        self.assertEqual(run.call_count, 1)
+        result = pin.create(self.apk, self.output, self.tree)
         data = json.loads(self.output.read_text())
         self.assertEqual(data['sha256'], hashlib.sha256(self.apk.read_bytes()).hexdigest())
         self.assertEqual(data['bytes'], self.apk.stat().st_size)
@@ -54,20 +44,17 @@ class QuestPinTests(unittest.TestCase):
         self.assertEqual(list(self.tree.parent.glob('.quest-pin-*')), [])
 
     def test_pin_only_prints_preparation_command_and_cleans_decode(self):
-        with patch.object(pin.subprocess, 'run', side_effect=self.decode):
-            result = pin.create(self.apk, self.output)
+        result = pin.create(self.apk, self.output)
         self.assertIsNone(result['app_root'])
         self.assertIn('prepare-openbrush.py', result['prepare_command'])
         self.assertEqual(list(self.output.parent.glob('.quest-pin-*')), [])
 
     def test_stages_assets_and_arm64_without_dex_or_other_abis(self):
         with zipfile.ZipFile(self.apk, 'a') as archive:
-            archive.writestr('AndroidManifest.xml', '<manifest/>')
             archive.writestr('assets/streaming/data.bin', b'needed asset')
             archive.writestr('lib/armeabi-v7a/libunity.so', b'wrong ABI')
             archive.writestr('classes.dex', b'unused bytecode')
-        with patch.object(pin.subprocess, 'run', side_effect=self.decode):
-            pin.create(self.apk, self.output, self.tree)
+        pin.create(self.apk, self.output, self.tree)
         self.assertEqual((self.tree / 'assets/streaming/data.bin').read_bytes(), b'needed asset')
         self.assertEqual((self.tree / 'lib/arm64-v8a/libunity.so').read_bytes(), b'fixture')
         self.assertFalse((self.tree / 'lib/armeabi-v7a').exists())
@@ -100,12 +87,12 @@ class QuestPinTests(unittest.TestCase):
 
     def test_target_and_release_cannot_escape_default_paths(self):
         for kwargs in ({'target': '../bad'}, {'release': '../bad'}, {'target': 'openbrush'}):
-            with self.subTest(kwargs=kwargs), patch.object(pin.subprocess, 'run', side_effect=self.decode):
+            with self.subTest(kwargs=kwargs):
                 with self.assertRaises(ValueError):
                     pin.create(self.apk, self.output, **kwargs)
             self.assertFalse(self.output.exists())
 
-    def test_apktool_quoted_version_scalars(self):
+    def test_quoted_version_scalars(self):
         self.assertEqual(pin.scalar("'1.2.3'"), '1.2.3')
         self.assertEqual(pin.scalar('"1.2.3"'), '1.2.3')
         self.assertEqual(pin.scalar('42'), '42')

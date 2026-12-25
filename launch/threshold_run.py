@@ -36,6 +36,7 @@ import sys
 import threading
 import time
 import xml.etree.ElementTree as ET
+import zipfile
 
 sys.dont_write_bytecode = True
 
@@ -43,6 +44,9 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from managed_stack import load_stack, native_selection, resolve_components
 from package_backend import store_lock, effective_stack
+import android_steam
+import save_backup
+import steam_install
 
 RUNTIME = Path(__file__).resolve().parents[1]
 HOME = Path.home()
@@ -82,8 +86,10 @@ class ProfileError(Exception):
     pass
 
 
-def load_profile(name):
+def load_profile(name, steam=False):
     path = Path(name) if name.endswith('.json') else profiles_dir() / f'{name}.json'
+    if not path.is_file() and steam:  # the player's own copy comes first, then the one this runtime came with
+        path = next((p for p in (RUNTIME / 'linux' / name / 'profile.json', RUNTIME / f'profiles/{name}.json') if p.is_file()), path)
     try:
         profile = json.loads(path.read_text())
     except FileNotFoundError:
@@ -196,7 +202,8 @@ def embedded_tag(path):
 
 
 def running(name):
-    return subprocess.run(['/usr/bin/pgrep', '-x', name], capture_output=True).returncode == 0
+    # -a: pgrep leaves out its own ancestors otherwise, and Steam is one when its Play button starts us.
+    return subprocess.run(['/usr/bin/pgrep', '-a', '-x', name], capture_output=True).returncode == 0
 
 
 def monado_ipc_dir(env):
@@ -318,6 +325,9 @@ class LinuxGuest:
     @staticmethod
     def check(section, components, problems):
         root, libs = Path(section['root']), Path(section['libs'])
+        if 'steam' in section:
+            steam_install.check(section['steam'], section['_title'], root, components['host'], section['system_libs'], problems)
+            return
         if not (root / 'clone-manifest.json').is_file():
             problems.append(f'game root is not an isolated clone: {root} (no clone-manifest.json)')
         if not (libs / 'libraries.json').is_file():
@@ -343,6 +353,8 @@ class LinuxGuest:
         ET.SubElement(fonts, 'dir').text = '/System/Library/Fonts'
         ET.SubElement(fonts, 'cachedir').text = str(out / 'cache/fontconfig')
         ET.ElementTree(fonts).write(out / 'config/fonts.conf', encoding='utf-8', xml_declaration=True)
+        if plan.get('steam_install'):
+            steam_install.prepare(plan['steam_install'], out)
 
 
 class AndroidGuest:
@@ -381,6 +393,15 @@ class AndroidGuest:
         for path in section.get('files', []):
             if not Path(path).exists():
                 problems.append(f'missing: {path}')
+        saves = section.get('userdata')
+        if saves is not None and (not isinstance(saves, str) or not Path(saves).is_absolute()):
+            raise ProfileError('android.userdata must be an absolute folder path')
+
+    @staticmethod
+    def userdata(section, out):
+        """The app's private storage: the profile's own folder, which keeps saves between runs, or
+        without one a fresh folder in the run."""
+        return Path(section.get('userdata') or Path(out) / 'userdata')
 
     @staticmethod
     def environment(out, scope):
@@ -394,18 +415,21 @@ class AndroidGuest:
         mode = (['--native-app', pin['target']] if pin.get('kind') == 'native' else
                 ['--openbrush'] if pin.get('target', 'openbrush') == 'openbrush' else ['--unity-app', pin['target']])
         return ([str(components['host']), '--loader', section['loader'], *mode, section['app_root'],
-                 '--apk', section['apk'], '--userdata', str(Path(section['_run']) / 'userdata'), *arguments],
+                 '--apk', section['apk'], '--userdata', str(AndroidGuest.userdata(section, section['_run'])), *arguments],
                 str(Path(components['host']).parent))
 
     @staticmethod
     def prepare(out, plan):
-        userdata = out / 'userdata'
+        userdata = AndroidGuest.userdata(plan, out)
         userdata.mkdir(parents=True, exist_ok=True)
         if 'obb' in plan:
             source = Path(plan['obb']['path'])
             directory = userdata / 'obb'
-            directory.mkdir()
-            (directory / source.name).symlink_to(source)
+            directory.mkdir(exist_ok=True)
+            link = directory / source.name
+            if link.is_symlink():
+                link.unlink()
+            link.symlink_to(source)
 
 
 GUESTS = {'linux': LinuxGuest, 'android': AndroidGuest}
@@ -413,6 +437,20 @@ GUESTS = {'linux': LinuxGuest, 'android': AndroidGuest}
 
 # --- Plan --------------------------------------------------------------------
 _AUTO_STACK = object()
+
+
+def client_vulkan_loader(runtime_json, selected):
+    """The Vulkan loader the OpenXR client library links, which sits beside it.
+
+    The game, xrizer and Monado's client share one process, so they must share one loader. A local
+    Monado build brings its own copy, and xrizer refuses to run beside a second one. For Android
+    guests this folder is also DYLD_LIBRARY_PATH, so it decides which Monado client is loaded."""
+    try:
+        library = json.loads(Path(runtime_json).read_text())['runtime']['library_path']
+        beside = (Path(runtime_json).parent / library).resolve().parent / 'libvulkan.1.dylib'
+    except (OSError, ValueError, KeyError, TypeError):
+        return selected
+    return beside if beside.is_file() else selected
 
 
 def guest_dependencies(profile, out, base_env, selected_stack, component_set=None,
@@ -435,6 +473,7 @@ def guest_dependencies(profile, out, base_env, selected_stack, component_set=Non
         scope['monado.runtime_json'] = native['runtime_json']
         if managed.get('vulkan_loader'):
             scope['vulkan.loader'] = managed['vulkan_loader']
+        scope['vulkan.loader'] = client_vulkan_loader(native['runtime_json'], scope['vulkan.loader'])
     components, errors, paths = {}, {}, {}
     for name, value in raw.items():
         try:
@@ -455,8 +494,15 @@ def guest_dependencies(profile, out, base_env, selected_stack, component_set=Non
 
 
 def build_plan(profile, out, params, component_set, component_overrides, extra_env, extra_args, base_env,
-               record_session=True, selected_stack=_AUTO_STACK):
+               record_session=True, selected_stack=_AUTO_STACK, steam_root=None):
     guest = GUESTS[profile['guest']]
+    steam = None
+    if steam_root:
+        steam = steam_install.load_game(RUNTIME, profile['id']) if profile['guest'] == 'linux' else None
+        if not steam:
+            raise ProfileError(f'{profile["id"]} cannot run from a Steam install')
+        profile['linux'] = {**profile['linux'], 'root': str(Path(steam_root).expanduser().resolve()),
+                            'libs': str(out / 'state/guest-libs')}
     selected, native, scope, components, errors, resolution = guest_dependencies(
         profile, out, base_env, selected_stack, component_set, component_overrides)
     if errors:
@@ -487,6 +533,9 @@ def build_plan(profile, out, params, component_set, component_overrides, extra_e
         scope['memory_mb'] = 0
     section = guest.scope(profile, scope)
     section['_run'] = str(out)
+    if steam:
+        section.update(steam=steam, _title=profile['title'],
+                       system_libs=str(steam_install.system_library_dir(HOME, profile['id'])))
     for name, path in components.items():
         if not path.exists():
             problems.append(f'{name} not found: {path}')
@@ -571,10 +620,14 @@ def build_plan(profile, out, params, component_set, component_overrides, extra_e
             'configured_environment': facts.get('service_env', {})},
         'environment': env, 'command': command, 'cwd': cwd, 'record_session': bool(record),
         'restore_files': [str(p) for p in expand(profile.get('restore_files', []), scope)],
+        'run_files': {str(Path(section['root']) / k): str(Path(steam['_dir']) / v)
+                      for k, v in (steam['run_files'] if steam else {}).items()},
+        'steam_install': {k: section[k] for k in ('root', 'system_libs', 'steam')} if steam else None,
         'directories': [str(p) for p in expand(profile.get('directories', []), scope)],
         'after_run': expand(profile.get('after_run'), scope) if profile.get('after_run') else None,
         'file_limit': profile.get('file_limit'), 'problems': problems,
         **({'obb': section['obb']} if profile['guest'] == 'android' and 'obb' in section else {}),
+        **({'userdata': section['userdata']} if profile['guest'] == 'android' and 'userdata' in section else {}),
     }
 
 
@@ -640,6 +693,13 @@ def run(plan, guest_name, timeout, status, quiet=False):
             saved[path] = p.read_bytes()
             (out / 'restore').mkdir(exist_ok=True)
             (out / 'restore' / p.name).write_bytes(saved[path])
+    for path, source in plan['run_files'].items():  # ours for this run; the player's own comes back after it
+        p = Path(path)
+        saved[path] = p.read_bytes() if p.is_file() else None
+        if saved[path] is not None:
+            (out / 'restore').mkdir(exist_ok=True)
+            (out / 'restore' / p.name).write_bytes(saved[path])
+        p.write_bytes(Path(source).read_bytes())
     service_log = MONADO_LOGS / 'monado-service.err.log'
     log_offset = service_log.stat().st_size if service_log.is_file() else None
     started = time.time()
@@ -704,6 +764,9 @@ def run(plan, guest_name, timeout, status, quiet=False):
     restored = True
     if host_gone:
         for path, data in saved.items():
+            if data is None:
+                Path(path).unlink(missing_ok=True)
+                continue
             Path(path).write_bytes(data)
             restored &= Path(path).read_bytes() == data
     plan.update(ended=datetime.fromtimestamp(ended, timezone.utc).isoformat(), exit_code=exit_code, signal=died_by,
@@ -756,6 +819,53 @@ def check_profiles(selection):
     return results
 
 
+class SteamProblems(Exception):
+    """Something about a Steam game that the player can act on."""
+
+    def __init__(self, problems):
+        super().__init__('; '.join(problems))
+        self.problems = problems
+
+
+def steam_app(appid, arguments):
+    """The game with this Steam app ID, and the player's own arguments for it."""
+    linux = steam_install.app_profile(RUNTIME, appid)
+    if linux:
+        defaults = steam_install.load_game(RUNTIME, linux).get('steam_arguments', [])
+        return linux, steam_install.player_arguments(arguments, defaults)
+    android = next((g['id'] for g in android_steam.games(RUNTIME) if str(g['appid']) == str(appid)), None)
+    if android:
+        return android, []  # Android games take no arguments
+    raise SteamProblems(["Threshold XR cannot run this game this way. In Steam, open the game's Properties, then "
+                         'Compatibility, and choose a different tool'])
+
+
+def android_steam_profile(game, root, status, dry_run):
+    problems = android_steam.problems(game, root)
+    if problems:
+        raise SteamProblems(problems)
+    try:
+        if dry_run and not android_steam.prepared(android_steam.support(HOME) / 'SteamGames' / game['id'],
+                                                  Path(root).resolve() / game['apk']):
+            raise ValueError(f'{game["title"]} has not been set up yet; the first start does that')
+        folder, record = android_steam.prepare(RUNTIME, HOME, game, root,
+                                               lambda: status.emit('preparing', title=game['title']))
+        return android_steam.profile(RUNTIME, HOME, game, root, folder, record)
+    except (OSError, ValueError, KeyError, zipfile.BadZipFile, ET.ParseError, subprocess.CalledProcessError) as error:
+        raise SteamProblems([str(error)]) from error
+
+
+def back_up(saves, step, status):
+    """Look after the save around a run. A problem here is reported, and never stops the game."""
+    try:
+        note = getattr(saves, step)() if saves else None
+        if note:
+            print(f'Saves: {note}', flush=True)
+    except save_backup.ERRORS as error:
+        print(f'threshold-run: the save was not backed up: {error}', file=sys.stderr)
+        status.emit('save_problem', message=str(error))
+
+
 def main(argv=None):
     # Pruning cannot remove packages while any launcher is using this store.
     with ExitStack() as cleanup:
@@ -776,6 +886,10 @@ def main_with_cleanup(argv, cleanup):
                         help='set a profile parameter (Android also supports foveation, centre, strength, falloff and sigma)')
     parser.add_argument('--components', metavar='SET', help="use one of the profile's alternative component sets")
     parser.add_argument('--component', action='append', default=[], metavar='NAME=PATH', help='override one component')
+    parser.add_argument('--steam-install', type=Path, metavar='DIR',
+                        help="run the game from this Steam install folder instead of the profile's prepared copy")
+    parser.add_argument('--steam-app', metavar='ID', help='with --steam-install, choose the game by its Steam app ID; arguments '
+                        "after -- are the ones Steam gave, and only the player's own are passed on")
     parser.add_argument('--env', action='append', default=[], metavar='KEY=VALUE', help='extra app environment')
     parser.add_argument('--no-record', action='store_true', help='do not record head and controller poses')
     parser.add_argument('--status-file', type=Path, help='append JSON-lines status events here')
@@ -793,7 +907,7 @@ def main_with_cleanup(argv, cleanup):
         if selection and selection.get('package_store'):
             cleanup.enter_context(store_lock(selection['package_store'], usage=True))
         if a.check_all:
-            if (a.list or a.profile or a.set or a.components or a.component or a.env or extra or a.output
+            if (a.list or a.profile or a.set or a.components or a.component or a.env or extra or a.output or a.steam_install or a.steam_app
                     or a.status_file or a.timeout or a.no_record or a.dry_run):
                 parser.error('--check-all accepts only --stack and --json')
             entries = check_profiles(selection)
@@ -813,11 +927,20 @@ def main_with_cleanup(argv, cleanup):
                     ok = all(c['exists'] for c in e['components'].values())
                     print(f"  {e['id']:14s} {e['guest']:8s} {e['title']}{'' if ok else '  (components missing)'}")
             return 0
-        if not a.profile:
+        if a.steam_app and (a.profile or not a.steam_install):
+            parser.error('--steam-app needs --steam-install and no profile')
+        if not a.profile and not a.steam_app:
             parser.error('give a profile (see --list)')
         if a.timeout < 0:
             parser.error('--timeout must be 0 (no limit) or positive')
-        profile = load_profile(a.profile)
+        status = Status(a.status_file)
+        if status.file:
+            cleanup.callback(status.file.close)
+        if a.steam_app:
+            a.profile, extra = steam_app(a.steam_app, extra)
+        android_game = android_steam.load_game(RUNTIME, a.profile) if a.steam_install else None
+        profile = (android_steam_profile(android_game, a.steam_install, status, a.dry_run) if android_game
+                   else load_profile(a.profile, steam=bool(a.steam_install)))
 
         def pairs(items, flag):
             result = {}
@@ -835,7 +958,12 @@ def main_with_cleanup(argv, cleanup):
         out = (a.output or workspace() / 'runs' / f'{profile["id"]}-{stamp}').expanduser().resolve()
         plan = build_plan(profile, out, pairs(a.set, '--set'), a.components, pairs(a.component, '--component'),
                           env_extra, extra, dict(os.environ), record_session=not a.no_record,
-                          selected_stack=selection)
+                          selected_stack=selection, steam_root=None if android_game else a.steam_install)
+    except SteamProblems as error:
+        for problem in error.problems:
+            print(f'threshold-run: {problem}', file=sys.stderr)
+        status.emit('problems', problems=error.problems)
+        return 2
     except (ProfileError, ValueError) as error:
         print(f'threshold-run: {error}', file=sys.stderr)
         return 2
@@ -844,15 +972,17 @@ def main_with_cleanup(argv, cleanup):
         print('\n'.join(['Problems:'] + ['  ' + p for p in plan['problems']]) if plan['problems'] else 'Checks passed.',
               file=sys.stderr)
         return 0
-    status = Status(a.status_file)
-    if status.file:
-        cleanup.callback(status.file.close)
     if plan['problems']:
         for problem in plan['problems']:
             print(f'threshold-run: {problem}', file=sys.stderr)
         status.emit('problems', problems=plan['problems'])
         return 2
-    return run(plan, profile['guest'], a.timeout, status)
+    saves = save_backup.Saves(HOME, android_game) if android_game and 'saves' in android_game else None
+    back_up(saves, 'before_start', status)
+    code = run(plan, profile['guest'], a.timeout, status)
+    if not running(Path(plan['command'][0]).name):
+        back_up(saves, 'after_exit', status)
+    return code
 
 
 if __name__ == '__main__':

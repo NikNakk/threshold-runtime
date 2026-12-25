@@ -108,8 +108,7 @@ class SourceVR:
             raise ValueError('Select retail game folders containing: ' + ', '.join(missing))
         shutil.copyfile(SOURCE_PIN, pin)  # Preserve the known release identity, rather than creating a new attestation.
         command = [sys.executable, str(RUNTIME / 'android/prepare-sourcevr.py'), '--apk', str(apk),
-                   '--output', str(tree), '--pin', str(pin), '--game', game,
-                   '--framework', str(tree.parent / 'apktool-framework')]
+                   '--output', str(tree), '--pin', str(pin), '--game', game]
         if content:
             command += ['--content', str(Path(content).expanduser().resolve())]
         if portal_content:
@@ -195,7 +194,7 @@ def inspect(apk, obb=None, *, companion_dir=None):
     return dict(schema='threshold-runtime/apk-inspection-1', **info, sha256=digest, bytes=apk.stat().st_size,
                 engine=engine, adapter=adapter.id if adapter else None, supported=adapter is not None and not problems,
                 problems=problems, warnings=warnings, games=requirements, obb=expansion,
-                dependencies=[{'name': 'apktool', 'available': bool(shutil.which('apktool'))}])
+                dependencies=[])
 
 
 def profile_for(info, apk, pin, tree, identifier, options, components):
@@ -236,8 +235,6 @@ def prepare(apk, output, identifier, expected_sha256, game=None, content=None, p
             raise ValueError('The APK changed since inspection. Select it again before importing.')
         if not info['supported']:
             raise ValueError('; '.join(info['problems']))
-        if not shutil.which('apktool'):
-            raise ValueError('apktool is required. Install it with Homebrew: brew install apktool')
         adapter = next(candidate for candidate in ADAPTERS if candidate.id == info['adapter'])
         pin, tree = output / 'pin.json', output / 'app'
         options = adapter.prepare(copied, pin, tree, game, content, portal_content, apk_assets=apk_assets, apk_libraries=apk_libraries)

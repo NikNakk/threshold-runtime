@@ -2,7 +2,7 @@
 # Copyright 2026 Nick Kennedy. SPDX-License-Identifier: MIT
 """Create a local quest-host pin from a Unity OpenXR APK, optionally staging it.
 
-Requires apktool. Does not launch an app or access a headset.
+Does not launch an app or access a headset.
 """
 import argparse
 import hashlib
@@ -11,12 +11,12 @@ import os
 from pathlib import Path
 import re
 import shlex
-import shutil
-import subprocess
 import sys
 import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
+
+import apk_metadata
 
 ANDROID_DIR = Path(__file__).resolve().parents[1]
 # App trees live in the workspace (THRESHOLD_WORKSPACE).
@@ -39,7 +39,7 @@ def stream_sha256(stream):
 
 
 def scalar(value):
-    """Read only the simple scalar forms apktool emits for version metadata."""
+    """Read the simple scalar forms used for version metadata."""
     value = value.strip()
     if value.startswith('"'):
         return str(json.loads(value))
@@ -47,11 +47,11 @@ def scalar(value):
         return value[1:-1].replace("''", "'")
     if value and not any(c in value for c in '#{}[]\n'):
         return value
-    raise ValueError('Unsupported apktool version metadata; supply --release if needed.')
+    raise ValueError('Unsupported version metadata; supply --release if needed.')
 
 
 def version_info(tree):
-    # Avoid a YAML dependency: inspect only apktool's versionInfo scalar block.
+    # Avoid a YAML dependency: read only the versionInfo block.
     match = re.search(r'^versionInfo:\s*\n((?:[ \t]+[^\n]*\n?)+)',
                       (tree / 'apktool.yml').read_text(), re.M)
     if not match:
@@ -99,10 +99,6 @@ def make_pin(apk, tree, config, platform_sdk, app=None, target=None, release=Non
         raise ValueError('Target openbrush is reserved for the existing app-specific tracking override.')
     application = manifest.find('application')
     label = application.get(ANDROID + 'label', '') if application is not None else ''
-    if label.startswith('@string/'):
-        strings = tree / 'res/values/strings.xml'
-        label = next((n.text for n in ET.parse(strings).getroot().findall('string')
-                      if n.get('name') == label[8:]), '') if strings.is_file() else ''
     if label.startswith('@'):
         label = ''
     return {'app': app or label or package, 'target': target, 'kind': 'unity',
@@ -128,16 +124,8 @@ def create(apk, output, app_root=None, app=None, target=None, release=None, *, e
     with tempfile.TemporaryDirectory(prefix='.quest-pin-', dir=parent) as temp:
         work = Path(temp)
         tree = work / 'decoded'
-        # apktool only needs the manifest and resources to decode Android metadata.
-        # Avoid materializing DEX, foreign ABIs and the entire asset tree twice.
-        metadata_apk = work / 'metadata.apk'
-        with zipfile.ZipFile(apk) as archive, zipfile.ZipFile(metadata_apk, 'w', compression=zipfile.ZIP_DEFLATED) as metadata:
-            for entry in archive.infolist():
-                if entry.filename in ('AndroidManifest.xml', 'resources.arsc') or entry.filename.startswith('res/'):
-                    with archive.open(entry) as incoming, metadata.open(entry.filename, 'w') as outgoing:
-                        shutil.copyfileobj(incoming, outgoing, length=1 << 20)
-        subprocess.run(['apktool', 'd', '-s', '-p', str(work / 'framework'),
-                        '-o', str(tree), str(metadata_apk)], check=True, stdout=sys.stderr)
+        with zipfile.ZipFile(apk) as archive:
+            apk_metadata.write(archive, tree)
         if app_root:
             with zipfile.ZipFile(apk) as archive:
                 for entry in archive.infolist():
@@ -193,11 +181,9 @@ def main(argv=None):
     parser.add_argument('--target', help='Override the stable target name (default derived from package)')
     parser.add_argument('--release', help='Override the version name for the pin')
     args = parser.parse_args(argv)
-    if not shutil.which('apktool'):
-        parser.error('apktool is required (on macOS: brew install apktool).')
     try:
         result = create(args.apk, args.output, args.app_root, args.app, args.target, args.release)
-    except (OSError, ValueError, KeyError, ET.ParseError, zipfile.BadZipFile, subprocess.CalledProcessError) as error:
+    except (OSError, ValueError, KeyError, ET.ParseError, zipfile.BadZipFile) as error:
         parser.exit(1, f'error: {error}\n')
     print(json.dumps(result, indent=2))
     return 0

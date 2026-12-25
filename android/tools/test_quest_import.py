@@ -35,23 +35,15 @@ class QuestImportTests(unittest.TestCase):
                 archive.writestr('lib/arm64-v8a/libUnreal.so', b'fixture')
         return quest_pin.sha256(self.apk)
 
-    def decode(self, command, **kwargs):
-        tree = Path(command[command.index('-o') + 1])
-        tree.mkdir(parents=True)
-        with zipfile.ZipFile(command[-1]) as archive:
-            archive.extractall(tree)
-        (tree / 'apktool.yml').write_text('versionInfo:\n  versionCode: 42\n  versionName: 1.2.3\n')
-
-    def test_inspection_is_independent_of_apktool(self):
+    def test_inspection_needs_nothing_else_installed(self):
         self.apk_file()
-        with patch.object(importer.shutil, 'which', return_value=None):
-            info = importer.inspect(self.apk)
+        info = importer.inspect(self.apk)
         self.assertEqual(info['adapter'], 'unity-openxr')
         self.assertEqual(info['package'], 'com.example.game')
         self.assertEqual(info['version'], '1.2.3')
         self.assertTrue(info['supported'])
         self.assertEqual(info['abis'], ['arm64-v8a'])
-        self.assertEqual(info['dependencies'], [{'name': 'apktool', 'available': False}])
+        self.assertEqual(info['dependencies'], [])
 
     def test_unity_expansion_requires_a_matching_obb(self):
         self.apk_file()
@@ -69,8 +61,7 @@ class QuestImportTests(unittest.TestCase):
         with zipfile.ZipFile(obb, 'w') as archive:
             archive.writestr('unity_obb_guid', 'fixture')
         self.assertTrue(importer.inspect(self.apk)['supported'])
-        with patch.object(importer.shutil, 'which', return_value='/apktool'), patch.object(quest_pin.subprocess, 'run', side_effect=self.decode):
-            receipt = importer.prepare(self.apk, self.output, 'example', info['sha256'])
+        receipt = importer.prepare(self.apk, self.output, 'example', info['sha256'])
         managed = self.output / obb.name
         self.assertEqual(managed.read_bytes(), obb.read_bytes())
         self.assertEqual(receipt['obb']['sha256'], quest_pin.sha256(obb))
@@ -80,8 +71,7 @@ class QuestImportTests(unittest.TestCase):
 
     def test_unity_preparation_preserves_pin_and_writes_receipt_and_profile(self):
         digest = self.apk_file()
-        with patch.object(importer.shutil, 'which', return_value='/apktool'), patch.object(quest_pin.subprocess, 'run', side_effect=self.decode):
-            receipt = importer.prepare(self.apk, self.output, 'example', digest, components={'host': '/chosen/quest_host'})
+        receipt = importer.prepare(self.apk, self.output, 'example', digest, components={'host': '/chosen/quest_host'})
         profile = json.loads(Path(receipt['profile']).read_text())
         pin = json.loads(Path(receipt['pin']).read_text())
         self.assertEqual(pin['sha256'], digest)
@@ -106,8 +96,7 @@ class QuestImportTests(unittest.TestCase):
         with zipfile.ZipFile(self.apk, 'a') as archive:
             archive.writestr('assets/bin/Data/data.unity3d', b'large content')
         digest = quest_pin.sha256(self.apk)
-        with patch.object(importer.shutil, 'which', return_value='/apktool'), patch.object(quest_pin.subprocess, 'run', side_effect=self.decode):
-            receipt = importer.prepare(self.apk, self.output, 'example', digest, apk_assets=True)
+        receipt = importer.prepare(self.apk, self.output, 'example', digest, apk_assets=True)
         tree = self.output / 'app'
         self.assertTrue((tree / quest_pin.BOOT).is_file())
         self.assertTrue((tree / 'lib/arm64-v8a/libmain.so').is_file())
@@ -127,8 +116,7 @@ class QuestImportTests(unittest.TestCase):
 
     def test_apk_libraries_import_has_no_extracted_shared_objects(self):
         digest = self.apk_file()
-        with patch.object(importer.shutil, 'which', return_value='/apktool'), patch.object(quest_pin.subprocess, 'run', side_effect=self.decode):
-            receipt = importer.prepare(self.apk, self.output, 'example', digest, apk_libraries=True)
+        receipt = importer.prepare(self.apk, self.output, 'example', digest, apk_libraries=True)
         self.assertEqual(list((self.output / 'app').rglob('*.so')), [])
         self.assertTrue((self.output / 'app' / quest_pin.BOOT).exists())
         profile = json.loads(Path(receipt['profile']).read_text())
@@ -148,7 +136,7 @@ class QuestImportTests(unittest.TestCase):
 
     def test_sourcevr_validates_campaign_content_before_staging(self):
         pin, digest = self.source_pin()
-        with patch.object(importer, 'SOURCE_PIN', pin), patch.object(importer.shutil, 'which', return_value='/apktool'):
+        with patch.object(importer, 'SOURCE_PIN', pin):
             info = importer.inspect(self.apk)
             self.assertEqual([game['id'] for game in info['games']], list(importer.GAME_TITLES))
             self.assertEqual(info['abis'], ['arm64-v8a'])
@@ -166,7 +154,7 @@ class QuestImportTests(unittest.TestCase):
             tree = Path(command[command.index('--output') + 1])
             tree.mkdir()
             (tree / 'sourcevr-stage.json').write_text(json.dumps({'content_missing': [], 'private_gameinfo': True}))
-        with patch.object(importer, 'SOURCE_PIN', pin), patch.object(importer.shutil, 'which', return_value='/apktool'), patch.object(importer.subprocess, 'run', side_effect=stage):
+        with patch.object(importer, 'SOURCE_PIN', pin), patch.object(importer.subprocess, 'run', side_effect=stage):
             receipt = importer.prepare(self.apk, self.output, 'source-test', digest, game='portal', content=content, portal_content=portal)
         profile = json.loads(Path(receipt['profile']).read_text())
         self.assertEqual(profile['title'], 'Portal (SourceVR)')
@@ -177,7 +165,7 @@ class QuestImportTests(unittest.TestCase):
 
     def test_failed_decoder_rolls_back_without_touching_existing_output(self):
         digest = self.apk_file()
-        with patch.object(importer.shutil, 'which', return_value='/apktool'), patch.object(quest_pin.subprocess, 'run', side_effect=RuntimeError('failed')):
+        with patch.object(quest_pin.apk_metadata, 'write', side_effect=RuntimeError('failed')):
             with self.assertRaisesRegex(RuntimeError, 'failed'):
                 importer.prepare(self.apk, self.output, 'example', digest)
         self.assertFalse(self.output.exists())
@@ -198,7 +186,7 @@ class QuestImportTests(unittest.TestCase):
             tree = Path(command[command.index('--output') + 1])
             tree.mkdir()
             (tree / 'sourcevr-stage.json').write_text(json.dumps({'content_missing': [], 'private_gameinfo': True}))
-        with patch.object(importer, 'SOURCE_PIN', pin), patch.object(importer.shutil, 'which', return_value='/apktool'), patch.object(importer.subprocess, 'run', side_effect=stage):
+        with patch.object(importer, 'SOURCE_PIN', pin), patch.object(importer.subprocess, 'run', side_effect=stage):
             receipt = importer.prepare(self.apk, self.output, 'source-test', digest,
                                        game='hl2', content=content, apk_libraries=True)
         profile = json.loads(Path(receipt['profile']).read_text())
@@ -207,14 +195,10 @@ class QuestImportTests(unittest.TestCase):
         self.assertNotIn('${android.app_root}/lib/arm64-v8a/liblauncher.so', profile['android']['files'])
         self.assertEqual(json.loads(Path(receipt['pin']).read_text())['kind'], 'native')
 
-    def test_changed_apk_and_missing_dependency_cannot_publish(self):
-        digest = self.apk_file()
+    def test_changed_apk_cannot_publish(self):
+        self.apk_file()
         with self.assertRaisesRegex(ValueError, 'changed since inspection'):
             importer.prepare(self.apk, self.output, 'example', 'different')
-        self.assertFalse(self.output.exists())
-        with patch.object(importer.shutil, 'which', return_value=None):
-            with self.assertRaisesRegex(ValueError, 'brew install apktool'):
-                importer.prepare(self.apk, self.output, 'example', digest)
         self.assertFalse(self.output.exists())
 
     def test_unknown_engine_reports_evidence_without_claiming_support(self):

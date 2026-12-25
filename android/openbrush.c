@@ -47,6 +47,9 @@ static void phase(const char *name) {
     fflush(stdout);
 }
 
+extern void qxr_install_missing_libc(void);
+extern int qxr_steam_client_install(void);
+
 int qxr_unity_app(const char *name, const char *root, const char *apk, const char *userdata) {
     if (!name[0] || strchr(name, '/') || root[0] != '/' || apk[0] != '/' || userdata[0] != '/') return 2;
     char profile[128];
@@ -73,9 +76,11 @@ int qxr_unity_app(const char *name, const char *root, const char *apk, const cha
         .libdir = libdir, .entry_lib = "libmain",
         .userdata = strcmp(name, "openbrush") ? profile : "quest-openbrush-mvp", .obb = "obb", .kind = KL_GUEST_UNITY};
     kl_target_apply_host(&target, NULL);
+    qxr_install_missing_libc();
     kl_thread_init();
     kl_fault_set_crash_path(crash);
     kl_fault_install();
+    if (qxr_steam_client_install()) return 2;
     kl_driver_init(&target, libdir, KL_SLINK_SHELL);
     kl_driver_set_phase_hook(phase);
     kl_driver_set_alarm(20);
@@ -131,6 +136,12 @@ int qxr_unity_app(const char *name, const char *root, const char *apk, const cha
             qxr_openbrush_snapshot(i);
             printf("quest-app: Unity frame callback=%ld result=%d\n", i, result);
             fflush(stdout);
+        }
+        // nativeRender() returning false is how Unity asks its activity to finish.
+        if (!result) {
+            printf("quest-app: the game asked to quit callbacks=%ld\n", i + 1);
+            fflush(stdout);
+            break;
         }
     }
     // Unity callbacks alone do not prove OpenXR frames reached Monado.

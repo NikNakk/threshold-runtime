@@ -40,6 +40,21 @@ def prepare(source, destination):
                 f'snprintf(path, sizeof path, "%.*s/{name}", '
                 '(int)(strrchr(g_assets_dir, \'/\') - g_assets_dir), g_assets_dir);')
         if source.name == 'kl_jni_services.c':
+            # Java prints a locale as en_US; the parts are the ones getLanguage and getCountry give.
+            text = replace_once(text, '''// null means "this route is not presenting to a secondary display"''', '''static klj_val qxr_Locale_toString(void *env, void *self, const klj_val *a, int n) {
+    (void)env; (void)self; (void)a; (void)n;
+    char lang[16], country[16], name[40];
+    klj_locale_parts(lang, sizeof lang, country, sizeof country);
+    snprintf(name, sizeof name, *country ? "%s_%s" : "%s", lang, country);
+    return (klj_val){.l = kl_jni_new_string(name)};
+}
+
+// null means "this route is not presenting to a secondary display"''')
+            text = replace_once(text, '''    {"java/util/Locale", "toLanguageTag",''', '''    {"java/util/Locale", "toString", "()Ljava/lang/String;", qxr_Locale_toString},
+    {"java/util/Locale", "toLanguageTag",''')
+            # Called by reflection with a null folder type, the guest names Object throughout.
+            text = replace_once(text, '''    {"android/content/Context", "getFilesDir",''', '''    {"android/content/Context", "getExternalFilesDir", "(Ljava/lang/Object;)Ljava/lang/Object;", klj_Context_getExternalFilesDir},
+    {"android/content/Context", "getFilesDir",''')
             text = replace_once(text, '''    st->data = malloc((size_t)sz + 1);
     st->len  = fread(st->data, 1, (size_t)sz, f);
     st->data[st->len] = '\\0';

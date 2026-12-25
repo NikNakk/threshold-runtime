@@ -18,6 +18,8 @@
 #include <wctype.h>
 #include <ctype.h>
 #include <errno.h>
+#include <stdint.h>
+#include <sys/stat.h>
 #include <zlib.h>
 
 extern void *(*kl_shim_override)(const char *name);
@@ -42,6 +44,8 @@ static size_t x_wcslcat(wchar_t *d, const wchar_t *s, size_t n) { return wcslcat
 static int x_isblank(int c) { return isblank(c); }
 static long x_lround(double v) { return lround(v); }
 static long x_lroundf(float v) { return lroundf(v); }
+static long x_labs(long v) { return labs(v); }
+static long long x_llabs(long long v) { return llabs(v); }
 // struct tm has the same LP64 layout (nine ints, tm_gmtoff, tm_zone) on both.
 static char *x_asctime(const struct tm *t) { return asctime(t); }
 static void x_Exit(int status) { _Exit(status); }
@@ -72,6 +76,31 @@ static int x_execlp(const char *file, const char *arg, ...) {
     errno = ENOSYS;
     return -1;
 }
+
+static char *x_getcwd_chk(char *buf, size_t size, size_t buf_size) {
+    if (size > buf_size) abort();
+    char *(*base)(char *, size_t) = shim("getcwd");
+    return base(buf, size);
+}
+
+static unsigned x_umask_chk(unsigned mode) {
+    if (mode & ~0777u) abort();
+    return umask((mode_t)mode);
+}
+
+// off_t is 64-bit on Android LP64, so this is the same call as AAsset_seek64.
+static int64_t x_AAsset_seek(void *asset, int64_t offset, int whence) {
+    int64_t (*base)(void *, int64_t, int) = shim("AAsset_seek64");
+    return base(asset, offset, whence);
+}
+
+static int x_android_log_buf_write(int buffer, int priority, const char *tag, const char *text) {
+    (void)buffer;
+    int (*base)(int, const char *, const char *) = shim("__android_log_write");
+    return base(priority, tag, text);
+}
+
+static const char *x_zError(int code) { return zError(code); }
 
 // zlib's gz* family over a descriptor from Klepton's open(), so the guest path
 // is translated the same way as every other file the guest opens.
@@ -135,18 +164,28 @@ extern int qxv_swscanf(const wchar_t *, const wchar_t *, ...);
 extern void *qxr_gl_caps_lookup(const char *name);
 extern void *qxr_sourcevr_shader_probe_lookup(const char *name);
 
-static void *extra(const char *name) {
+static void *table_lookup(const char *name) {
     static const struct { const char *name; void *fn; } table[] = {
         {"wcscat", (void *)x_wcscat}, {"wcsstr", (void *)x_wcsstr},
         {"wcscasecmp", (void *)x_wcscasecmp}, {"wcsncasecmp", (void *)x_wcsncasecmp},
         {"wcslcpy", (void *)x_wcslcpy}, {"wcslcat", (void *)x_wcslcat},
         {"isblank", (void *)x_isblank}, {"lround", (void *)x_lround}, {"lroundf", (void *)x_lroundf},
+        {"labs", (void *)x_labs}, {"llabs", (void *)x_llabs},
         {"asctime", (void *)x_asctime}, {"_Exit", (void *)x_Exit},
         {"__fread_chk", (void *)x_fread_chk}, {"__readlink_chk", (void *)x_readlink_chk},
+        {"__getcwd_chk", (void *)x_getcwd_chk}, {"__umask_chk", (void *)x_umask_chk},
+        {"AAsset_seek", (void *)x_AAsset_seek}, {"__android_log_buf_write", (void *)x_android_log_buf_write},
+        {"zError", (void *)x_zError},
         {"statfs64", (void *)x_statfs64}, {"tmpnam", (void *)x_tmpnam}, {"execlp", (void *)x_execlp},
         {"gzopen", (void *)x_gzopen}, {"gzwrite", (void *)x_gzwrite}, {"gzclose", (void *)x_gzclose},
         {"vswprintf", (void *)x_vswprintf}, {"swprintf", (void *)qxv_swprintf}, {"swscanf", (void *)qxv_swscanf},
     };
+    for (size_t i = 0; i < sizeof table / sizeof *table; i++)
+        if (!strcmp(name, table[i].name)) return table[i].fn;
+    return NULL;
+}
+
+static void *extra(const char *name) {
     if (previous) { void *fn = previous(name); if (fn) return fn; }
     void *shader_probe = qxr_sourcevr_shader_probe_lookup(name);
     if (shader_probe) return shader_probe;
@@ -154,9 +193,7 @@ static void *extra(const char *name) {
         void *caps = qxr_gl_caps_lookup(name);
         if (caps) return caps;
     }
-    for (size_t i = 0; i < sizeof table / sizeof *table; i++)
-        if (!strcmp(name, table[i].name)) return table[i].fn;
-    return NULL;
+    return table_lookup(name);
 }
 
 void qxr_install_libc_extras(void) {
@@ -166,4 +203,29 @@ void qxr_install_libc_extras(void) {
     if (kl_shim_override == extra) return;
     previous = kl_shim_override;
     kl_shim_override = extra;
+}
+
+// Unity guests run on Klepton's own answers; this only supplies the plain C functions it has none
+// for, so nothing an existing game already gets changes (and the GL list stays Klepton's).
+//
+// readdir is the exception. Guests clear errno, call it, and read errno to tell the end of a folder
+// from a failure, but Klepton's __errno() hands out a copy: the guest's zero never reaches Darwin's
+// errno, and an old unrelated error reads back as a failed listing (IL2CPP asserts on it).
+static void *x_readdir(void *dir) {
+    void *(*base)(void *) = shim("readdir");
+    errno = 0;
+    return base(dir);
+}
+
+static void *missing_only(const char *name) {
+    if (!strcmp(name, "readdir")) return (void *)x_readdir;
+    void *fn = previous ? previous(name) : NULL;
+    if (!fn) fn = shim(name);
+    return fn ? fn : table_lookup(name);
+}
+
+void qxr_install_missing_libc(void) {
+    if (kl_shim_override == missing_only || kl_shim_override == extra) return;
+    previous = kl_shim_override;
+    kl_shim_override = missing_only;
 }

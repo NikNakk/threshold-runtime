@@ -71,7 +71,7 @@ $(OUT)/core_trampolines.h: core_trampolines.py $(XR_SDK)/specification/registry/
 	python3 $^ > $@.tmp
 	mv $@.tmp $@
 
-$(OUT)/bridge.o: bridge.c bridge.h gles_metal.h space_trace.h $(OUT)/core_names.h $(OUT)/core_trampolines.h Makefile
+$(OUT)/bridge.o: bridge.c bridge.h frame_controller.h gles_metal.h space_trace.h $(OUT)/core_names.h $(OUT)/core_trampolines.h Makefile
 	$(CC) $(CFLAGS) -c $< -o $@
 
 # Guest GLES over the host's XR_KHR_metal_enable, on Klepton's ANGLE.
@@ -89,16 +89,16 @@ $(OUT)/kl/%.o: $(KL)/% $(RT_HEADERS) Makefile apk_assets.h apk_assets_redirect.h
 	@mkdir -p $(dir $@)
 	cd $(KL) && $(CC) $(RT_CFLAGS) $(if $(filter %.c,$<),$(APK_IO_FLAGS)) -c $< -o $@
 
-$(OUT)/quest_host: main.c guest_loader.c openbrush.c native_app.c libc_extra.c gl_caps.c sourcevr_shader_probe.c wide_va.S openbrush_probe.c space_trace.c space_trace.h openbrush_probe.h bridge.h apk_assets.c apk_assets.h $(OUT)/bridge.o $(OUT)/gles_metal.o $(RT_OBJS) $(APK_MODE)
-	$(CC) $(CFLAGS) $(KL_INC) main.c guest_loader.c openbrush.c native_app.c libc_extra.c gl_caps.c sourcevr_shader_probe.c wide_va.S openbrush_probe.c space_trace.c apk_assets.c $(OUT)/bridge.o $(OUT)/gles_metal.o $(RT_OBJS) $(FRAMEWORKS) -o $@
+$(OUT)/quest_host: main.c guest_loader.c openbrush.c native_app.c libc_extra.c gl_caps.c sourcevr_shader_probe.c wide_va.S openbrush_probe.c space_trace.c space_trace.h frame_controller.c frame_controller.h openbrush_probe.h bridge.h apk_assets.c steam_client.c apk_assets.h $(OUT)/bridge.o $(OUT)/gles_metal.o $(RT_OBJS) $(APK_MODE)
+	$(CC) $(CFLAGS) $(KL_INC) main.c guest_loader.c openbrush.c native_app.c libc_extra.c gl_caps.c sourcevr_shader_probe.c wide_va.S openbrush_probe.c space_trace.c frame_controller.c apk_assets.c steam_client.c $(OUT)/bridge.o $(OUT)/gles_metal.o $(RT_OBJS) $(FRAMEWORKS) -o $@
 
 $(OUT)/mock-runtime.dylib: tests/mock_runtime.c bridge.h
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) -dynamiclib $< -o $@
 
 # Klepton (and its ANGLE) is absent here; the adapter checks for it at runtime.
-$(OUT)/bridge-test: tests/bridge_test.c tests/mock_runtime.c bridge.h space_trace.c space_trace.h $(OUT)/bridge.o $(OUT)/gles_metal.o
-	$(CC) $(CFLAGS) tests/bridge_test.c tests/mock_runtime.c space_trace.c $(OUT)/bridge.o $(OUT)/gles_metal.o \
+$(OUT)/bridge-test: tests/bridge_test.c tests/mock_runtime.c bridge.h space_trace.c space_trace.h frame_controller.c frame_controller.h $(OUT)/bridge.o $(OUT)/gles_metal.o
+	$(CC) $(CFLAGS) tests/bridge_test.c tests/mock_runtime.c space_trace.c frame_controller.c $(OUT)/bridge.o $(OUT)/gles_metal.o \
 	 -framework Metal -framework Foundation -Wl,-U,_kl_glfb_mtl_device -Wl,-U,_kl_glfb_backend_is_zink -o $@
 
 # Freestanding Android ABI fixture: no NDK/sysroot/Bionic dependency required.
@@ -111,8 +111,22 @@ $(OUT)/guest.o: tests/guest.c
 $(OUT)/guest.so: $(OUT)/guest.o
 	$(ELF_LD) -shared --hash-style=both -soname libquest_fixture.so $< -o $@
 
-check: $(OUT)/bridge-test $(OUT)/mock-runtime.dylib $(OUT)/guest.so $(OUT)/quest_host
+# Two guest sound outputs through Klepton's own entry points, on a stand-in for
+# the Mac's sound device: the test supplies the Audio Unit calls named here.
+AUDIO_FAKES := AudioComponentFindNext=fake_FindNext AudioComponentInstanceNew=fake_New \
+ AudioComponentInstanceDispose=fake_Dispose AudioUnitInitialize=fake_Init \
+ AudioUnitUninitialize=fake_Uninit AudioUnitRender=fake_Render \
+ AudioUnitGetProperty=fake_Get AudioUnitSetProperty=fake_Set \
+ AudioOutputUnitStart=fake_Start AudioOutputUnitStop=fake_Stop
+AUDIO_SRCS := $(addprefix $(KL)/runtime/media/,kl_audio.c kl_aaudio.c kl_opensl.c)
+$(OUT)/audio-streams-test: tests/audio_streams_test.c $(AUDIO_SRCS) $(RT_HEADERS)
+	@mkdir -p $(OUT)
+	$(CC) -g -O1 -Wall -Wextra $(KL_INC) $(addprefix -D,$(AUDIO_FAKES)) $< $(AUDIO_SRCS) \
+	 -framework AudioToolbox -framework CoreAudio -framework CoreFoundation -o $@
+
+check: $(OUT)/bridge-test $(OUT)/mock-runtime.dylib $(OUT)/guest.so $(OUT)/audio-streams-test $(OUT)/quest_host
 	$(OUT)/bridge-test
+	$(OUT)/audio-streams-test 2>$(OUT)/audio-streams-test.log || { cat $(OUT)/audio-streams-test.log; exit 1; }
 	$(OUT)/quest_host --loader $(OUT)/mock-runtime.dylib --fixture $(OUT)/guest.so
 
 .PHONY: render-fixtures
