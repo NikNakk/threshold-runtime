@@ -13,11 +13,11 @@ def stage(prefix, android_host, linux_host):
     if prefix == ROOT or ROOT.is_relative_to(prefix):
         raise ValueError('Use an isolated staging prefix')
     files = {'bin/quest_host': Path(android_host), 'bin/alyx_host': Path(linux_host),
-             'bin/threshold-run': ROOT / 'bin/threshold-run',
+             'bin/threshold-run': ROOT / 'bin/threshold-run', 'bin/threshold-saves': ROOT / 'bin/threshold-saves',
              'android/prepare-sourcevr.py': ROOT / 'android/prepare-sourcevr.py',
              'android/sourcevr-0.1.28.json': ROOT / 'android/sourcevr-0.1.28.json'}
     for name in ('threshold_run.py', 'managed_stack.py', 'package_backend.py', 'run_report.py',
-                 'steam_install.py', 'android_steam.py', 'default_components.json'):
+                 'steam_install.py', 'android_steam.py', 'save_backup.py', 'default_components.json'):
         files['launch/' + name] = ROOT / 'launch' / name
     for name in ('quest_import.py', 'quest_pin.py', 'quest_storage.py', 'apk_inspection.py'):
         files['android/tools/' + name] = ROOT / 'android/tools' / name

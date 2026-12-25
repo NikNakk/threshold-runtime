@@ -45,6 +45,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from managed_stack import load_stack, native_selection, resolve_components
 from package_backend import store_lock, effective_stack
 import android_steam
+import save_backup
 import steam_install
 
 RUNTIME = Path(__file__).resolve().parents[1]
@@ -852,6 +853,17 @@ def android_steam_profile(game, root, status, dry_run):
         raise SteamProblems([str(error)]) from error
 
 
+def back_up(saves, step, status):
+    """Look after the save around a run. A problem here is reported, and never stops the game."""
+    try:
+        note = getattr(saves, step)() if saves else None
+        if note:
+            print(f'Saves: {note}', flush=True)
+    except save_backup.ERRORS as error:
+        print(f'threshold-run: the save was not backed up: {error}', file=sys.stderr)
+        status.emit('save_problem', message=str(error))
+
+
 def main(argv=None):
     # Pruning cannot remove packages while any launcher is using this store.
     with ExitStack() as cleanup:
@@ -963,7 +975,12 @@ def main_with_cleanup(argv, cleanup):
             print(f'threshold-run: {problem}', file=sys.stderr)
         status.emit('problems', problems=plan['problems'])
         return 2
-    return run(plan, profile['guest'], a.timeout, status)
+    saves = save_backup.Saves(HOME, android_game) if android_game and 'saves' in android_game else None
+    back_up(saves, 'before_start', status)
+    code = run(plan, profile['guest'], a.timeout, status)
+    if not running(Path(plan['command'][0]).name):
+        back_up(saves, 'after_exit', status)
+    return code
 
 
 if __name__ == '__main__':

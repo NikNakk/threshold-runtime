@@ -3,5 +3,6 @@
   "depot": "617833",
   "title": "SUPERHOT VR",
   "apk": "shvr.apk",
-  "package": "com.superhotgame.superhotvr"
+  "package": "com.superhotgame.superhotvr",
+  "saves": {"files": ["files/VRsuper.hot", "files/VRsuper.hot.bak"]}
 }

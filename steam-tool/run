@@ -84,6 +84,9 @@ def main(argv):
         dialog(f'The game could not start.\n\n{log.read_text(errors="replace").strip()[-600:]}')
     elif any(event.get('crashed') for event in events):
         dialog(f'The game stopped unexpectedly. Its log is in {out}.')
+    trouble = next((event.get('message') for event in events if event.get('event') == 'save_problem'), None)
+    if trouble:
+        dialog(f'Your save is still on this Mac, but it could not be fully backed up.\n\n{trouble[:1].upper() + trouble[1:]}.')
     return code
 
 

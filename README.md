@@ -105,7 +105,8 @@ profile's `report_reference` when it has one.
 Profiles: `alyx` (the same environment and arguments as alyx-native's `./play`, which now calls
 it), `sourcevr`, `openbrush` and `openblocks` (the Quest pins in `android/`; the render scale is
 set client-side with `OXR_VIEWPORT_SCALE_PERCENTAGE`). Tests:
-`python3 launch/test_threshold_run.py`, `launch/test_steam_install.py` and `launch/test_run_report.py`.
+`python3 launch/test_threshold_run.py`, `launch/test_steam_install.py`,
+`launch/test_save_backup.py` and `launch/test_run_report.py`.
 
 ### What still comes from alyx-native
 

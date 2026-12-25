@@ -3,5 +3,10 @@
   "depot": "1079802",
   "title": "Pistol Whip",
   "apk": "Pistol Whip.apk",
-  "package": "com.cloudheadgames.pistolwhip"
+  "package": "com.cloudheadgames.pistolwhip",
+  "saves": {
+    "files": ["files/*.dat"],
+    "settings": "shared_prefs/com.cloudheadgames.pistolwhip.v2.playerprefs.xml",
+    "leave_out": ["unity.*", "Screenmanager*", "LastGoogleUpdate*"]
+  }
 }
