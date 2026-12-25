@@ -1,5 +1,6 @@
 // Copyright 2026 Nick Kennedy. SPDX-License-Identifier: MIT
 #include "bridge.h"
+#include "frame_controller.h"
 #include "space_trace.h"
 #include "gles_metal.h"
 // Android-only structs contain opaque pointers; no Android runtime is linked.
@@ -247,6 +248,7 @@ static XrResult XRAPI_CALL destroy(XrInstance instance) {
     XrInstance next = XR_NULL_HANDLE;
     if (XR_SUCCEEDED(result)) {
         memset(&instances[slot], 0, sizeof(instances[slot]));
+        qxr_frame_controller_forget(instance);
         for (int i = MAX_INSTANCES - 1; i >= 0 && !next; i--) next = instances[i].handle;
     }
     pthread_mutex_unlock(&instances_lock);
@@ -295,7 +297,8 @@ XrResult XRAPI_CALL qxr_get_proc(XrInstance instance, const char *name, PFN_xrVo
     for (unsigned i = 0; i < sizeof(qxr_core_names) / sizeof(qxr_core_names[0]); i++)
         if (!strcmp(name, qxr_core_names[i])) {
             XrResult result = host_get_proc(instance, name, out);
-            if (XR_SUCCEEDED(result)) *out = qxr_trace_space_proc(name, *out);
+            if (XR_SUCCEEDED(result))
+                *out = qxr_frame_controller_proc(host_get_proc, instance, name, qxr_trace_space_proc(name, *out));
             return result;
         }
     if (enabled & vulkan_function(name)) return host_get_proc(instance, name, out);

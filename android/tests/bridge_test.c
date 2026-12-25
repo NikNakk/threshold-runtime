@@ -9,6 +9,95 @@ typedef void *jobject;
 #include <string.h>
 extern XrResult XRAPI_CALL xrGetInstanceProcAddr(XrInstance, const char *, PFN_xrVoidFunction *);
 extern int qxr_mock_fail_destroy;
+extern XrPath qxr_mock_profile, qxr_mock_current;
+extern XrActionSuggestedBinding qxr_mock_bindings[64];
+extern uint32_t qxr_mock_binding_count;
+
+#define FRAME "/interaction_profiles/valve/frame_controller_valve"
+#define TOUCH "/interaction_profiles/oculus/touch_controller"
+#define COUNT(a) (sizeof(a) / sizeof *(a))
+
+static void *proc(XrInstance instance, const char *name) {
+    PFN_xrVoidFunction fn = NULL;
+    assert(qxr_get_proc(instance, name, &fn) == XR_SUCCESS && fn);
+    return (void *)fn;
+}
+
+static XrPath path(XrInstance instance, const char *text) {
+    XrPath out;
+    assert(((PFN_xrStringToPath)proc(instance, "xrStringToPath"))(instance, text, &out) == XR_SUCCESS);
+    return out;
+}
+
+static XrResult suggest(XrInstance instance, const char *profile, const char *const *names, uint32_t count) {
+    XrActionSuggestedBinding bindings[32];
+    for (uint32_t i = 0; i < count; i++)
+        bindings[i] = (XrActionSuggestedBinding){(XrAction)(uintptr_t)(100 + i), path(instance, names[i])};
+    XrInteractionProfileSuggestedBinding info = {XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING, NULL,
+                                                 path(instance, profile), count, bindings};
+    return ((PFN_xrSuggestInteractionProfileBindings)proc(instance, "xrSuggestInteractionProfileBindings"))(instance, &info);
+}
+
+static XrPath current(XrInstance instance) {
+    XrInteractionProfileState state = {XR_TYPE_INTERACTION_PROFILE_STATE, NULL, 0};
+    PFN_xrGetCurrentInteractionProfile fn = (PFN_xrGetCurrentInteractionProfile)proc(instance, "xrGetCurrentInteractionProfile");
+    assert(fn((XrSession)(uintptr_t)0x4321, path(instance, "/user/hand/left"), &state) == XR_SUCCESS);
+    return state.interactionProfile;
+}
+
+static void steam_frame_controllers(PFN_xrCreateInstance create, const XrInstanceCreateInfo *info) {
+    // Each of these must arrive under the same action as its Touch path; NULL means it is left out.
+    static const char *const pairs[][2] = {
+        {"/user/hand/left/input/trigger/value", "/user/hand/left/input/trigger/value"},
+        {"/user/hand/right/input/squeeze/click", "/user/hand/right/input/squeeze/value"},
+        {"/user/hand/left/input/dpad_down/click", "/user/hand/left/input/x/click"},
+        {"/user/hand/left/input/dpad_left/click", "/user/hand/left/input/y/click"},
+        {"/user/hand/left/input/dpad_up/click", NULL},
+        {"/user/hand/right/input/a/click", "/user/hand/right/input/a/click"},
+        {"/user/hand/right/input/b/touch", "/user/hand/right/input/b/touch"},
+        {"/user/hand/right/input/x/click", NULL},
+        {"/user/hand/left/input/a/click", NULL},
+        {"/user/hand/left/input/view/click", "/user/hand/left/input/menu/click"},
+        {"/user/hand/right/input/bumper/click", NULL},
+        {"/user/hand/left/input/aim/pose", "/user/hand/left/input/aim/pose"},
+        {"/user/hand/right/output/haptic", "/user/hand/right/output/haptic"},
+        {"/user/hand/leftover/input/aim/pose", NULL},
+    };
+    const char *names[COUNT(pairs)];
+    for (unsigned i = 0; i < COUNT(pairs); i++) names[i] = pairs[i][0];
+    XrInstance instance;
+    assert(create(info, &instance) == XR_SUCCESS);
+    XrPath frame = path(instance, FRAME), touch = path(instance, TOUCH);
+    qxr_mock_current = touch;
+    assert(current(instance) == touch);
+    assert(suggest(instance, FRAME, &names[4], 1) == XR_ERROR_PATH_UNSUPPORTED);  // nothing Touch has
+    assert(current(instance) == touch);
+    assert(suggest(instance, FRAME, names, COUNT(pairs)) == XR_SUCCESS && qxr_mock_profile == touch);
+    uint32_t n = 0;
+    for (unsigned i = 0; i < COUNT(pairs); i++) {
+        if (!pairs[i][1]) continue;
+        assert(qxr_mock_bindings[n].action == (XrAction)(uintptr_t)(100 + i));
+        assert(qxr_mock_bindings[n++].binding == path(instance, pairs[i][1]));
+    }
+    assert(qxr_mock_binding_count == n);
+    assert(current(instance) == frame);
+    qxr_mock_current = XR_NULL_PATH;  // no controller in use
+    assert(current(instance) == XR_NULL_PATH);
+    assert(((PFN_xrDestroyInstance)proc(instance, "xrDestroyInstance"))(instance) == XR_SUCCESS);
+
+    // A game with its own Touch bindings keeps them, whichever order it suggests them in.
+    const char *trigger[] = {"/user/hand/left/input/trigger/value"};
+    for (int frame_first = 0; frame_first < 2; frame_first++) {
+        assert(create(info, &instance) == XR_SUCCESS);
+        if (frame_first) assert(suggest(instance, FRAME, names, COUNT(pairs)) == XR_SUCCESS);
+        assert(suggest(instance, TOUCH, trigger, 1) == XR_SUCCESS);
+        if (!frame_first) assert(suggest(instance, FRAME, names, COUNT(pairs)) == XR_ERROR_PATH_UNSUPPORTED);
+        assert(qxr_mock_profile == touch && qxr_mock_binding_count == 1);
+        qxr_mock_current = touch;
+        assert(current(instance) == touch);
+        assert(((PFN_xrDestroyInstance)proc(instance, "xrDestroyInstance"))(instance) == XR_SUCCESS);
+    }
+}
 
 int main(void) {
     assert(!qxr_init(xrGetInstanceProcAddr));
@@ -104,6 +193,7 @@ int main(void) {
     assert(qxr_get_proc(instance, "xrDestroyInstance", &fn) == XR_SUCCESS);
     assert(((PFN_xrDestroyInstance)fn)(instance) == XR_SUCCESS);
     assert(qxr_get_proc(instance, "xrWaitFrame", &fn) == XR_ERROR_HANDLE_INVALID && !fn);
-    puts("PASS: Android bootstrap, capability filtering, extension gating, instance retirement");
+    steam_frame_controllers(create, &info);
+    puts("PASS: Android bootstrap, capability filtering, extension gating, instance retirement, Steam Frame controllers");
     return 0;
 }

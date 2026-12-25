@@ -71,7 +71,7 @@ $(OUT)/core_trampolines.h: core_trampolines.py $(XR_SDK)/specification/registry/
 	python3 $^ > $@.tmp
 	mv $@.tmp $@
 
-$(OUT)/bridge.o: bridge.c bridge.h gles_metal.h space_trace.h $(OUT)/core_names.h $(OUT)/core_trampolines.h Makefile
+$(OUT)/bridge.o: bridge.c bridge.h frame_controller.h gles_metal.h space_trace.h $(OUT)/core_names.h $(OUT)/core_trampolines.h Makefile
 	$(CC) $(CFLAGS) -c $< -o $@
 
 # Guest GLES over the host's XR_KHR_metal_enable, on Klepton's ANGLE.
@@ -89,16 +89,16 @@ $(OUT)/kl/%.o: $(KL)/% $(RT_HEADERS) Makefile apk_assets.h apk_assets_redirect.h
 	@mkdir -p $(dir $@)
 	cd $(KL) && $(CC) $(RT_CFLAGS) $(if $(filter %.c,$<),$(APK_IO_FLAGS)) -c $< -o $@
 
-$(OUT)/quest_host: main.c guest_loader.c openbrush.c native_app.c libc_extra.c gl_caps.c sourcevr_shader_probe.c wide_va.S openbrush_probe.c space_trace.c space_trace.h openbrush_probe.h bridge.h apk_assets.c steam_client.c apk_assets.h $(OUT)/bridge.o $(OUT)/gles_metal.o $(RT_OBJS) $(APK_MODE)
-	$(CC) $(CFLAGS) $(KL_INC) main.c guest_loader.c openbrush.c native_app.c libc_extra.c gl_caps.c sourcevr_shader_probe.c wide_va.S openbrush_probe.c space_trace.c apk_assets.c steam_client.c $(OUT)/bridge.o $(OUT)/gles_metal.o $(RT_OBJS) $(FRAMEWORKS) -o $@
+$(OUT)/quest_host: main.c guest_loader.c openbrush.c native_app.c libc_extra.c gl_caps.c sourcevr_shader_probe.c wide_va.S openbrush_probe.c space_trace.c space_trace.h frame_controller.c frame_controller.h openbrush_probe.h bridge.h apk_assets.c steam_client.c apk_assets.h $(OUT)/bridge.o $(OUT)/gles_metal.o $(RT_OBJS) $(APK_MODE)
+	$(CC) $(CFLAGS) $(KL_INC) main.c guest_loader.c openbrush.c native_app.c libc_extra.c gl_caps.c sourcevr_shader_probe.c wide_va.S openbrush_probe.c space_trace.c frame_controller.c apk_assets.c steam_client.c $(OUT)/bridge.o $(OUT)/gles_metal.o $(RT_OBJS) $(FRAMEWORKS) -o $@
 
 $(OUT)/mock-runtime.dylib: tests/mock_runtime.c bridge.h
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) -dynamiclib $< -o $@
 
 # Klepton (and its ANGLE) is absent here; the adapter checks for it at runtime.
-$(OUT)/bridge-test: tests/bridge_test.c tests/mock_runtime.c bridge.h space_trace.c space_trace.h $(OUT)/bridge.o $(OUT)/gles_metal.o
-	$(CC) $(CFLAGS) tests/bridge_test.c tests/mock_runtime.c space_trace.c $(OUT)/bridge.o $(OUT)/gles_metal.o \
+$(OUT)/bridge-test: tests/bridge_test.c tests/mock_runtime.c bridge.h space_trace.c space_trace.h frame_controller.c frame_controller.h $(OUT)/bridge.o $(OUT)/gles_metal.o
+	$(CC) $(CFLAGS) tests/bridge_test.c tests/mock_runtime.c space_trace.c frame_controller.c $(OUT)/bridge.o $(OUT)/gles_metal.o \
 	 -framework Metal -framework Foundation -Wl,-U,_kl_glfb_mtl_device -Wl,-U,_kl_glfb_backend_is_zink -o $@
 
 # Freestanding Android ABI fixture: no NDK/sysroot/Bionic dependency required.
